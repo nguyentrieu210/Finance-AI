@@ -286,3 +286,26 @@ pub(super) async fn sealed_form(
         Err(e)=>error(dossiers::status(e),correlation),
     }
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RevisionQuery {
+    revision: Option<i64>,
+}
+
+pub(super) async fn revision_form(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    Path(dossier):Path<Uuid>,
+    query:Result<Query<RevisionQuery>,QueryRejection>,
+) -> Response {
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await {
+        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    };
+    let Ok(Query(query))=query else {return error(StatusCode::BAD_REQUEST,correlation);};
+    match repository::revision_form(&state.runtime,&proof,dossier,query.revision).await {
+        Ok(result)=>private_json(result),
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}
