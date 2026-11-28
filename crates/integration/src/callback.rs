@@ -128,3 +128,46 @@ mod tests {
         assert!(matches!(verify(true,&key,&changed,1001,body.as_bytes(),&sig),Err(Error::WrongBinding)));
     }
 }
+
+/// Internal worker adapter. No public route, no automatic handoff state
+/// mutation. Verification and persistence are paired here so callers
+/// cannot pass an unsigned DTO directly to this Rust port.
+pub async fn verify_and_record(
+    pool: &sqlx::PgPool,
+    enabled: bool,
+    key: &[u8],
+    expected: &Expected,
+    now: u64,
+    body: &[u8],
+    signature: &[u8],
+) -> Result<String, RecordError> {
+    let event = verify(enabled,key,expected,now,body,signature).map_err(RecordError::Verify)?;
+    let sequence=i64::try_from(event.sequence).map_err(|_|RecordError::Verify(Error::InvalidEnvelope))?;
+    let status=match event.observation {
+        Observation::ManualReceipt=>"ACKNOWLEDGED",
+        Observation::VerifiedApproval=>"APPROVED",
+        Observation::VerifiedRejection=>"REJECTED",
+        Observation::Timeout=>return Err(RecordError::Verify(Error::UnsupportedStatus)),
+    };
+    let t=Uuid::from(event.scope.tenant);
+    let c=Uuid::from(event.scope.company);
+    let mut tx=pool.begin().await.map_err(RecordError::Database)?;
+    sqlx::query("SELECT set_config('finance.tenant_id',$1,true),set_config('finance.company_id',$2,true)")
+        .bind(t.to_string()).bind(c.to_string()).execute(&mut *tx).await.map_err(RecordError::Database)?;
+    let result:String=sqlx::query_scalar("SELECT finance.runtime_record_bridge_observation($1,$2,$3,$4,$5,$6,$7,$8,$9)")
+        .bind(t).bind(c).bind(Uuid::from(event.handoff)).bind(Uuid::from(event.revision))
+        .bind(Uuid::from(expected.external_reference)).bind(Uuid::from(event.external_id))
+        .bind(sequence).bind(status).bind(event.source_digest.as_bytes().as_slice())
+        .fetch_one(&mut *tx).await.map_err(RecordError::Database)?;
+    if !matches!(result.as_str(),"RECORDED"|"REPLAYED"){
+        return Err(RecordError::Verify(Error::InvalidEnvelope));
+    }
+    tx.commit().await.map_err(RecordError::Database)?;
+    Ok(result)
+}
+
+#[derive(Debug)]
+pub enum RecordError {
+    Verify(Error),
+    Database(sqlx::Error),
+}
