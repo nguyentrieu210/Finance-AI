@@ -345,3 +345,43 @@ pub(super) async fn validate_revision_form(
     private_json(serde_json::json!({"revision_id":pin.revision_id,"schema_hash":pin.schema_hash,
       "preview_only":true,"validation":compiled.inspect(&body.values)}))
 }
+
+pub(super) async fn save_revision_values(
+    State(state):State<Arc<OrganizationState>>,
+    headers:HeaderMap,
+    Path(dossier):Path<Uuid>,
+    body:Result<Json<RevisionValidation>,JsonRejection>,
+)->Response{
+    let correlation=random_id();
+    let Some(token)=headers.get("if-finance-version").and_then(|h|h.to_str().ok()).and_then(|s|VersionToken::parse(s).ok()) else {
+        return error(StatusCode::BAD_REQUEST,correlation);
+    };
+    if token.target!=VersionTarget::Dossier || Uuid::from(token.resource_id)!=dossier {
+        return error(StatusCode::BAD_REQUEST,correlation);
+    }
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,Some(token.version)).await {
+        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    };
+    let Some(key)=key(&headers) else {return error(StatusCode::BAD_REQUEST,correlation);};
+    let Ok(Json(body))=body else {return error(StatusCode::BAD_REQUEST,correlation);};
+    let input=repository::SaveValues{dossier,revision:body.revision_id,schema_hash:&body.schema_hash,values:&body.values};
+    match repository::save_values(&state.runtime,&proof,&key,input).await {
+        Ok(saved)=>private_json(saved),
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}
+
+pub(super) async fn read_revision_values(
+    State(state):State<Arc<OrganizationState>>,
+    headers:HeaderMap,
+    Path((dossier,revision)):Path<(Uuid,Uuid)>,
+)->Response{
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await {
+        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    };
+    match repository::read_values(&state.runtime,&proof,dossier,revision).await {
+        Ok(saved)=>private_json(saved),
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}
