@@ -135,3 +135,33 @@ pub(super) async fn export_review_period(
         Err(e)=>error(dossiers::status(e),correlation),
     }
 }
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct AttributionQuery{
+    start:String,end:String,dimension:String,after:Option<String>,limit:Option<i32>,
+}
+pub(super) async fn review_attribution(
+    State(state):State<Arc<OrganizationState>>,headers:HeaderMap,
+    query:Result<Query<AttributionQuery>,QueryRejection>,
+)->Response{
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await{
+        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    };
+    let Ok(Query(q))=query else{return error(StatusCode::BAD_REQUEST,correlation);};
+    if q.start.len()>64||q.end.len()>64{return error(StatusCode::BAD_REQUEST,correlation);}
+    let (Ok(start),Ok(end))=(chrono::DateTime::parse_from_rfc3339(&q.start),chrono::DateTime::parse_from_rfc3339(&q.end)) else{return error(StatusCode::BAD_REQUEST,correlation);};
+    let limit=q.limit.unwrap_or(30);
+    match finance_workflow::analytics::review_attribution_period(&state.runtime,&proof,start.with_timezone(&chrono::Utc),end.with_timezone(&chrono::Utc),&q.dimension,q.after.as_deref(),limit).await{
+        Ok(items)=>{
+            #[derive(serde::Serialize)]
+            struct Page{items:Vec<finance_workflow::analytics::AttributionRow>,next_after:Option<String>,definition:&'static str}
+            let next_after=if items.len()==limit as usize{items.last().map(|x|x.group_key.clone())}else{None};
+            let mut response=Json(Page{items,next_after,definition:"review_attribution_v1"}).into_response();
+            response.headers_mut().insert(header::CACHE_CONTROL,HeaderValue::from_static("no-store"));
+            response
+        },
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}
