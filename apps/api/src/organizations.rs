@@ -794,6 +794,7 @@ pub fn router(state: OrganizationState) -> Router {
             "/v1/dossiers/{dossier_id}/waivers/{waiver_id}/decision",
             axum::routing::post(risks::decide_waiver),
         )
+        .route("/__diagnostics/dossiers/{dossier_id}/waivers/{waiver_id}/revoke", axum::routing::post(risks::revoke_waiver))
         .route(
             "/v1/dossiers/{dossier_id}/handoffs",
             get(integration::list_handoffs).post(integration::create_handoff),
