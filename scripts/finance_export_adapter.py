@@ -337,6 +337,61 @@ def write_originals(directory, material, originals):
         "snapshot":material["snapshot"],"documents":index},ensure_ascii=False,sort_keys=True,separators=(",",":")).encode())
 
 
+def read_exact(stream, count):
+    data=stream.read(count)
+    require(len(data)==count)
+    return data
+
+
+def receive_frame(stream, directory):
+    require(read_exact(stream,4)==b"FEX2")
+    length=int.from_bytes(read_exact(stream,4),"big")
+    require(0<length<=4*1024*1024)
+    payload=json.loads(read_exact(stream,length))
+    m=payload["material"]
+    require(m["schema"]=="finance.export.material.v1")
+    require(type(payload["template_bytes"]) is int and 0<payload["template_bytes"]<=25*1024*1024)
+    source=read_exact(stream,payload["template_bytes"])
+    require(hashlib.sha256(source).hexdigest()==payload["template_sha256"]==m["template_digest"])
+    docs=m["documents"]
+    originals=payload["originals"]
+    require(isinstance(docs,list) and isinstance(originals,list) and len(docs)==len(originals)<=64)
+    expected={}
+    total=0
+    for doc in docs:
+        key=str(uuid.UUID(doc["id"]))
+        require(key not in expected and doc["mime"] in MIME_SUFFIX and type(doc["bytes"]) is int)
+        require(0<doc["bytes"]<=24*1024*1024 and re.fullmatch(r"[0-9a-f]{64}",doc["sha256"]) is not None)
+        expected[key]=doc
+        total+=doc["bytes"]
+    require(total<=24*1024*1024)
+    index=[]
+    for item in originals:
+        key=str(uuid.UUID(item["id"]))
+        require(key in expected)
+        doc=expected.pop(key)
+        name="original-"+key+"."+MIME_SUFFIX[doc["mime"]]
+        require(item["name"]==name and item["bytes"]==doc["bytes"] and item["sha256"]==doc["sha256"])
+        sha=hashlib.sha256()
+        remaining=doc["bytes"]
+        with (directory/name).open("xb") as out:
+            while remaining:
+                data=read_exact(stream,min(remaining,65536))
+                sha.update(data)
+                out.write(data)
+                remaining-=len(data)
+            require(sha.hexdigest()==doc["sha256"])
+            out.flush()
+            os.fsync(out.fileno())
+        index.append({"document_id":key,"name":name,"kind":doc["kind"],"mime":doc["mime"],
+                      "bytes":doc["bytes"],"sha256":doc["sha256"]})
+    require(not expected and read_exact(stream,4)==b"DONE" and stream.read(1)==b"")
+    index.sort(key=lambda row:row["document_id"])
+    put(directory/"originals-index.json",json.dumps({"schema":"finance.export.originals.v1",
+        "snapshot":m["snapshot"],"documents":index},ensure_ascii=False,sort_keys=True,separators=(",",":")).encode())
+    return payload,source
+
+
 def main():
     p=argparse.ArgumentParser()
     for k in ("schema","job-id","tenant-id","company-id","fence"):
@@ -355,13 +410,8 @@ def main():
     directory=directory/str(int(a.fence))
     directory.mkdir(mode=0o700)
     try:
-        raw = sys.stdin.buffer.read(120*1024*1024+1)
-        require(len(raw) <= 120*1024*1024)
-        payload=json.loads(raw)
+        payload,source=receive_frame(sys.stdin.buffer,directory)
         m=payload["material"]
-        require(m["schema"]=="finance.export.material.v1")
-        source=bytes.fromhex(payload["template_hex"])
-        require(0<len(source)<=25*1024*1024 and hashlib.sha256(source).hexdigest()==payload["template_sha256"]==m["template_digest"])
         values=mapping_values(m)
         fmt=payload["format"]
         require(fmt in ("DOCX","XLSX","PDF"))
@@ -389,7 +439,6 @@ def main():
                 pdfbytes=pdf.read_bytes()
                 require(pdfbytes.startswith(b"%PDF-"))
                 put(directory/"request.pdf",pdfbytes)
-        write_originals(directory, m, payload["originals"])
         put(directory/"evidence-manifest.json",json.dumps(m,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode())
         names=sorted(x.name for x in directory.iterdir())
         with zipfile.ZipFile(directory/"bundle.zip","x",zipfile.ZIP_STORED,allowZip64=False) as z:
