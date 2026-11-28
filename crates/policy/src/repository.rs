@@ -534,3 +534,45 @@ pub async fn owner_recheck(
     tx.commit().await?;
     Ok(notice)
 }
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct RecheckAssessment {
+    pub event_id: Uuid,
+    pub revision_id: Uuid,
+    pub dossier_version: i64,
+    pub effective_policy: Option<Uuid>,
+    pub policy_version: Option<i64>,
+    pub business_day: String,
+    pub outcome: String,
+    pub missing_documents: Vec<String>,
+    pub assessed_at: String,
+    pub still_current: bool,
+}
+
+pub async fn owner_assessment(
+    pool: &PgPool,
+    proof: &AuthenticatedCommand,
+    dossier: Uuid,
+) -> Result<Option<RecheckAssessment>, AppError> {
+    if dossier.is_nil() {
+        return Err(AppError::InvalidInput);
+    }
+    let (t, c, a) = binding(proof)?;
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    require_role(&mut tx, proof.context(), Role::Requester)
+        .await
+        .map_err(grant)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let row = sqlx::query_as::<_, RecheckAssessment>(
+        "SELECT * FROM finance.runtime_policy_assessment($1,$2,$3,$4)",
+    )
+    .bind(t)
+    .bind(c)
+    .bind(a)
+    .bind(dossier)
+    .fetch_optional(&mut *tx)
+    .await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    tx.commit().await?;
+    Ok(row)
+}
