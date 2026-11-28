@@ -23,7 +23,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 
 LIMIT = 100 * 1024 * 1024
-PLACEHOLDER = re.compile(r"\{\{([a-z][a-z0-9_.]{0,127})(?:\|(decimal_vi|date_vi|money_vnd))?\}\}")
+PLACEHOLDER = re.compile(r"\{\{([A-Za-z][A-Za-z0-9_.]{0,127})(?:\|(decimal_vi|date_vi|money_vnd))?\}\}")
 def require(ok):
     if not ok:
         raise ValueError("invalid render material or template")
@@ -92,6 +92,8 @@ def replace_text(text, values):
     def replace(m):
         key=m.group(1)
         require(key in values)
+        if m.group(2)=="money_vnd":
+            require(values.get(key+".currency")=="VND")
         return formatted(values[key],m.group(2))
     result=PLACEHOLDER.sub(replace,text)
     require("{{" not in result and "}}" not in result)
@@ -119,11 +121,13 @@ def mapping_values(material):
     keys=set()
     for field in fields:
         key=field["key"]
-        require(isinstance(key,str) and re.fullmatch(r"[a-z][a-z0-9_]{0,63}",key) is not None and key not in keys)
+        require(isinstance(key,str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}",key) is not None and key not in keys)
         keys.add(key)
         path=field.get("source_path")
         if path in values:
             values["form."+key]=values[path]
+            if path+".currency" in values:
+                values["form."+key+".currency"]=values[path+".currency"]
     # Declaration rendering uses a visibly marked namespace and never
     # supplies formatting directives that could remove the qualification.
     assertions=material.get("form_assertions")
@@ -200,6 +204,7 @@ def expand_document_tables(node, rows):
                         if not key.startswith("document."):
                             return match.group(0)
                         require(key in item)
+                        require(match.group(2)!="money_vnd")
                         return formatted(item[key],match.group(2))
                     e.text=PLACEHOLDER.sub(substitute,e.text)
             table.insert(at,clone)
