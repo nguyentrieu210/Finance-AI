@@ -27,13 +27,35 @@ function CompanyReviewPeriod(){
     }catch(e){if(!c.signal.aborted)setMessage(e instanceof Error?e.message:'Không tải được báo cáo');}
     finally{if(!c.signal.aborted)setBusy(false);}
   }
+  async function exportCsv(){
+    if(busy||!token.trim()||!report)return;
+    const c=new AbortController();controller.current?.abort();controller.current=c;
+    setBusy(true);
+    try{
+      const q=new URLSearchParams({start:report.start,end:report.end_exclusive});
+      const response=await fetch('/__diagnostics/dashboard/company-review-period/export?'+q,{headers:{Authorization:'Bearer '+token.trim()},cache:'no-store',credentials:'omit',redirect:'error',signal:c.signal});
+      if(!response.ok)throw new Error('HTTP '+response.status);
+      const hash=response.headers.get('x-finance-export-sha256'),receipt=response.headers.get('x-finance-export-receipt');
+      if(!hash||!receipt||!/^text\/csv\b/.test(response.headers.get('content-type')??''))throw new Error('Biên nhận không hợp lệ');
+      const bytes=await response.arrayBuffer();
+      if(bytes.byteLength>65536)throw new Error('CSV quá lớn');
+      const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+      if(digest!==hash)throw new Error('SHA-256 không khớp');
+      if(c.signal.aborted)return;
+      const url=URL.createObjectURL(new Blob([bytes],{type:'text/csv;charset=utf-8'}));
+      try{const link=document.createElement('a');link.href=url;link.download='finance-review-kpi.csv';link.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
+      setMessage('Đã xuất báo cáo tính lại theo cùng bộ lọc, biên nhận '+receipt);
+    }catch(e){if(!c.signal.aborted)setMessage(e instanceof Error?e.message:'Xuất thất bại');}
+    finally{if(!c.signal.aborted)setBusy(false);}
+  }
   return <section><h3>Báo cáo quyết định theo kỳ (Auditor)</h3>
     <p>Thống kê hồ sơ duy nhất từ lịch sử quyết định đã ghi nhận; không suy diễn thời gian làm việc hoặc tỷ lệ duyệt lần đầu khi thiếu lịch sử.</p>
     <fieldset disabled={busy}>
-    <label>Token Auditor<input type="password" autoComplete="off" value={token} onChange={e=>setToken(e.target.value)}/></label>
+    <label>Token Auditor<input type="password" autoComplete="off" value={token} onChange={e=>{setToken(e.target.value);setReport(undefined);}}/></label>
     <label>Từ (giờ thiết bị)<input type="datetime-local" value={start} onChange={e=>setStart(e.target.value)}/></label>
     <label>Đến (không bao gồm)<input type="datetime-local" value={end} onChange={e=>setEnd(e.target.value)}/></label>
     <button disabled={!token.trim()||!start||!end} onClick={()=>void load()}>Tải báo cáo</button>
+    <button disabled={!report||!token.trim()} onClick={()=>void exportCsv()}>Xuất CSV theo kỳ đã tải</button>
     <button onClick={()=>{setToken('');setReport(undefined);setMessage('');}}>Xóa phiên</button>
     </fieldset>
     <p role="status">{message}</p>
