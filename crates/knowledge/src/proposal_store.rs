@@ -181,3 +181,63 @@ pub async fn list(
     tx.commit().await?;
     Ok(rows)
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RagSubmission {
+    pub id: Uuid,
+    pub response: crate::rag::Response,
+}
+
+/// Explicit human command. The database checks all cited chunks against the
+/// current approved policy and model, and persists the evidence atomically.
+pub async fn submit_rag(
+    pool: &PgPool,
+    proof: &AuthenticatedCommand,
+    input: RagSubmission,
+) -> Result<Uuid, Error> {
+    let (t, c, a) = binding(proof)?;
+    let response = input.response;
+    let p = response.proposal;
+    if input.id.is_nil()
+        || p.policy_id.is_nil()
+        || p.target_clause.is_nil()
+        || p.base_version < 1
+        || response.schema != crate::rag::SCHEMA
+        || finance_shared::upload_contract::Sha256Digest::parse(&response.embedding_model_sha256).is_err()
+        || !(1..=20).contains(&p.citations.len())
+        || p.proposed_text.trim().is_empty()
+        || p.proposed_text.len() > 8192
+        || p.reason.trim().is_empty()
+        || p.reason.len() > 2048
+        || p.citations.iter().any(|x| x.chunk_id.is_nil() || x.quote.trim().is_empty() || x.quote.len() > 8192)
+    {
+        return Err(Error::InvalidInput);
+    }
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    require_role(&mut tx, proof.context(), Role::PolicyAdmin)
+        .await
+        .map_err(grant)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let kind = match p.kind {
+        crate::proposal::ProposalKind::ClauseRevision => "CLAUSE_REVISION",
+        crate::proposal::ProposalKind::RuleDraft => "RULE_DRAFT",
+    };
+    let cmd: Uuid = proof.context().command.into();
+    let corr: Uuid = proof.context().correlation.into();
+    let quotes: Vec<_> = p.citations.into_iter().map(|x| (x.chunk_id, x.quote)).collect();
+    let id = sqlx::query_scalar(
+        "SELECT finance.runtime_rag_proposal_submit($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,decode($11,'hex'),
+        (SELECT jsonb_agg(jsonb_build_object('chunk_id',x.id,'quote',x.quote) ORDER BY x.ord)
+         FROM unnest($12::uuid[],$13::text[]) WITH ORDINALITY AS x(id,quote,ord)),$14,$15)",
+    )
+    .bind(t).bind(c).bind(a).bind(input.id).bind(p.policy_id).bind(p.base_version)
+    .bind(p.target_clause).bind(kind).bind(p.proposed_text).bind(p.reason)
+    .bind(response.embedding_model_sha256)
+    .bind(quotes.iter().map(|x| x.0).collect::<Vec<_>>())
+    .bind(quotes.into_iter().map(|x| x.1).collect::<Vec<_>>())
+    .bind(cmd).bind(corr).fetch_one(&mut *tx).await.map_err(db)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    tx.commit().await?;
+    Ok(id)
+}
