@@ -205,13 +205,52 @@ def expand_document_tables(node, rows):
                             return match.group(0)
                         require(key in item)
                         require(match.group(2)!="money_vnd")
+                        require("{{" not in item[key] and "}}" not in item[key])
                         return formatted(item[key],match.group(2))
                     e.text=PLACEHOLDER.sub(substitute,e.text)
             table.insert(at,clone)
             at+=1
 
 
-def render_ooxml(source, values, fmt, rows=()):
+def check_fonts(node, approved):
+    # Reject embedded/remote/theme font references that cannot be proven to
+    # select a configured local family. Explicit family names are casefolded.
+    for e in node.iter():
+        tag=e.tag.rsplit("}",1)[-1].lower()
+        require(tag not in ("embedregular","embedbold","embeditalic","embedbolditalic"))
+        if tag=="rfonts":
+            for key,value in e.attrib.items():
+                local=key.rsplit("}",1)[-1].lower()
+                if local in ("ascii","hansi","eastasia","cs"):
+                    require(value.casefold() in approved)
+                elif local.endswith("theme"):
+                    raise ValueError("theme font requires explicit family")
+        if tag in ("font","name","rfont","latin","ea","cs") and (
+            "spreadsheetml" in e.tag or "drawingml" in e.tag or tag=="font"
+        ):
+            for key,value in e.attrib.items():
+                local=key.rsplit("}",1)[-1].lower()
+                if local in ("name","val","typeface") and value:
+                    require(value.casefold() in approved)
+
+
+def font_settings(settings):
+    families=settings.get("approved_fonts")
+    require(isinstance(families,list) and 0<len(families)<=32)
+    require(all(isinstance(x,str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}",x) for x in families))
+    approved={x.casefold() for x in families}
+    require(len(approved)==len(families))
+    for family in families:
+        # fc-match can substitute missing fonts. Compare the returned family
+        # exactly, rather than treating a successful process as proof.
+        result=subprocess.run(["/usr/bin/fc-match","-f","%{family}",family],check=True,timeout=5,
+            stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+            env={"PATH":"/usr/bin:/bin"},text=True)
+        require(family.casefold() in {v.strip().casefold() for v in result.stdout.split(",")})
+    return approved
+
+
+def render_ooxml(source, values, fmt, rows=(), approved_fonts=None):
     result = io.BytesIO()
     total = 0
     with zipfile.ZipFile(io.BytesIO(source)) as zin, zipfile.ZipFile(result, "w", zipfile.ZIP_DEFLATED) as zout:
@@ -236,6 +275,8 @@ def render_ooxml(source, values, fmt, rows=()):
             data = zin.read(entry)
             if lower.endswith((".xml", ".rels")):
                 node = xml_root(data)
+                if approved_fonts is not None:
+                    check_fonts(node,approved_fonts)
                 if lower.endswith(".rels"):
                     for relation in node:
                         require(relation.attrib.get("TargetMode","Internal").lower()=="internal")
@@ -329,13 +370,14 @@ def main():
         require(source.startswith(b"%PDF-") and not values)
         output=source
     else:
-        output=render_ooxml(source,values,fmt,document_rows(m))
+        config=pathlib.Path(os.environ["FINANCE_EXPORT_ADAPTER_CONFIG"])
+        require(config.is_absolute() and config.is_file() and config.stat().st_size<=65536)
+        settings=json.loads(config.read_text())
+        approved=font_settings(settings)
+        output=render_ooxml(source,values,fmt,document_rows(m),approved)
     os.umask(0o077)
     put(directory/name,output)
     if fmt!="PDF":
-        config=pathlib.Path(os.environ["FINANCE_EXPORT_ADAPTER_CONFIG"])
-        require(config.is_absolute())
-        settings=json.loads(config.read_text())
         converter=pathlib.Path(settings["libreoffice"])
         require(converter.is_absolute() and converter.is_file())
         with tempfile.TemporaryDirectory(prefix="finance-render-") as tmp:
