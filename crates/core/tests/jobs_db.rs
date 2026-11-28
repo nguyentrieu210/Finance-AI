@@ -141,7 +141,7 @@ async fn durable_jobs_real_database() {
     pool.close().await;
 }
 
-const CRASH_EVENT: &str = "WAVE5_CRASH_TEST";
+const CRASH_EVENT: &str = "DOSSIER_CREATED";
 
 async fn crash_test_pool() -> sqlx::PgPool {
     PgPoolOptions::new()
@@ -164,7 +164,7 @@ async fn crash_test_pool() -> sqlx::PgPool {
 async fn wave5_child_claim() {
     let marker = std::env::var("FINANCE_W5_CRASH_MARKER").unwrap();
     let pool = crash_test_pool().await;
-    let lease = claim_event(&pool, scope(1, 10), id(5101), 2, CRASH_EVENT)
+    let lease = claim_event(&pool, scope(1, 33), id(5101), 2, CRASH_EVENT)
         .await
         .unwrap()
         .unwrap();
@@ -186,7 +186,7 @@ async fn worker_process_crash_recovery() {
     }
 
     let pool = crash_test_pool().await;
-    let s = scope(1, 10);
+    let s = scope(1, 33);
     assert_eq!(dispatch_event(&pool, s, CRASH_EVENT, 10).await.unwrap(), 1);
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
