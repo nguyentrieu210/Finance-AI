@@ -299,3 +299,40 @@ pub(super) async fn embed_fixture(
         }
     }
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SemanticRequest {
+    kind: String,
+    day: String,
+    q: String,
+    model_sha256: String,
+    vector: Vec<f32>,
+    limit: Option<i64>,
+}
+
+pub(super) async fn semantic(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    body: Result<Json<SemanticRequest>, JsonRejection>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(proof) => proof,
+        Err(status) => return error(status, correlation),
+    };
+    let Ok(Json(body)) = body else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    let Ok(day) = NaiveDate::parse_from_str(&body.day, "%Y-%m-%d") else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    let request = finance_knowledge::repository::SemanticRetrieval {
+        kind: &body.kind, day, query: &body.q, model_sha256: &body.model_sha256,
+        vector: &body.vector, limit: body.limit.unwrap_or(10),
+    };
+    match finance_knowledge::repository::retrieve_semantic(&state.runtime, &proof, request).await {
+        Ok(result) => private_json(result),
+        Err(e) => error(dossiers::status(e), correlation),
+    }
+}
