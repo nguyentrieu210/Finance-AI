@@ -646,3 +646,24 @@ pub async fn revoke_waiver(pool:&sqlx::PgPool,proof:&AuthenticatedCommand,key:&I
     tx.commit().await?;
     Ok(row)
 }
+
+pub async fn review_escalation(
+    pool:&sqlx::PgPool,proof:&AuthenticatedCommand,key:&IdempotencyKey,risk:Uuid,reason:&str,evidence:&[Uuid],
+)->Result<Uuid,Error>{
+    evidence_reason(reason,evidence)?;
+    if risk.is_nil()||evidence.is_empty()||evidence.iter().any(Uuid::is_nil){return Err(Error::InvalidInput);}
+    let (t,c,a)=binding(proof)?;
+    let mut tx=scoped_transaction(pool,proof.context()).await?;
+    require_role(&mut tx,proof.context(),Role::FinanceApprover).await.map_err(grant)?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    let cmd:Uuid=proof.context().command.into();
+    let corr:Uuid=proof.context().correlation.into();
+    let id:Uuid=sqlx::query_scalar("SELECT finance.runtime_review_escalation($1,$2,$3,$4,$5,$6,$7,$8,$9)")
+        .bind(t).bind(c).bind(a).bind(risk).bind(key.as_str()).bind(reason).bind(evidence).bind(cmd).bind(corr)
+        .fetch_one(&mut *tx).await.map_err(|e|match e.as_database_error().and_then(|db|db.code()).as_deref(){
+            Some("42501")=>Error::Forbidden,Some("22023")=>Error::InvalidInput,Some("23514"|"23505")=>Error::Conflict,_=>Error::Database(e),
+        })?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    tx.commit().await?;
+    Ok(id)
+}
