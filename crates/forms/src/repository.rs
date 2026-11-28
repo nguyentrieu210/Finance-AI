@@ -522,3 +522,48 @@ pub async fn migration_preview(
     tx.commit().await?;
     Ok(preview)
 }
+
+#[derive(Serialize,sqlx::FromRow)]
+pub struct SealedForm {
+    pub snapshot_id: Uuid,
+    pub revision_id: Uuid,
+    pub policy_id: Uuid,
+    pub form_version_id: Uuid,
+    pub schema_hash: String,
+    pub schema: Value,
+    pub sealed_at: String,
+}
+
+/// Read the exact immutable schema embedded in the sealed snapshot, not the
+/// current registry version. Older snapshots without embedded schema are
+/// deliberately unavailable, never reconstructed from a newer form.
+pub async fn sealed_form(
+    pool: &sqlx::PgPool,
+    proof: &AuthenticatedCommand,
+    dossier: Uuid,
+    snapshot: Uuid,
+) -> Result<Option<SealedForm>, Error> {
+    if dossier.is_nil() || snapshot.is_nil() { return Err(Error::InvalidInput); }
+    let (t,c,a)=binding(proof)?;
+    let mut tx=scoped_transaction(pool,proof.context()).await?;
+    require_role(&mut tx,proof.context(),Role::Requester).await.map_err(|e|match e{
+        GrantError::Forbidden=>Error::Forbidden,
+        GrantError::Database(e)=>Error::Database(e),
+    })?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    let row=sqlx::query_as::<_,SealedForm>(
+        "SELECT s.id AS snapshot_id,s.revision_id,s.policy_id,s.form_version_id,encode(m.digest,'hex') AS schema_hash,
+         s.export_material->'form' AS schema,s.sealed_at::text AS sealed_at
+         FROM finance.dossier_snapshot s JOIN finance.dossier d ON (d.tenant_id,d.company_id,d.id)=(s.tenant_id,s.company_id,s.dossier_id)
+         JOIN finance.snapshot_member m ON (m.tenant_id,m.company_id,m.snapshot_id,m.resource_id)=(s.tenant_id,s.company_id,s.id,s.form_version_id)
+         WHERE (s.tenant_id,s.company_id,s.dossier_id,s.id,d.owner_id)=($1,$2,$3,$4,$5)
+         AND s.policy_id IS NOT NULL AND m.kind='FORM' AND jsonb_typeof(s.export_material->'form')='object'
+         AND m.digest=sha256(convert_to((s.export_material->'form')::text,'UTF8'))",
+    ).bind(t).bind(c).bind(dossier).bind(snapshot).bind(a).fetch_optional(&mut *tx).await?;
+    if let Some(ref form)=row {
+        compile_stored(&form.schema).map_err(|_| Error::Conflict)?;
+    }
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    tx.commit().await?;
+    Ok(row)
+}
