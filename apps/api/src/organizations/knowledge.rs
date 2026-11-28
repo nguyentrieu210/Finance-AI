@@ -130,16 +130,13 @@ pub(super) async fn validate_proposal(
         vector: [1.0, 0.0, 0.0],
         limit: 20,
     };
-    let result = match finance_knowledge::repository::retrieve_with_policy(
-        &state.runtime,
-        &proof,
-        request,
-    )
-    .await
-    {
-        Ok(result) => result,
-        Err(e) => return error(dossiers::status(e), correlation),
-    };
+    let result =
+        match finance_knowledge::repository::retrieve_with_policy(&state.runtime, &proof, request)
+            .await
+        {
+            Ok(result) => result,
+            Err(e) => return error(dossiers::status(e), correlation),
+        };
     let (Some(policy), Some(version)) = (result.policy_id, result.policy_version) else {
         return error(StatusCode::CONFLICT, correlation);
     };
@@ -249,21 +246,16 @@ pub(super) async fn generate_fixture(
     };
     // Reuse the authenticated governance read to require policy admin/approver.
     // No policy content from this read is passed to the model transport.
-    if let Err(e) = finance_knowledge::proposal_store::list(
-        &state.runtime,
-        &proof,
-        Uuid::nil(),
-        1,
-    )
-    .await
+    if let Err(e) =
+        finance_knowledge::proposal_store::list(&state.runtime, &proof, Uuid::nil(), 1).await
     {
         return error(dossiers::status(e), correlation);
     }
     match super::knowledge_model::generate_fixture().await {
         Ok(result) => private_json(result),
-        Err(super::knowledge_model::Error::Disabled | super::knowledge_model::Error::Configuration) => {
-            error(StatusCode::SERVICE_UNAVAILABLE, correlation)
-        }
+        Err(
+            super::knowledge_model::Error::Disabled | super::knowledge_model::Error::Configuration,
+        ) => error(StatusCode::SERVICE_UNAVAILABLE, correlation),
         Err(super::knowledge_model::Error::Transport | super::knowledge_model::Error::Output) => {
             error(StatusCode::BAD_GATEWAY, correlation)
         }
@@ -279,21 +271,16 @@ pub(super) async fn embed_fixture(
         Ok(proof) => proof,
         Err(status) => return error(status, correlation),
     };
-    if let Err(e) = finance_knowledge::proposal_store::list(
-        &state.runtime,
-        &proof,
-        Uuid::nil(),
-        1,
-    )
-    .await
+    if let Err(e) =
+        finance_knowledge::proposal_store::list(&state.runtime, &proof, Uuid::nil(), 1).await
     {
         return error(dossiers::status(e), correlation);
     }
     match super::knowledge_model::embed_fixture().await {
         Ok(report) => private_json(report),
-        Err(super::knowledge_model::Error::Disabled | super::knowledge_model::Error::Configuration) => {
-            error(StatusCode::SERVICE_UNAVAILABLE, correlation)
-        }
+        Err(
+            super::knowledge_model::Error::Disabled | super::knowledge_model::Error::Configuration,
+        ) => error(StatusCode::SERVICE_UNAVAILABLE, correlation),
         Err(super::knowledge_model::Error::Transport | super::knowledge_model::Error::Output) => {
             error(StatusCode::BAD_GATEWAY, correlation)
         }
@@ -328,8 +315,12 @@ pub(super) async fn semantic(
         return error(StatusCode::BAD_REQUEST, correlation);
     };
     let request = finance_knowledge::repository::SemanticRetrieval {
-        kind: &body.kind, day, query: &body.q, model_sha256: &body.model_sha256,
-        vector: &body.vector, limit: body.limit.unwrap_or(10),
+        kind: &body.kind,
+        day,
+        query: &body.q,
+        model_sha256: &body.model_sha256,
+        vector: &body.vector,
+        limit: body.limit.unwrap_or(10),
     };
     match finance_knowledge::repository::retrieve_semantic(&state.runtime, &proof, request).await {
         Ok(result) => private_json(result),
@@ -376,20 +367,28 @@ pub(super) async fn rag(
         vector: &body.vector,
         limit: body.limit.unwrap_or(10),
     };
-    let retrieved = match finance_knowledge::repository::retrieve_semantic(&state.runtime, &proof, request).await {
-        Ok(result) => result,
-        Err(e) => return error(dossiers::status(e), correlation),
-    };
-    let context = match finance_knowledge::rag::context(retrieved, &body.model_sha256, body.target_clause) {
-        Ok(context) => context,
-        Err(finance_knowledge::rag::Error::NoEffectivePolicy) => return error(StatusCode::CONFLICT, correlation),
-        Err(_) => return error(StatusCode::UNPROCESSABLE_ENTITY, correlation),
-    };
+    let retrieved =
+        match finance_knowledge::repository::retrieve_semantic(&state.runtime, &proof, request)
+            .await
+        {
+            Ok(result) => result,
+            Err(e) => return error(dossiers::status(e), correlation),
+        };
+    let context =
+        match finance_knowledge::rag::context(retrieved, &body.model_sha256, body.target_clause) {
+            Ok(context) => context,
+            Err(finance_knowledge::rag::Error::NoEffectivePolicy) => {
+                return error(StatusCode::CONFLICT, correlation);
+            }
+            Err(_) => return error(StatusCode::UNPROCESSABLE_ENTITY, correlation),
+        };
     match body.response {
         None => private_json(context),
         Some(response) => match finance_knowledge::rag::validate(&context, response) {
             Ok(validated) => private_json(validated),
-            Err(finance_knowledge::rag::Error::StaleContext) => error(StatusCode::CONFLICT, correlation),
+            Err(finance_knowledge::rag::Error::StaleContext) => {
+                error(StatusCode::CONFLICT, correlation)
+            }
             Err(_) => error(StatusCode::UNPROCESSABLE_ENTITY, correlation),
         },
     }
@@ -409,7 +408,9 @@ pub(super) async fn rag_submit(
         return error(StatusCode::BAD_REQUEST, correlation);
     };
     match finance_knowledge::proposal_store::submit_rag(&state.runtime, &proof, body).await {
-        Ok(id) => private_json(serde_json::json!({"id":id,"advisory_only":true,"requires_human_review":true})),
+        Ok(id) => private_json(
+            serde_json::json!({"id":id,"advisory_only":true,"requires_human_review":true}),
+        ),
         Err(e) => error(dossiers::status(e), correlation),
     }
 }
