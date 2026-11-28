@@ -17,7 +17,7 @@ export function Dashboard() {
   }
   function clear(){abort.current?.abort();credential.current='';setToken('');setConnected(false);setBusy(false);setItems([]);setStatus('Đã ngắt kết nối.');}
   return <section aria-labelledby="dashboard-title"><h2 id="dashboard-title">Dashboard vận hành</h2>
-    <p>KPI duyệt lần đầu chỉ hiển thị khi hồ sơ đã duyệt có lịch sử quyết định đầy đủ; thời gian xử lý chưa được suy diễn.</p>
+    <p>KPI duyệt lần đầu chỉ hiển thị khi hồ sơ đã duyệt có lịch sử quyết định đầy đủ; tuổi hàng đợi tính từ lần cập nhật cuối, không phải thời gian xử lý thực. Rule thiếu evidence hoặc chưa chạy check hiện hành được hiển thị riêng.</p>
     <label htmlFor="dashboard-token">Token Requester sandbox</label><div className="actions"><input id="dashboard-token" type="password" autoComplete="off" maxLength={16384} value={token} disabled={busy||connected} onChange={e=>setToken(e.target.value)}/>
       <button className="primary" disabled={busy||connected||!token.trim()} onClick={()=>{credential.current=token.trim();setToken('');void load();}}>Kết nối</button><button disabled={busy} onClick={clear}>Ngắt kết nối</button></div>
     <p role="status">{status}</p><div className="table-wrap"><table><thead><tr><th>Metric</th><th>Giá trị</th><th>Đơn vị</th><th>Mẫu số</th><th>As of</th></tr></thead>
