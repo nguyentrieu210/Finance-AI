@@ -576,3 +576,44 @@ pub async fn owner_assessment(
     tx.commit().await?;
     Ok(row)
 }
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct RulePreview {
+    pub event_id: Uuid,
+    pub revision_id: Uuid,
+    pub dossier_version: i64,
+    pub policy_id: Option<Uuid>,
+    pub policy_version: Option<i64>,
+    pub status: String,
+    pub results: serde_json::Value,
+    pub evaluated_at: String,
+    pub revision_matches: bool,
+}
+
+pub async fn owner_rule_preview(
+    pool: &PgPool,
+    proof: &AuthenticatedCommand,
+    dossier: Uuid,
+) -> Result<Option<RulePreview>, AppError> {
+    if dossier.is_nil() {
+        return Err(AppError::InvalidInput);
+    }
+    let (t, c, a) = binding(proof)?;
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    require_role(&mut tx, proof.context(), Role::Requester)
+        .await
+        .map_err(grant)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let row = sqlx::query_as::<_, RulePreview>(
+        "SELECT * FROM finance.runtime_policy_rule_preview($1,$2,$3,$4)",
+    )
+    .bind(t)
+    .bind(c)
+    .bind(a)
+    .bind(dossier)
+    .fetch_optional(&mut *tx)
+    .await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    tx.commit().await?;
+    Ok(row)
+}
