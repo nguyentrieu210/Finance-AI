@@ -386,3 +386,35 @@ fn map_guard(error: sqlx::Error) -> Error {
         _ => Error::Database(error),
     }
 }
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct Readiness {
+    pub dossier_id: Uuid,
+    pub dossier_version: i64,
+    pub revision_id: Uuid,
+    pub snapshot_id: Uuid,
+    pub status: String,
+    pub review_id: Option<Uuid>,
+    pub assigned: bool,
+    pub independent: bool,
+    pub handoff_acknowledged: bool,
+    pub reconciliation_open: bool,
+    pub policy_published: bool,
+    pub blocking_checks: bool,
+    pub critical_count: i64,
+    pub confirmed_count: i64,
+    pub form_assertions_present: bool,
+}
+
+pub async fn readiness(pool: &sqlx::PgPool, proof: &AuthenticatedCommand, dossier: Uuid) -> Result<Option<Readiness>, Error> {
+    if dossier.is_nil() { return Err(Error::InvalidInput); }
+    let (t,c,a)=binding(proof)?;
+    let mut tx=scoped_transaction(pool,proof.context()).await?;
+    require_role(&mut tx,proof.context(),Role::Accountant).await.map_err(grant)?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    let row=sqlx::query_as::<_,Readiness>("SELECT * FROM finance.runtime_accounting_readiness($1,$2,$3,$4)")
+        .bind(t).bind(c).bind(a).bind(dossier).fetch_optional(&mut *tx).await?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    tx.commit().await?;
+    Ok(row)
+}
