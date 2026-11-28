@@ -630,6 +630,11 @@ pub fn router(state: OrganizationState) -> Router {
         .route("/v1/audit", get(audit::list))
         .route("/v1/dashboard", get(dashboard::get))
         .route("/__diagnostics/knowledge", get(knowledge::search))
+        .route("/__diagnostics/knowledge/lexical", get(knowledge::lexical))
+        .route(
+            "/__diagnostics/knowledge/proposal",
+            axum::routing::post(knowledge::validate_proposal),
+        )
         .route(
             "/__diagnostics/policies/{item_id}/impact",
             get(policies::impact),
