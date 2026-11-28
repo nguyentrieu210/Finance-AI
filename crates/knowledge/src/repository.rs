@@ -24,6 +24,61 @@ pub struct Hit {
     pub distance: f64,
 }
 
+// The effective-policy count is independent of chunk availability and LIMIT.
+// A single statement snapshot prevents mixed-version retrieval.
+#[derive(sqlx::FromRow)]
+struct ScopedHit {
+    effective_count: i64,
+    chunk_id: Option<Uuid>,
+    policy_id: Option<Uuid>,
+    clause_id: Option<Uuid>,
+    excerpt: Option<String>,
+    source_digest: Option<String>,
+    source_page: Option<i32>,
+    distance: Option<f64>,
+}
+
+fn decode_hits(rows: Vec<ScopedHit>) -> Result<Vec<Hit>, Error> {
+    let count = rows.first().ok_or(Error::Conflict)?.effective_count;
+    if !(0..=1).contains(&count) {
+        return Err(Error::Conflict);
+    }
+    let mut hits = Vec::new();
+    for row in rows {
+        if row.effective_count != count {
+            return Err(Error::Conflict);
+        }
+        if row.chunk_id.is_none() {
+            if row.policy_id.is_some()
+                || row.clause_id.is_some()
+                || row.excerpt.is_some()
+                || row.source_digest.is_some()
+                || row.source_page.is_some()
+                || row.distance.is_some()
+            {
+                return Err(Error::Conflict);
+            }
+            continue;
+        }
+        if count != 1 {
+            return Err(Error::Conflict);
+        }
+        hits.push(Hit {
+            chunk_id: row.chunk_id.ok_or(Error::Conflict)?,
+            policy_id: row.policy_id.ok_or(Error::Conflict)?,
+            clause_id: row.clause_id.ok_or(Error::Conflict)?,
+            excerpt: row.excerpt.ok_or(Error::Conflict)?,
+            source_digest: row.source_digest.ok_or(Error::Conflict)?,
+            source_page: row.source_page.ok_or(Error::Conflict)?,
+            distance: row.distance.ok_or(Error::Conflict)?,
+        });
+    }
+    if let Some(first) = hits.first() {
+        crate::guidance::extractive(first.policy_id, &hits).map_err(|_| Error::Conflict)?;
+    }
+    Ok(hits)
+}
+
 fn valid_kind(value: &str) -> bool {
     matches!(value, "PAYMENT" | "ADVANCE" | "SETTLEMENT")
 }
@@ -74,16 +129,28 @@ pub async fn retrieve(
             GrantError::Database(e) => Error::Database(e),
         })?;
     recheck_authenticated(&mut tx, Some(proof)).await?;
-    let rows = sqlx::query_as::<_, Hit>(
-        "SELECT x.id AS chunk_id,x.policy_id,x.clause_id,x.excerpt,encode(cl.source_digest,'hex') AS source_digest,cl.source_page,(x.embedding OPERATOR(finance.<=>) $7::text::finance.vector)::float8 AS distance
-         FROM finance.knowledge_chunk x
-         JOIN finance.policy_clause cl ON (cl.tenant_id,cl.company_id,cl.policy_id,cl.id)=(x.tenant_id,x.company_id,x.policy_id,x.clause_id)
-         JOIN finance.policy_version p ON (p.tenant_id,p.company_id,p.id)=(x.tenant_id,x.company_id,x.policy_id)
-         WHERE x.tenant_id=$1 AND x.company_id=$2 AND p.state='PUBLISHED' AND p.dossier_kind=$3
-         AND p.effective_from<=$4::text::date AND $4::text::date<p.effective_until AND x.model_digest=decode($5,'hex')
-         ORDER BY (position(lower($6) in lower(x.excerpt))>0) DESC,
-                  x.embedding OPERATOR(finance.<=>) $7::text::finance.vector,x.id
-         LIMIT $8",
+    let rows = sqlx::query_as::<_, ScopedHit>(
+        "WITH effective AS MATERIALIZED (
+           SELECT id FROM finance.policy_version
+           WHERE tenant_id=$1 AND company_id=$2 AND state='PUBLISHED' AND dossier_kind=$3
+             AND effective_from<=$4::text::date AND $4::text::date<effective_until
+         ), resolved AS (
+           SELECT count(*) AS effective_count,(array_agg(id))[1] AS policy_id FROM effective
+         )
+         SELECT r.effective_count,h.*
+         FROM resolved r LEFT JOIN LATERAL (
+           SELECT x.id AS chunk_id,x.policy_id,x.clause_id,x.excerpt,
+                  encode(cl.source_digest,'hex') AS source_digest,cl.source_page,
+                  (x.embedding OPERATOR(finance.<=>) $7::text::finance.vector)::float8 AS distance,
+                  (position(lower($6) in lower(x.excerpt))>0) AS lexical_match
+           FROM finance.knowledge_chunk x
+           JOIN finance.policy_clause cl ON (cl.tenant_id,cl.company_id,cl.policy_id,cl.id)=(x.tenant_id,x.company_id,x.policy_id,x.clause_id)
+           WHERE r.effective_count=1 AND x.tenant_id=$1 AND x.company_id=$2
+             AND x.policy_id=r.policy_id AND x.model_digest=decode($5,'hex')
+           ORDER BY lexical_match DESC,distance,x.id
+           LIMIT $8
+         ) h ON true
+         ORDER BY h.lexical_match DESC,h.distance,h.chunk_id",
     )
     .bind(t)
     .bind(c)
@@ -95,10 +162,41 @@ pub async fn retrieve(
     .bind(request.limit)
     .fetch_all(&mut *tx)
     .await?;
-    if let Some(first) = rows.first() {
-        crate::guidance::extractive(first.policy_id, &rows).map_err(|_| Error::Conflict)?;
-    }
+    let rows = decode_hits(rows)?;
     recheck_authenticated(&mut tx, Some(proof)).await?;
     tx.commit().await?;
     Ok(rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn empty(count: i64) -> ScopedHit {
+        ScopedHit {
+            effective_count: count,
+            chunk_id: None,
+            policy_id: None,
+            clause_id: None,
+            excerpt: None,
+            source_digest: None,
+            source_page: None,
+            distance: None,
+        }
+    }
+
+    #[test]
+    fn ambiguous_policy_is_not_hidden_by_empty_or_limited_hits() {
+        assert!(matches!(decode_hits(vec![empty(2)]), Err(Error::Conflict)));
+        assert!(matches!(decode_hits(vec![]), Err(Error::Conflict)));
+        assert!(decode_hits(vec![empty(0)]).unwrap().is_empty());
+        assert!(decode_hits(vec![empty(1)]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn partial_database_row_fails_closed() {
+        let mut row = empty(1);
+        row.chunk_id = Some(Uuid::from_u128(1));
+        assert!(matches!(decode_hits(vec![row]), Err(Error::Conflict)));
+    }
 }
