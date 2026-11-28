@@ -480,3 +480,29 @@ pub(super) async fn review_escalation(
         Err(e)=>error(dossiers::status(e),correlation),
     }
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct EscalationQuery{after:Option<Uuid>,limit:Option<i32>}
+pub(super) async fn escalation_queue(
+    State(state):State<Arc<OrganizationState>>,headers:HeaderMap,
+    query:Result<Query<EscalationQuery>,QueryRejection>,
+)->Response{
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await{
+        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    };
+    let Ok(Query(q))=query else{return error(StatusCode::BAD_REQUEST,correlation);};
+    let n=q.limit.unwrap_or(30);
+    match repository::escalation_queue(&state.runtime,&proof,q.after,n).await{
+        Ok(items)=>{
+            #[derive(serde::Serialize)]
+            struct Page{items:Vec<repository::EscalationItem>,next_after:Option<Uuid>}
+            let next_after=if items.len()==n as usize{items.last().map(|x|x.id)}else{None};
+            let mut response=Json(Page{items,next_after}).into_response();
+            response.headers_mut().insert(header::CACHE_CONTROL,HeaderValue::from_static("no-store"));
+            response
+        },
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}
