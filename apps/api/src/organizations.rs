@@ -638,6 +638,10 @@ pub fn router(state: OrganizationState) -> Router {
             "/__diagnostics/dossiers/{dossier_id}/policy-assessment",
             get(checks::policy_assessment),
         )
+        .route(
+            "/__diagnostics/dossiers/{dossier_id}/policy-rule-preview",
+            get(checks::policy_rule_preview),
+        )
         .route("/__diagnostics/knowledge", get(knowledge::search))
         .route("/__diagnostics/knowledge/lexical", get(knowledge::lexical))
         .route(
