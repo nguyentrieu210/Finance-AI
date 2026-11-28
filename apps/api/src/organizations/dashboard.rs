@@ -217,3 +217,19 @@ pub(super) async fn classify_return(State(state):State<Arc<OrganizationState>>,h
         Err(e)=>error(dossiers::status(e),correlation),
     }
 }
+
+pub(super) async fn control_period(State(state):State<Arc<OrganizationState>>,headers:HeaderMap,query:Result<Query<ReviewPeriodQuery>,QueryRejection>)->Response{
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await{Ok(p)=>p,Err(s)=>return error(s,correlation)};
+    let Ok(Query(q))=query else{return error(StatusCode::BAD_REQUEST,correlation);};
+    if q.start.len()>64||q.end.len()>64{return error(StatusCode::BAD_REQUEST,correlation);}
+    let (Ok(start),Ok(end))=(chrono::DateTime::parse_from_rfc3339(&q.start),chrono::DateTime::parse_from_rfc3339(&q.end)) else{return error(StatusCode::BAD_REQUEST,correlation);};
+    match finance_workflow::analytics::control_period(&state.runtime,&proof,start.with_timezone(&chrono::Utc),end.with_timezone(&chrono::Utc)).await{
+        Ok(report)=>{
+            let mut response=Json(report).into_response();
+            response.headers_mut().insert(header::CACHE_CONTROL,HeaderValue::from_static("no-store"));
+            response
+        },
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}
