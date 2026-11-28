@@ -567,3 +567,48 @@ pub async fn sealed_form(
     tx.commit().await?;
     Ok(row)
 }
+
+#[derive(Serialize,sqlx::FromRow)]
+pub struct RevisionForm {
+    pub revision_id: Uuid,
+    pub policy_id: Uuid,
+    pub form_version_id: Uuid,
+    pub schema_hash: String,
+    pub schema: Value,
+    pub origin: String,
+    pub bound_on: String,
+    pub policy_current: bool,
+}
+
+pub async fn revision_form(
+    pool: &sqlx::PgPool,
+    proof: &AuthenticatedCommand,
+    dossier: Uuid,
+    revision_number: Option<i64>,
+) -> Result<Option<RevisionForm>, Error> {
+    if dossier.is_nil() || revision_number.is_some_and(|n| !(0..=9_007_199_254_740_991).contains(&n)) {
+        return Err(Error::InvalidInput);
+    }
+    let (t,c,a)=binding(proof)?;
+    let mut tx=scoped_transaction(pool,proof.context()).await?;
+    require_role(&mut tx,proof.context(),Role::Requester).await.map_err(|e| match e {
+        GrantError::Forbidden=>Error::Forbidden,
+        GrantError::Database(e)=>Error::Database(e),
+    })?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    let revision: Option<Uuid>=sqlx::query_scalar(
+        "SELECT dr.id FROM finance.dossier d JOIN finance.dossier_revision dr
+        ON (dr.tenant_id,dr.company_id,dr.dossier_id)=(d.tenant_id,d.company_id,d.id)
+        WHERE (d.tenant_id,d.company_id,d.id,d.owner_id)=($1,$2,$3,$4)
+        AND dr.number=COALESCE($5,d.revision)",
+    ).bind(t).bind(c).bind(dossier).bind(a).bind(revision_number).fetch_optional(&mut *tx).await?;
+    let Some(revision)=revision else {return Err(Error::Forbidden);};
+    let row=sqlx::query_as::<_,RevisionForm>("SELECT * FROM finance.runtime_revision_form($1,$2,$3,$4,$5)")
+        .bind(t).bind(c).bind(a).bind(dossier).bind(revision).fetch_optional(&mut *tx).await?;
+    if let Some(ref pin)=row {
+        compile_stored(&pin.schema).map_err(|_|Error::Conflict)?;
+    }
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    tx.commit().await?;
+    Ok(row)
+}
