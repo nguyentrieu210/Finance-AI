@@ -641,6 +641,10 @@ pub fn router(state: OrganizationState) -> Router {
             axum::routing::post(knowledge::generate_fixture),
         )
         .route(
+            "/__diagnostics/knowledge/embedding-fixture",
+            axum::routing::post(knowledge::embed_fixture),
+        )
+        .route(
             "/__diagnostics/knowledge/proposal",
             axum::routing::post(knowledge::validate_proposal),
         )
