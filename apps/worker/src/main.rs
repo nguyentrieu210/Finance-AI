@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 mod artifact_store;
 mod ocr;
+mod policy;
 mod render_material;
 mod scan;
 use finance_core::jobs::{self, Failure, FailureResult, JobError, Lease};
@@ -524,6 +525,29 @@ async fn cycle(pool: &PgPool, config: &Config) -> Result<bool, RunFailure> {
                     }
                 };
             }
+        }
+    }
+    for event in policy::EVENTS {
+        jobs::dispatch_event(pool, config.scope, event, 100)
+            .await
+            .map_err(job_failure)?;
+        if let Some(lease) = jobs::claim_event(
+            pool,
+            config.scope,
+            config.worker,
+            config.lease_seconds,
+            event,
+        )
+        .await
+        .map_err(job_failure)?
+        {
+            return match policy::process(pool, lease).await {
+                Ok(()) => Ok(true),
+                Err(failure) => {
+                    settle_failure(pool, lease, failure).await;
+                    Err(failure)
+                }
+            };
         }
     }
     jobs::dispatch_event(pool, config.scope, EXPORT_EVENT, 100)
