@@ -612,3 +612,76 @@ pub async fn revision_form(
     tx.commit().await?;
     Ok(row)
 }
+
+#[derive(Serialize,sqlx::FromRow)]
+pub struct SavedValues {
+    pub id:Uuid,
+    pub revision_id:Uuid,
+    pub dossier_version:i64,
+    pub schema_hash:String,
+    pub values_hash:String,
+    pub values_json:Value,
+}
+
+pub struct SaveValues<'a> {
+    pub dossier:Uuid,
+    pub revision:Uuid,
+    pub schema_hash:&'a str,
+    pub values:&'a BTreeMap<String,Value>,
+}
+
+fn values_error(e:sqlx::Error)->Error {
+    match e.as_database_error().and_then(|db|db.code()).as_deref() {
+        Some("42501")=>Error::Forbidden,
+        Some("22023")=>Error::InvalidInput,
+        Some("23514"|"23505")=>Error::Conflict,
+        _=>Error::Database(e),
+    }
+}
+
+pub async fn save_values(pool:&sqlx::PgPool,proof:&AuthenticatedCommand,key:&IdempotencyKey,input:SaveValues<'_>)->Result<SavedValues,Error>{
+    let version=i64::from(proof.context().expected_version.ok_or(Error::InvalidInput)?);
+    if input.dossier.is_nil()||input.revision.is_nil()||
+        finance_shared::upload_contract::Sha256Digest::parse(input.schema_hash).is_err()||
+        input.values.len()>256||serde_json::to_vec(input.values).map_err(|_|Error::InvalidInput)?.len()>262144 {
+        return Err(Error::InvalidInput);
+    }
+    let (t,c,a)=binding(proof)?;
+    let mut tx=scoped_transaction(pool,proof.context()).await?;
+    require_role(&mut tx,proof.context(),Role::Requester).await.map_err(|e|match e{
+        GrantError::Forbidden=>Error::Forbidden,GrantError::Database(e)=>Error::Database(e),
+    })?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    // Validate against immutable schema, not mutable policy state. Exact
+    // replay remains possible after policy retirement; SQL checks new saves.
+    let pin=sqlx::query_as::<_,RevisionForm>("SELECT * FROM finance.runtime_revision_form($1,$2,$3,$4,$5)")
+        .bind(t).bind(c).bind(a).bind(input.dossier).bind(input.revision)
+        .fetch_optional(&mut *tx).await.map_err(values_error)?.ok_or(Error::Conflict)?;
+    if pin.schema_hash!=input.schema_hash {return Err(Error::Conflict);}
+    let compiled=compile_stored(&pin.schema)?;
+    compiled.validate(input.values).map_err(|_|Error::InvalidInput)?;
+    let command:Uuid=proof.context().command.into();
+    let correlation:Uuid=proof.context().correlation.into();
+    let saved=sqlx::query_as::<_,SavedValues>("SELECT * FROM finance.runtime_save_revision_form($1,$2,$3,$4,$5,$6,decode($7,'hex'),$8::text::jsonb,$9,$10,$11)")
+        .bind(t).bind(c).bind(a).bind(input.dossier).bind(input.revision).bind(version).bind(input.schema_hash)
+        .bind(serde_json::to_string(input.values).map_err(|_|Error::InvalidInput)?).bind(key.as_str()).bind(command).bind(correlation)
+        .fetch_one(&mut *tx).await.map_err(values_error)?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    tx.commit().await?;
+    Ok(saved)
+}
+
+pub async fn read_values(pool:&sqlx::PgPool,proof:&AuthenticatedCommand,dossier:Uuid,revision:Uuid)->Result<Option<SavedValues>,Error>{
+    if dossier.is_nil()||revision.is_nil(){return Err(Error::InvalidInput);}
+    let (t,c,a)=binding(proof)?;
+    let mut tx=scoped_transaction(pool,proof.context()).await?;
+    require_role(&mut tx,proof.context(),Role::Requester).await.map_err(|e|match e{
+        GrantError::Forbidden=>Error::Forbidden,GrantError::Database(e)=>Error::Database(e),
+    })?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    let saved=sqlx::query_as::<_,SavedValues>("SELECT * FROM finance.runtime_revision_values($1,$2,$3,$4,$5)")
+        .bind(t).bind(c).bind(a).bind(dossier).bind(revision).fetch_optional(&mut *tx).await.map_err(values_error)?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    tx.commit().await?;
+    Ok(saved)
+}
