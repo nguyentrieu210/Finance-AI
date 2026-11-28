@@ -116,6 +116,44 @@ def render_ooxml(source, values, fmt):
             deterministic_entry(name,data,zout)
     return result.getvalue()
 
+MIME_SUFFIX = {
+    "application/pdf":"pdf", "image/jpeg":"jpg", "image/png":"png",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document":"docx",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":"xlsx",
+}
+
+
+def write_originals(directory, material, originals):
+    docs = material["documents"]
+    require(isinstance(docs,list) and isinstance(originals,list) and len(docs)==len(originals)<=64)
+    expected = {}
+    total = 0
+    for doc in docs:
+        key = str(uuid.UUID(doc["id"]))
+        require(key not in expected and doc["mime"] in MIME_SUFFIX and type(doc["bytes"]) is int)
+        require(0 < doc["bytes"] <= 24*1024*1024 and re.fullmatch(r"[0-9a-f]{64}",doc["sha256"]) is not None)
+        expected[key]=doc
+        total += doc["bytes"]
+    require(total <= 24*1024*1024)
+    index = []
+    for item in originals:
+        key=str(uuid.UUID(item["id"]))
+        require(key in expected)
+        doc=expected.pop(key)
+        name="original-"+key+"."+MIME_SUFFIX[doc["mime"]]
+        require(item["name"]==name and item["sha256"]==doc["sha256"] and item["bytes"]==doc["bytes"])
+        require(isinstance(item["content_hex"],str) and len(item["content_hex"])==2*doc["bytes"])
+        data=bytes.fromhex(item["content_hex"])
+        require(len(data)==doc["bytes"] and hashlib.sha256(data).hexdigest()==doc["sha256"])
+        put(directory/name,data)
+        index.append({"document_id":key,"name":name,"kind":doc["kind"],"mime":doc["mime"],
+                      "bytes":doc["bytes"],"sha256":doc["sha256"]})
+    require(not expected)
+    index.sort(key=lambda row:row["document_id"])
+    put(directory/"originals-index.json",json.dumps({"schema":"finance.export.originals.v1",
+        "snapshot":material["snapshot"],"documents":index},ensure_ascii=False,sort_keys=True,separators=(",",":")).encode())
+
+
 def main():
     p=argparse.ArgumentParser()
     for k in ("schema","job-id","tenant-id","company-id","fence"):
@@ -133,7 +171,7 @@ def main():
         private(directory)
     directory=directory/str(int(a.fence))
     directory.mkdir(mode=0o700)
-    raw = sys.stdin.buffer.read(70*1024*1024+1)
+    raw = sys.stdin.buffer.read(120*1024*1024+1)
     require(len(raw) <= 70*1024*1024)
     payload=json.loads(raw)
     m=payload["material"]
@@ -176,6 +214,7 @@ def main():
             pdfbytes=pdf.read_bytes()
             require(pdfbytes.startswith(b"%PDF-"))
             put(directory/"request.pdf",pdfbytes)
+    write_originals(directory, m, payload["originals"])
     put(directory/"evidence-manifest.json",json.dumps(m,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode())
     names=sorted(x.name for x in directory.iterdir())
     with zipfile.ZipFile(directory/"bundle.zip","x",zipfile.ZIP_DEFLATED) as z:
