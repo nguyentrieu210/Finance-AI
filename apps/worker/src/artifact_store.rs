@@ -333,3 +333,36 @@ mod bundle_tests {
         fs::remove_dir_all(&path).unwrap();
     }
 }
+
+pub(super) async fn cleanup_failed(pool:&sqlx::PgPool,root:&Path,lease:Lease)->Result<(),RunFailure>{
+    let scope=lease.scope();
+    let (t,c):(uuid::Uuid,uuid::Uuid)=(scope.tenant.into(),scope.company.into());
+    let mut tx=pool.begin().await.map_err(super::preflight_error)?;
+    sqlx::query("SELECT set_config('finance.tenant_id',$1,true),set_config('finance.company_id',$2,true)")
+        .bind(t.to_string()).bind(c.to_string()).execute(&mut *tx).await.map_err(super::preflight_error)?;
+    let fences:Vec<i64>=sqlx::query_scalar("SELECT fence FROM finance.runtime_export_cleanup_fences($1,$2,$3)")
+        .bind(t).bind(c).bind(lease.job_id).fetch_all(&mut *tx).await.map_err(super::preflight_error)?;
+    tx.commit().await.map_err(super::preflight_error)?;
+    let root=root.to_path_buf();
+    tokio::task::spawn_blocking(move||{
+        if !valid_root(&root){return Err(RunFailure::Permanent);}
+        let mut parent=root;
+        for part in [t.to_string(),c.to_string(),lease.job_id.to_string()]{
+            parent.push(part);
+            if !parent.exists(){return Ok(());}
+            if !private_directory(&parent){return Err(RunFailure::Permanent);}
+        }
+        for fence in fences{
+            if !(1..=3).contains(&fence){return Err(RunFailure::Permanent);}
+            let path=parent.join(fence.to_string());
+            if !path.exists(){continue;}
+            if !private_directory(&path){return Err(RunFailure::Permanent);}
+            // Never follow a symlink or delete another fence. Rename first
+            // so the old attempt cannot publish through its original path.
+            let tombstone=parent.join(format!(".failed-{fence}-{}",uuid::Uuid::new_v4()));
+            fs::rename(&path,&tombstone).map_err(|_|RunFailure::Transient)?;
+            fs::remove_dir_all(&tombstone).map_err(|_|RunFailure::Transient)?;
+        }
+        Ok(())
+    }).await.map_err(|_|RunFailure::Transient)?
+}
