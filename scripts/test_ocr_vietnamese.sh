@@ -48,3 +48,6 @@ FINANCE_OCR_ROWS_TSV="$work/rows.tsv" cargo test --locked -p finance-extraction 
 echo 'PASS: real Vietnamese OCR word rows -> exact financial candidates, with original block indexes'
 
 FINANCE_OCR_ROWS_IMAGE="$work/rows.png" FINANCE_OCR_ROWS_TSV="$work/rows.tsv" bash scripts/test_ocr_persistence.sh
+
+# Synthetic capacity diagnostic, not staging NFR signoff.
+python3 scripts/wave5_ocr_capacity.py
