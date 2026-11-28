@@ -2,7 +2,7 @@
 use super::{OrganizationState, dossiers, error, random_id};
 use axum::{
     Json,
-    extract::{Query, State, rejection::QueryRejection},
+    extract::{Query, State, rejection::{JsonRejection, QueryRejection}},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
@@ -53,5 +53,103 @@ pub(super) async fn search(
             response
         }
         Err(e) => error(dossiers::status(e), correlation),
+    }
+}
+
+pub(super) async fn lexical(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    query: Result<Query<DiagnosticQuery>, QueryRejection>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(proof) => proof,
+        Err(status) => return error(status, correlation),
+    };
+    let Ok(Query(query)) = query else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    let Ok(day) = NaiveDate::parse_from_str(&query.day, "%Y-%m-%d") else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    match finance_knowledge::lexical::search(
+        &state.runtime,
+        &proof,
+        &query.kind,
+        day,
+        &query.q,
+        query.limit.unwrap_or(10),
+    )
+    .await
+    {
+        Ok(items) => {
+            let mut response = Json(items).into_response();
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            response
+        }
+        Err(e) => error(dossiers::status(e), correlation),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ProposalRequest {
+    kind: String,
+    day: String,
+    q: String,
+    proposal: finance_knowledge::proposal::ProposalInput,
+}
+
+pub(super) async fn validate_proposal(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    body: Result<Json<ProposalRequest>, JsonRejection>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(proof) => proof,
+        Err(status) => return error(status, correlation),
+    };
+    let Ok(Json(body)) = body else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    let Ok(day) = NaiveDate::parse_from_str(&body.day, "%Y-%m-%d") else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    let request = finance_knowledge::repository::Retrieval {
+        kind: &body.kind,
+        day,
+        query: &body.q,
+        model_sha256: "3333333333333333333333333333333333333333333333333333333333333333",
+        vector: [1.0, 0.0, 0.0],
+        limit: 20,
+    };
+    let result = match finance_knowledge::repository::retrieve_with_policy(
+        &state.runtime,
+        &proof,
+        request,
+    )
+    .await
+    {
+        Ok(result) => result,
+        Err(e) => return error(dossiers::status(e), correlation),
+    };
+    let (Some(policy), Some(version)) = (result.policy_id, result.policy_version) else {
+        return error(StatusCode::CONFLICT, correlation);
+    };
+    match finance_knowledge::proposal::validate(policy, version, &result.hits, body.proposal) {
+        Ok(draft) => {
+            let mut response = Json(draft).into_response();
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            response
+        }
+        Err(finance_knowledge::proposal::Error::StaleVersion) => {
+            error(StatusCode::CONFLICT, correlation)
+        }
+        Err(_) => error(StatusCode::UNPROCESSABLE_ENTITY, correlation),
     }
 }
