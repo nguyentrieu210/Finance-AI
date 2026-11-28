@@ -41,6 +41,12 @@ DO $
 DECLARE t uuid:='00000000-0000-0000-0000-000000000001'; c uuid:='00000000-0000-0000-0000-00000000000a';
  processed integer;
 BEGIN
+ IF finance.backfill_policy_lexical_chunks(t,c,20) NOT BETWEEN 0 AND 20
+ THEN RAISE EXCEPTION 'backfill batch exceeded'; END IF;
+ BEGIN
+  PERFORM finance.backfill_policy_lexical_chunks(t,'00000000-0000-0000-0000-00000000000b',20);
+  RAISE EXCEPTION 'cross company backfill accepted';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  processed:=finance.assess_pending_policy_rechecks(t,c,50);
  IF processed<1 THEN RAISE EXCEPTION 'automatic assessment not processed'; END IF;
  IF finance.assess_pending_policy_rechecks(t,c,50)<>0
