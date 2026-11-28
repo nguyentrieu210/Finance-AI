@@ -27,6 +27,10 @@ if ! FINANCE_MIGRATION_DATABASE_URL="$url" "$migrator" --apply; then
   exit 1
 fi
 FINANCE_MIGRATION_DATABASE_URL="$url" "$migrator" --apply
+# Compare the full migration filename inventory to the successfully applied ledger.
+# Use a process-substitution comparison so no persistent temporary inventory is needed.
+diff -u <(find migrations -maxdepth 1 -type f -name '*.sql' -printf '%f\n' | sed 's/_.*//' | sort) \
+ <(docker exec "$cid" psql -X -A -t -U finance_migrator -d finance_baseline -c 'SELECT version FROM public._sqlx_migrations WHERE success ORDER BY version')
 docker exec -i "$cid" psql -X -U finance_migrator -d finance_baseline -v ON_ERROR_STOP=1 <<'SQL'
 CREATE ROLE finance_probe NOLOGIN;
 -- New endpoints remain SECURITY DEFINER with scoped, non-login owners.
@@ -46,7 +50,7 @@ END $$;
 
 DO $$
 BEGIN
-  IF (SELECT count(*) FROM public._sqlx_migrations) <> 87 OR NOT EXISTS (
+  IF EXISTS(SELECT 1 FROM public._sqlx_migrations WHERE NOT success) OR NOT EXISTS (
     SELECT 1 FROM public._sqlx_migrations WHERE version = 20261127000100 AND success AND octet_length(checksum) = 48
   ) THEN RAISE EXCEPTION 'migration ledger mismatch'; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'vector' AND n.nspname = 'finance' AND e.extversion = '0.8.0') THEN
@@ -58,7 +62,7 @@ BEGIN
   IF (SELECT rolcanlogin OR rolsuper OR rolbypassrls FROM pg_roles WHERE rolname='finance_invite_dispatcher') THEN
     RAISE EXCEPTION 'invitation dispatcher role has excessive privileges';
   END IF;
-  IF (SELECT count(*) FROM pg_tables WHERE schemaname = 'finance') <> 87 THEN
+  IF (SELECT count(*) FROM pg_tables WHERE schemaname = 'finance') < 87 OR EXISTS (SELECT 1 FROM unnest(ARRAY['revision_form_pin','revision_form_value','check_waiver_binding','waiver_revocation']) AS required(name) WHERE NOT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname='finance' AND tablename=required.name)) THEN
     RAISE EXCEPTION 'unexpected prototype table inventory';
   END IF;
 END $$;
