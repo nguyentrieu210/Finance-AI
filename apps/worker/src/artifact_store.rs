@@ -6,8 +6,9 @@ use super::{Lease, OwnedArtifact, RunFailure};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File},
-    io::Read,
+    io::{Read, Seek},
     path::{Path, PathBuf},
+    collections::BTreeMap,
 };
 
 const MAX_TOTAL: u64 = 512 * 1024 * 1024;
@@ -105,6 +106,94 @@ fn verified_file(directory: &Path, item: &OwnedArtifact) -> Result<(), RunFailur
     Ok(())
 }
 
+// Deliberately accept only the adapter's bounded ZIP32 STORE subset.
+// No decompression, file extraction, ZIP64, data descriptors, extra fields,
+// multi-disk records, or path interpretation. Compare both local and central
+// metadata and independently hash every archived member.
+fn le16(bytes:&[u8],at:usize)->u16 {
+    u16::from_le_bytes([bytes[at],bytes[at+1]])
+}
+fn le32(bytes:&[u8],at:usize)->u32 {
+    u32::from_le_bytes([bytes[at],bytes[at+1],bytes[at+2],bytes[at+3]])
+}
+fn read_exact<const N:usize>(file:&mut File)->Result<[u8;N],RunFailure>{
+    let mut bytes=[0;N];
+    file.read_exact(&mut bytes).map_err(|_|RunFailure::Permanent)?;
+    Ok(bytes)
+}
+fn name(file:&mut File,n:u16)->Result<String,RunFailure>{
+    if !(1..=128).contains(&n){return Err(RunFailure::Permanent);}
+    let mut bytes=vec![0;n as usize];
+    file.read_exact(&mut bytes).map_err(|_|RunFailure::Permanent)?;
+    String::from_utf8(bytes).map_err(|_|RunFailure::Permanent)
+}
+#[derive(Clone,Copy)]
+struct Local {
+    offset:u32,
+    bytes:u32,
+    crc:u32,
+}
+fn verify_bundle(directory:&Path,artifacts:&[OwnedArtifact])->Result<(),RunFailure>{
+    let mut expected:BTreeMap<_,_>=artifacts.iter().filter(|a|a.name!="bundle.zip")
+        .map(|a|(a.name.as_str(),a)).collect();
+    if expected.is_empty()||expected.len()+1!=artifacts.len(){return Err(RunFailure::Permanent);}
+    let mut file=File::open(directory.join("bundle.zip")).map_err(|_|RunFailure::Permanent)?;
+    let length=file.metadata().map_err(|_|RunFailure::Permanent)?.len();
+    let mut locals=BTreeMap::new();
+    let mut buffer=[0_u8;65536];
+    let central_start=loop {
+        let offset=file.stream_position().map_err(|_|RunFailure::Permanent)?;
+        let signature=read_exact::<4>(&mut file)?;
+        if signature==*b"PK\x01\x02"{
+            file.seek(std::io::SeekFrom::Start(offset)).map_err(|_|RunFailure::Permanent)?;
+            break u32::try_from(offset).map_err(|_|RunFailure::Permanent)?;
+        }
+        if signature!=*b"PK\x03\x04"||locals.len()>=255{return Err(RunFailure::Permanent);}
+        let h=read_exact::<26>(&mut file)?;
+        let flags=le16(&h,2);let method=le16(&h,4);
+        let crc=le32(&h,10);let bytes=le32(&h,18);
+        if flags!=0||method!=0||le32(&h,14)!=bytes||le16(&h,24)!=0||bytes==0{return Err(RunFailure::Permanent);}
+        let n=name(&mut file,le16(&h,22))?;
+        let item=expected.remove(n.as_str()).ok_or(RunFailure::Permanent)?;
+        if u64::from(bytes)!=item.bytes{return Err(RunFailure::Permanent);}
+        let mut hash=Sha256::new();
+        let mut remaining=bytes as usize;
+        while remaining>0{
+            let take=remaining.min(buffer.len());
+            file.read_exact(&mut buffer[..take]).map_err(|_|RunFailure::Permanent)?;
+            hash.update(&buffer[..take]);remaining-=take;
+        }
+        let digest:[u8;32]=hash.finalize().into();
+        if digest!=item.expected.as_bytes(){return Err(RunFailure::Permanent);}
+        locals.insert(n,Local{offset:u32::try_from(offset).map_err(|_|RunFailure::Permanent)?,bytes,crc});
+    };
+    if !expected.is_empty(){return Err(RunFailure::Permanent);}
+    let count=locals.len();
+    let central_end=loop {
+        let offset=file.stream_position().map_err(|_|RunFailure::Permanent)?;
+        let signature=read_exact::<4>(&mut file)?;
+        if signature==*b"PK\x05\x06"{break offset;}
+        if signature!=*b"PK\x01\x02"{return Err(RunFailure::Permanent);}
+        let h=read_exact::<42>(&mut file)?;
+        if le16(&h,4)!=0||le16(&h,6)!=0||le16(&h,26)!=0||le16(&h,28)!=0||le16(&h,30)!=0 {
+            return Err(RunFailure::Permanent);
+        }
+        let n=name(&mut file,le16(&h,24))?;
+        let local=locals.remove(&n).ok_or(RunFailure::Permanent)?;
+        if le32(&h,12)!=local.crc||le32(&h,16)!=local.bytes||le32(&h,20)!=local.bytes
+            ||le32(&h,38)!=local.offset{return Err(RunFailure::Permanent);}
+    };
+    let end=read_exact::<18>(&mut file)?;
+    if !locals.is_empty()||le16(&end,0)!=0||le16(&end,2)!=0
+        ||usize::from(le16(&end,4))!=count||usize::from(le16(&end,6))!=count
+        ||u64::from(le32(&end,8))!=central_end-u64::from(central_start)
+        ||le32(&end,12)!=central_start||le16(&end,16)!=0
+        ||file.stream_position().map_err(|_|RunFailure::Permanent)?!=length{
+        return Err(RunFailure::Permanent);
+    }
+    Ok(())
+}
+
 pub(super) fn verify(
     root: &Path,
     lease: Lease,
@@ -120,7 +209,7 @@ pub(super) fn verify(
     for artifact in artifacts {
         verified_file(&directory, artifact)?;
     }
-    Ok(())
+    verify_bundle(&directory, artifacts)
 }
 
 #[cfg(test)]
