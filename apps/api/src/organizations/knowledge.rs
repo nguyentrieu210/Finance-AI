@@ -237,3 +237,35 @@ pub(super) async fn proposal_review(
         Err(e) => error(dossiers::status(e), correlation),
     }
 }
+
+pub(super) async fn generate_fixture(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(proof) => proof,
+        Err(status) => return error(status, correlation),
+    };
+    // Reuse the authenticated governance read to require policy admin/approver.
+    // No policy content from this read is passed to the model transport.
+    if let Err(e) = finance_knowledge::proposal_store::list(
+        &state.runtime,
+        &proof,
+        Uuid::nil(),
+        1,
+    )
+    .await
+    {
+        return error(dossiers::status(e), correlation);
+    }
+    match super::knowledge_model::generate_fixture().await {
+        Ok(result) => private_json(result),
+        Err(super::knowledge_model::Error::Disabled | super::knowledge_model::Error::Configuration) => {
+            error(StatusCode::SERVICE_UNAVAILABLE, correlation)
+        }
+        Err(super::knowledge_model::Error::Transport | super::knowledge_model::Error::Output) => {
+            error(StatusCode::BAD_GATEWAY, correlation)
+        }
+    }
+}
