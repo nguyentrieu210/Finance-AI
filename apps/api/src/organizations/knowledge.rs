@@ -269,3 +269,33 @@ pub(super) async fn generate_fixture(
         }
     }
 }
+
+pub(super) async fn embed_fixture(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(proof) => proof,
+        Err(status) => return error(status, correlation),
+    };
+    if let Err(e) = finance_knowledge::proposal_store::list(
+        &state.runtime,
+        &proof,
+        Uuid::nil(),
+        1,
+    )
+    .await
+    {
+        return error(dossiers::status(e), correlation);
+    }
+    match super::knowledge_model::embed_fixture().await {
+        Ok(report) => private_json(report),
+        Err(super::knowledge_model::Error::Disabled | super::knowledge_model::Error::Configuration) => {
+            error(StatusCode::SERVICE_UNAVAILABLE, correlation)
+        }
+        Err(super::knowledge_model::Error::Transport | super::knowledge_model::Error::Output) => {
+            error(StatusCode::BAD_GATEWAY, correlation)
+        }
+    }
+}
