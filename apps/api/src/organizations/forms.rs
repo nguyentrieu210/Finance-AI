@@ -309,3 +309,39 @@ pub(super) async fn revision_form(
         Err(e)=>error(dossiers::status(e),correlation),
     }
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RevisionValidation {
+    revision_id: Uuid,
+    schema_hash: String,
+    values: std::collections::BTreeMap<String,serde_json::Value>,
+}
+
+pub(super) async fn validate_revision_form(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    Path(dossier):Path<Uuid>,
+    body:Result<Json<RevisionValidation>,JsonRejection>,
+) -> Response {
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await {
+        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    };
+    let Ok(Json(body))=body else {return error(StatusCode::BAD_REQUEST,correlation);};
+    if body.values.len()>256 || serde_json::to_vec(&body.values).map_or(true,|v|v.len()>262144) {
+        return error(StatusCode::BAD_REQUEST,correlation);
+    }
+    let pin=match repository::revision_form(&state.runtime,&proof,dossier,None).await {
+        Ok(Some(pin))=>pin,
+        Ok(None)=>return error(StatusCode::CONFLICT,correlation),
+        Err(e)=>return error(dossiers::status(e),correlation),
+    };
+    if pin.revision_id!=body.revision_id || pin.schema_hash!=body.schema_hash || !pin.policy_current {
+        return error(StatusCode::CONFLICT,correlation);
+    }
+    let Ok(bytes)=serde_json::to_vec(&pin.schema) else {return error(StatusCode::CONFLICT,correlation);};
+    let Ok(compiled)=finance_forms::schema::compile(&bytes) else {return error(StatusCode::CONFLICT,correlation);};
+    private_json(serde_json::json!({"revision_id":pin.revision_id,"schema_hash":pin.schema_hash,
+      "preview_only":true,"validation":compiled.inspect(&body.values)}))
+}
