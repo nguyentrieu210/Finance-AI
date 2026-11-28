@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import {ProcessingPeriod} from './ProcessingPeriod';
 import {ReviewAttribution} from './ReviewAttribution';
 import {CompanyOperations} from './CompanyOperations';
 import type { components } from '../../generated/api';
@@ -93,5 +94,6 @@ export function Dashboard() {
   <CompanyReviewPeriod/>
   <CompanyOperations/>
   <ReviewAttribution/>
+  <ProcessingPeriod/>
   </section>;
 }
