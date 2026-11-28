@@ -413,3 +413,21 @@ pub async fn classify_return(pool:&PgPool,proof:&AuthenticatedCommand,review:Uui
     tx.commit().await?;
     Ok(receipt)
 }
+
+pub async fn review_work(pool:&PgPool,proof:&AuthenticatedCommand,review:Uuid,session:Uuid,operation:&str)->Result<serde_json::Value,Error>{
+    if review.is_nil()||session.is_nil()||!matches!(operation,"START"|"STOP"){return Err(Error::InvalidInput);}
+    let ctx=proof.context();
+    let ResourceScope::Company(scope)=ctx.scope else{return Err(Error::Forbidden);};
+    let Principal::User(actor)=ctx.actor else{return Err(Error::Forbidden);};
+    let(t,c,a):(Uuid,Uuid,Uuid)=(scope.tenant.into(),scope.company.into(),actor.into());
+    let mut tx=scoped_transaction(pool,ctx).await?;
+    require_role(&mut tx,ctx,Role::Accountant).await.map_err(|e|match e{GrantError::Forbidden=>Error::Forbidden,GrantError::Database(e)=>Error::Database(e)})?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    let cmd:Uuid=ctx.command.into();let corr:Uuid=ctx.correlation.into();
+    let receipt:serde_json::Value=sqlx::query_scalar("SELECT finance.runtime_review_work($1,$2,$3,$4,$5,$6,$7,$8)")
+        .bind(t).bind(c).bind(a).bind(review).bind(session).bind(operation).bind(cmd).bind(corr).fetch_one(&mut *tx).await
+        .map_err(|e|match e.as_database_error().and_then(|db|db.code()).as_deref(){Some("42501")=>Error::Forbidden,Some("23514"|"23505")=>Error::Conflict,_=>Error::Database(e)})?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    tx.commit().await?;
+    Ok(receipt)
+}
