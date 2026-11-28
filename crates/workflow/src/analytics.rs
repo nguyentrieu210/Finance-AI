@@ -247,3 +247,21 @@ pub async fn company_review_period(pool:&PgPool,proof:&AuthenticatedCommand,star
     tx.commit().await?;
     Ok(report)
 }
+
+pub async fn company_operations(pool:&PgPool,proof:&AuthenticatedCommand)->Result<serde_json::Value,Error>{
+    let ctx=proof.context();
+    let ResourceScope::Company(scope)=ctx.scope else{return Err(Error::Forbidden);};
+    let Principal::User(actor)=ctx.actor else{return Err(Error::Forbidden);};
+    let(t,c,a):(Uuid,Uuid,Uuid)=(scope.tenant.into(),scope.company.into(),actor.into());
+    let mut tx=scoped_transaction(pool,ctx).await?;
+    require_role(&mut tx,ctx,Role::Auditor).await.map_err(|e|match e{GrantError::Forbidden=>Error::Forbidden,GrantError::Database(e)=>Error::Database(e)})?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    let report:serde_json::Value=sqlx::query_scalar("SELECT finance.runtime_company_operations($1,$2,$3)")
+        .bind(t).bind(c).bind(a).fetch_one(&mut *tx).await?;
+    let cmd:Uuid=ctx.command.into();let corr:Uuid=ctx.correlation.into();
+    sqlx::query("INSERT INTO finance.audit_event(tenant_id,company_id,id,actor_id,command_id,correlation_id,resource_id,action) VALUES($1,$2,$3,$4,$3,$5,$2,'AUDIT_READ')")
+        .bind(t).bind(c).bind(cmd).bind(a).bind(corr).execute(&mut *tx).await?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    tx.commit().await?;
+    Ok(report)
+}
