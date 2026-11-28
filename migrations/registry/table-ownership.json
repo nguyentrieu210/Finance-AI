@@ -237,7 +237,8 @@
         "waiver",
         "risk_signal",
         "risk_decision",
-        "waiver_revocation"
+        "waiver_revocation",
+        "risk_escalation_review"
       ],
       "invariants": "Exception scoped to result/revision/hash; separate approver and expiry."
     },
@@ -263,7 +264,8 @@
         "handoff",
         "external_status",
         "external_attempt",
-        "reconciliation_case"
+        "reconciliation_case",
+        "bridge_observation_triage"
       ],
       "invariants": "Verified source coverage; ordered independent observations; dedupe and unknown reconciliation."
     },
