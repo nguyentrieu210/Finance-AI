@@ -27,3 +27,10 @@ First increment: restore retains table/function owner and ACL rather than --no-o
 - OCR: four concurrent synthetic workloads, twenty Vietnamese pages per workload, real Tesseract CPU inference and Rust candidate extraction. Checks the expected amount, evidence block indexes, and UNKNOWN for absent tax. Measures OCR plus extraction, excluding fixture generation and compilation. Four samples are diagnostic only, not representative NFR-003 or labeled corpus signoff.
 - Worker: independent test process claims a real persisted job, parent terminates it, replacement claims after expiry with fence 2 and completes. SQL verifies the expired attempt, successful attempt and exactly one inbox receipt. Existing stale lease regression also reconnects the pool and rejects stale failure reports. This covers durable queue recovery, not process-level testing of every production worker adapter.
 - All new checks are wired into Foundation. Same-HEAD execution and staging evidence are pending; no full three-kind lifecycle, G04 approval or live readiness claimed.
+
+## Financial lifecycle increment
+
+- PAYMENT and ADVANCE: synthetic OCR/field evidence, actual source-bound budget import, independent verification, reservation/replay, denial of cancellation while held, controlled release and rebind; no claim of a successful full OCR-to-acceptance lifecycle.
+- SETTLEMENT: linked previously exported fixture through actual handoff, independent accounting review, approved source ledger consumption and reversal; execution pending.
+- Fixed legacy READY fixture form pin and literal SQL delimiters. Removed legacy tests expecting a fabricated payment without a source-bound accepted dossier.
+- No changes to production policy, no automatic disbursement, no real finance transactions. All new financial SQL probes roll back. Same-HEAD CI and all original module acceptance IDs remain outstanding.
