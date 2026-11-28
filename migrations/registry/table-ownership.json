@@ -236,7 +236,8 @@
       "tables": [
         "waiver",
         "risk_signal",
-        "risk_decision"
+        "risk_decision",
+        "waiver_revocation"
       ],
       "invariants": "Exception scoped to result/revision/hash; separate approver and expiry."
     },
