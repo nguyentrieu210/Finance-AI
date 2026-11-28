@@ -214,7 +214,8 @@
       "owner": "A19",
       "default_scope": "company",
       "tables": [
-        "form_version"
+        "form_version",
+        "revision_form_pin"
       ],
       "invariants": "Typed versioned schema and publish approval."
     },
