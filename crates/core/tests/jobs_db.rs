@@ -75,6 +75,22 @@ async fn durable_jobs_real_database() {
         complete(&pool, second).await,
         Err(JobError::StaleLease)
     ));
+    // Disconnect the original worker completely; no in-memory pool or
+    // transaction may be required for recovery.
+    pool.close().await;
+    let pool = PgPoolOptions::new()
+        .max_connections(3)
+        .after_connect(|c, _| {
+            Box::pin(async move {
+                sqlx::query("SET ROLE finance_job_worker")
+                    .execute(c)
+                    .await?;
+                Ok(())
+            })
+        })
+        .connect(&url)
+        .await
+        .unwrap();
     tokio::time::sleep(Duration::from_millis(1200)).await;
     assert!(matches!(
         heartbeat(&pool, first, 30).await,
@@ -83,8 +99,13 @@ async fn durable_jobs_real_database() {
     let recovered = claim(&pool, s, id(5003), 30).await.unwrap().unwrap();
     assert_eq!(recovered.job_id, first.job_id);
     assert_eq!(recovered.fence, 2);
+    assert_eq!(recovered.worker_id(), id(5003));
     assert!(matches!(
         complete(&pool, first).await,
+        Err(JobError::StaleLease)
+    ));
+    assert!(matches!(
+        fail(&pool, first, Failure::Permanent).await,
         Err(JobError::StaleLease)
     ));
     assert_eq!(
