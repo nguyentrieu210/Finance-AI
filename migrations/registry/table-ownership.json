@@ -275,7 +275,9 @@
       "owner": "A24",
       "default_scope": "company",
       "tables": [
-        "kpi_export_receipt"
+        "kpi_export_receipt",
+        "review_kpi_attribution",
+        "review_return_category"
       ],
       "invariants": "Read-only derived views, no source of truth or independent business writes."
     }
