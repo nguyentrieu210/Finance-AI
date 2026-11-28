@@ -88,9 +88,22 @@ pub(super) async fn preview_pending(
     let results = match preview.get("status").and_then(|v| v.as_str()) {
         Some("EVALUATED") => {
             let material = preview.get("material").ok_or(RunFailure::Permanent)?;
-            serde_json::to_value(finance_rule_engine::preflight::evaluate(material)
-                .map_err(|_| RunFailure::Permanent)?)
-                .map_err(|_| RunFailure::Permanent)?
+            match finance_rule_engine::preflight::evaluate(material) {
+                Ok(rows) => serde_json::to_value(rows).map_err(|_| RunFailure::Permanent)?,
+                Err(_) => {
+                    sqlx::query("SELECT finance.fail_policy_rule_preview($1,$2,$3,$4,$5)")
+                        .bind(t)
+                        .bind(c)
+                        .bind(event)
+                        .bind(dossier)
+                        .bind(preview)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(preflight_error)?;
+                    tx.commit().await.map_err(preflight_error)?;
+                    return Ok(true);
+                }
+            }
         }
         Some("STALE" | "RECONCILE_REQUIRED" | "NO_POLICY" | "NO_REQUESTER" | "MATERIAL_LIMIT") => {
             serde_json::json!([])
