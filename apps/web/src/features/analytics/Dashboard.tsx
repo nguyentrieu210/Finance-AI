@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import {ReviewAttribution} from './ReviewAttribution';
 import {CompanyOperations} from './CompanyOperations';
 import type { components } from '../../generated/api';
 type Metric = components['schemas']['Metric'];
@@ -91,5 +92,6 @@ export function Dashboard() {
     <div className="actions"><button disabled={!connected||busy} onClick={()=>void load()}>Làm mới</button></div>
   <CompanyReviewPeriod/>
   <CompanyOperations/>
+  <ReviewAttribution/>
   </section>;
 }
