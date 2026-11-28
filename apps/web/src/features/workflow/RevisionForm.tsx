@@ -4,6 +4,7 @@ type Field = {key:string;label?:string;type:'text'|'decimal'|'money'|'date'|'boo
 type Pin = {revision_id:string;policy_id:string;form_version_id:string;schema_hash:string;schema:{version:number;fields:Field[]};origin:string;bound_on:string;policy_current:boolean};
 type Report = {revision_id:string;schema_hash:string;preview_only:boolean;validation:{valid:boolean;fields:{key:string;issue:string|null}[]}};
 type Values=Record<string,unknown>;
+type Saved={id:string;revision_id:string;dossier_version:number;schema_hash:string;values_hash:string;values_json:Values};
 
 function visibleFields(fields:Field[],values:Values):Set<string>{
  const visible=new Set<string>();
@@ -14,30 +15,40 @@ function visibleFields(fields:Field[],values:Values):Set<string>{
  return visible;
 }
 
-export function RevisionForm({dossierId,token}:{dossierId:string;token:string}){
+export function RevisionForm({dossierId,token,version,onSaved}:{dossierId:string;token:string;version:number;onSaved?:()=>void}){
  const [pin,setPin]=useState<Pin|null>(null);
  const [values,setValues]=useState<Values>({});
  const [report,setReport]=useState<Report|null>(null);
  const [busy,setBusy]=useState(false);
  const [message,setMessage]=useState('');
  const request=useRef<AbortController|null>(null);
+ const pending=useRef<{fingerprint:string;key:string}|null>(null);
+ const [saved,setSaved]=useState<Saved|null>(null);
+ const [uncertain,setUncertain]=useState(false);
  const path='/__diagnostics/dossiers/'+encodeURIComponent(dossierId)+'/revision-form';
  useEffect(()=>()=>request.current?.abort(),[]);
- async function run<T>(url:string,receive:(data:T)=>void,body?:unknown){
+ async function run<T>(url:string,receive:(data:T)=>void|Promise<void>,body?:unknown,extra:Record<string,string>={}){
   if(busy||!token)return;
   const c=new AbortController();request.current?.abort();request.current=c;setBusy(true);setMessage('');
   try{
-   const res=await fetch(url,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},
+   const res=await fetch(url,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{}),...extra},
     body:body?JSON.stringify(body):undefined,credentials:'omit',cache:'no-store',redirect:'error',signal:c.signal});
    if(!res.ok)throw new Error(res.status===409?'Phiên bản hoặc chính sách đã thay đổi. Tải lại.':'HTTP '+res.status);
-   const data=await res.json() as T;if(!c.signal.aborted)receive(data);
+   const data=await res.json() as T;if(!c.signal.aborted)await receive(data);
   }catch(e){if(!c.signal.aborted)setMessage(e instanceof Error?e.message:'Không tải được biểu mẫu.');}
   finally{if(!c.signal.aborted)setBusy(false);}
  }
  function load(){
-  setPin(null);setValues({});setReport(null);
-  void run<Pin|null>(path,data=>{
+  setPin(null);setValues({});setReport(null);setSaved(null);
+  void run<Pin|null>(path,async data=>{
    if(data&&!Array.isArray(data.schema.fields))throw new Error('Schema không hợp lệ.');
+   if(data){
+    const response=await fetch(path+'/values/'+encodeURIComponent(data.revision_id),{headers:{Authorization:'Bearer '+token},credentials:'omit',cache:'no-store',redirect:'error',signal:request.current?.signal});
+    if(!response.ok)throw new Error('Không tải được giá trị đã lưu.');
+    const prior=await response.json() as Saved|null;
+    if(request.current?.signal.aborted)return;
+    if(prior){if(prior.revision_id!==data.revision_id||prior.schema_hash!==data.schema_hash||prior.dossier_version>version)throw new Error('Hồ sơ đã đổi. Tải lại chi tiết.');setSaved(prior);setValues(prior.values_json);}
+   }
    setPin(data);setMessage(!data?'Revision chưa có bản khóa biểu mẫu. Không tự chọn schema mới.':data.policy_current?'Đã tải schema cố định của revision.':'Chính sách không còn hiệu lực. Cần tạo revision mới theo quy trình.');
   });
  }
@@ -61,15 +72,26 @@ export function RevisionForm({dossierId,token}:{dossierId:string;token:string}){
    setReport(data);setMessage(data.validation.valid?'Giá trị mẫu đúng schema; chưa lưu hồ sơ.':'Giá trị mẫu còn lỗi.');
   },{revision_id:pin.revision_id,schema_hash:pin.schema_hash,values});
  }
+ function save(){
+  if(!pin||!pin.policy_current||(!report?.validation.valid&&!uncertain))return;
+  const body={revision_id:pin.revision_id,schema_hash:pin.schema_hash,values};
+  const fingerprint=JSON.stringify([version,body]);
+  if(pending.current?.fingerprint!==fingerprint)pending.current={fingerprint,key:crypto.randomUUID()};
+  setUncertain(true);
+  void run<Saved>(path+'/values',data=>{
+   if(data.revision_id!==pin.revision_id||data.schema_hash!==pin.schema_hash||data.dossier_version!==version+1)throw new Error('Biên nhận lưu không hợp lệ.');
+   pending.current=null;setUncertain(false);setSaved(data);setReport(null);setMessage('Đã lưu dữ liệu khai báo. Tải lại hồ sơ để nhận phiên bản mới.');onSaved?.();
+  },body,{'Idempotency-Key':pending.current.key,'If-Finance-Version':'"v1:dossier:'+dossierId+':'+version+'"'});
+ }
  const visible=pin?visibleFields(pin.schema.fields,values):new Set<string>();
  return <details className="space-y-2">
   <summary>Biểu mẫu cố định theo revision</summary>
-  <button type="button" disabled={busy} onClick={load}>Tải biểu mẫu</button>
+  <button type="button" disabled={busy||uncertain} onClick={load}>Tải biểu mẫu</button>
   {pin&&<>
    <p>Schema v{pin.schema.version} · {pin.origin} · {pin.bound_on}</p>
    <p><code>{pin.schema_hash}</code></p>
-   <p>Kiểm tra mẫu tại server, không thay đổi hồ sơ hay xác minh chứng từ.</p>
-   <fieldset disabled={busy||!pin.policy_current} className="grid grid-cols-1 gap-2 md:grid-cols-2">
+   <p>Dữ liệu khai báo chưa phải chứng từ hoặc số liệu tài chính đã xác minh.</p>
+   <fieldset disabled={busy||uncertain||!pin.policy_current} className="grid grid-cols-1 gap-2 md:grid-cols-2">
     {pin.schema.fields.filter(f=>visible.has(f.key)).map(f=>{
      const value=values[f.key];const issue=report?.validation.fields.find(x=>x.key===f.key)?.issue;
      const label=(f.label??f.key)+((f.required||f.required_when_visible)?' *':'');
@@ -85,7 +107,10 @@ export function RevisionForm({dossierId,token}:{dossierId:string;token:string}){
      </div>;
     })}
    </fieldset>
-   <button type="button" disabled={busy||!pin.policy_current} onClick={validate}>Kiểm tra giá trị theo schema gốc</button>
+   <button type="button" disabled={busy||uncertain||!pin.policy_current} onClick={validate}>Kiểm tra giá trị theo schema gốc</button>
+   {saved&&<p>Biên nhận lưu v{saved.dossier_version} · <code>{saved.values_hash}</code></p>}
+   <button type="button" disabled={busy||!pin.policy_current||(!report?.validation.valid&&!uncertain)||saved?.dossier_version===version+1} onClick={save}>{uncertain?'Thử lại đúng lệnh lưu':'Lưu dữ liệu khai báo'}</button>
+   {uncertain&&<p>Chưa rõ kết quả lưu; thử lại cùng idempotency key hoặc tải lại hồ sơ từ danh sách.</p>}
   </>}
   <p role="status">{message}</p>
  </details>;
