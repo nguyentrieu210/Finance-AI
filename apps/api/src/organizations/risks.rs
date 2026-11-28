@@ -456,3 +456,27 @@ pub(super) async fn revoke_waiver(
         Err(e)=>error(dossiers::status(e),correlation),
     }
 }
+
+pub(super) async fn review_escalation(
+    State(state):State<Arc<OrganizationState>>,
+    headers:HeaderMap,
+    Path(risk):Path<Uuid>,
+    body:Result<Json<ResolveRisk>,JsonRejection>,
+)->Response{
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await{
+        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    };
+    let Some(key)=key(&headers) else{return error(StatusCode::BAD_REQUEST,correlation);};
+    let Ok(Json(b))=body else{return error(StatusCode::BAD_REQUEST,correlation);};
+    match repository::review_escalation(&state.runtime,&proof,&key,risk,&b.reason,&b.evidence_ids).await{
+        Ok(id)=>{
+            #[derive(serde::Serialize)]
+            struct Receipt{id:Uuid,risk_id:Uuid,status:&'static str}
+            let mut response=Json(Receipt{id,risk_id:risk,status:"ESCALATION_REVIEW_RECORDED"}).into_response();
+            response.headers_mut().insert(header::CACHE_CONTROL,HeaderValue::from_static("no-store"));
+            response
+        },
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}
