@@ -59,3 +59,54 @@ pub(super) async fn assess_pending(
     tx.commit().await.map_err(preflight_error)?;
     Ok(count > 0 || indexed > 0)
 }
+
+pub(super) async fn preview_pending(
+    pool: &PgPool,
+    scope: finance_shared::ids::CompanyScope,
+) -> Result<bool, RunFailure> {
+    let (t, c): (Uuid, Uuid) = (scope.tenant.into(), scope.company.into());
+    let mut tx = pool.begin().await.map_err(preflight_error)?;
+    sqlx::query(
+        "SELECT set_config('finance.tenant_id',$1,true),set_config('finance.company_id',$2,true)",
+    )
+    .bind(t.to_string())
+    .bind(c.to_string())
+    .execute(&mut *tx)
+    .await
+    .map_err(preflight_error)?;
+    let row: Option<(Uuid, Uuid, serde_json::Value)> =
+        sqlx::query_as("SELECT * FROM finance.next_policy_rule_preview($1,$2)")
+            .bind(t)
+            .bind(c)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(preflight_error)?;
+    let Some((event, dossier, preview)) = row else {
+        tx.commit().await.map_err(preflight_error)?;
+        return Ok(false);
+    };
+    let results = match preview.get("status").and_then(|v| v.as_str()) {
+        Some("EVALUATED") => {
+            let material = preview.get("material").ok_or(RunFailure::Permanent)?;
+            serde_json::to_value(finance_rule_engine::preflight::evaluate(material)
+                .map_err(|_| RunFailure::Permanent)?)
+                .map_err(|_| RunFailure::Permanent)?
+        }
+        Some("STALE" | "RECONCILE_REQUIRED" | "NO_POLICY" | "NO_REQUESTER" | "MATERIAL_LIMIT") => {
+            serde_json::json!([])
+        }
+        _ => return Err(RunFailure::Permanent),
+    };
+    sqlx::query("SELECT finance.complete_policy_rule_preview($1,$2,$3,$4,$5,$6)")
+        .bind(t)
+        .bind(c)
+        .bind(event)
+        .bind(dossier)
+        .bind(preview)
+        .bind(results)
+        .execute(&mut *tx)
+        .await
+        .map_err(preflight_error)?;
+    tx.commit().await.map_err(preflight_error)?;
+    Ok(true)
+}
