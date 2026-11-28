@@ -8,7 +8,7 @@ import type { components } from '../../generated/api';
 type Check = components['schemas']['CheckResult'];
 type Page = { items: Check[]; next_cursor?: string };
 
-export function Checks({ dossierId, version, token }: { dossierId: string; version: number; token: string }) {
+export function Checks({ dossierId, version, token, onSaved }: { dossierId: string; version: number; token: string; onSaved?: () => void }) {
   const [items, setItems] = useState<Check[]>([]);
   const [cursor, setCursor] = useState<string>();
   const [requested, setRequested] = useState<string>();
@@ -90,7 +90,7 @@ export function Checks({ dossierId, version, token }: { dossierId: string; versi
 
   return <section aria-label="Kết quả kiểm tra hồ sơ">
     <h4>Kết quả kiểm tra hồ sơ</h4>
-    <RevisionForm key={'form:'+dossierId+':'+version} dossierId={dossierId} token={token}/>
+    <RevisionForm key={'form:'+dossierId+':'+version} dossierId={dossierId} token={token} version={version} onSaved={onSaved}/>
     <SnapshotHistory key={dossierId+':'+version} dossierId={dossierId} token={token}/>
     <PolicyRecheck key={dossierId+':'+version} dossierId={dossierId} version={version} token={token}/>
     <p>Chỉ hiển thị chẩn đoán sandbox đã lưu, không phải phê duyệt tài chính.</p>
