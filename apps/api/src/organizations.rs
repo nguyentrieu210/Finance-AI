@@ -645,6 +645,10 @@ pub fn router(state: OrganizationState) -> Router {
         .route("/__diagnostics/knowledge", get(knowledge::search))
         .route("/__diagnostics/knowledge/lexical", get(knowledge::lexical))
         .route(
+            "/__diagnostics/knowledge/semantic",
+            axum::routing::post(knowledge::semantic),
+        )
+        .route(
             "/__diagnostics/knowledge/model-fixture",
             axum::routing::post(knowledge::generate_fixture),
         )
