@@ -5,21 +5,19 @@ CREATE FUNCTION finance.invoice_identity_projection(fields jsonb)
 RETURNS TABLE(document_id text,identity_hash text,evidence_ids jsonb)
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
  WITH valid AS (
- SELECT f->>'document' AS doc,f->>'path' AS path,btrim(f->>'value') AS value,f->'evidence' AS ev
+ SELECT f->>'document' AS doc,f->>'path' AS path,btrim(f->>'value') AS value,f->'evidence' AS ev,(NOT (f ? 'verified') OR f->>'verified'='true') AS verified
  FROM jsonb_array_elements(fields) f
  WHERE f->>'path' IN ('invoice.number','invoice.supplier')
  AND f->>'document' IS NOT NULL
- AND (NOT (f ? 'verified') OR f->>'verified'='true')
- AND octet_length(btrim(f->>'value')) BETWEEN 1 AND 512
- AND jsonb_typeof(f->'evidence')='array' AND jsonb_array_length(f->'evidence') BETWEEN 1 AND 64
+
  ), pairs AS (
  SELECT doc,max(value) FILTER(WHERE path='invoice.number') AS number,
  max(value) FILTER(WHERE path='invoice.supplier') AS supplier
  FROM valid GROUP BY doc
- HAVING count(*) FILTER(WHERE path='invoice.number')=1 AND count(*) FILTER(WHERE path='invoice.supplier')=1
+ HAVING count(*) FILTER(WHERE path='invoice.number')=1 AND count(*) FILTER(WHERE path='invoice.supplier')=1 AND bool_and(verified AND COALESCE(octet_length(value) BETWEEN 1 AND 512,false) AND CASE WHEN jsonb_typeof(ev)='array' THEN jsonb_array_length(ev) BETWEEN 1 AND 64 ELSE false END)
  )
  SELECT p.doc,encode(sha256(convert_to(jsonb_build_array(p.supplier,p.number)::text,'UTF8')),'hex'),
- (SELECT jsonb_agg(DISTINCT x ORDER BY x) FROM valid v CROSS JOIN LATERAL jsonb_array_elements(v.ev) x WHERE v.doc=p.doc)
+ (SELECT jsonb_agg(DISTINCT x ORDER BY x) FROM valid v CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(v.ev)='array' THEN v.ev ELSE '[]'::jsonb END) x WHERE v.doc=p.doc)
  FROM pairs p
 $$;
 ALTER FUNCTION finance.invoice_identity_projection(jsonb) OWNER TO finance_workflow_writer;
