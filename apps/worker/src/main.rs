@@ -550,6 +550,7 @@ async fn cycle(pool: &PgPool, config: &Config) -> Result<bool, RunFailure> {
             };
         }
     }
+    let assessed = policy::assess_pending(pool, config.scope).await?;
     jobs::dispatch_event(pool, config.scope, EXPORT_EVENT, 100)
         .await
         .map_err(job_failure)?;
@@ -563,7 +564,7 @@ async fn cycle(pool: &PgPool, config: &Config) -> Result<bool, RunFailure> {
     .await
     .map_err(job_failure)?
     else {
-        return Ok(false);
+        return Ok(assessed);
     };
     match process_export(pool, config, lease).await {
         Ok(()) => Ok(true),
