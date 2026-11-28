@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { LexicalKnowledge } from './LexicalKnowledge';
 
 type Hit = {
   chunk_id: string;
@@ -89,6 +90,7 @@ export function KnowledgeDiagnostics() {
       <button className="primary" disabled={busy || connected || !token.trim()} onClick={() => { credential.current = token.trim(); setToken(''); void search(); }}>Kết nối</button>
       <button disabled={busy} onClick={clear}>Ngắt</button>
     </div>
+    {connected && <LexicalKnowledge token={credential.current}/>}
     <label htmlFor="knowledge-query">Từ khóa synthetic</label>
     <div className="actions">
       <input id="knowledge-query" maxLength={256} value={query} disabled={!connected || busy} onChange={e => setQuery(e.target.value)} />
