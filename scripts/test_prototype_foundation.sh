@@ -90,5 +90,9 @@ docker exec -i "$cid" psql -X -U finance_migrator -d finance_prototype -v ON_ERR
 docker exec -i "$cid" psql -X -U finance_migrator -d finance_prototype -v ON_ERROR_STOP=1 -f - < scripts/waiver_revocation_assert.sql
 docker exec -i "$cid" psql -X -U finance_migrator -d finance_prototype -v ON_ERROR_STOP=1 -f - < scripts/verified_risk_projection_assert.sql
 FINANCE_PROTOTYPE_TEST_DATABASE_URL="$runtime_url" FINANCE_IDENTITY_TEST_DATABASE_URL="$identity_url" cargo test --locked -p finance-api --test organizations_db -- --ignored --exact complete_api_contracts_real_database
+# Capacity probe runs last so bulk synthetic rows cannot change earlier acceptance fixtures.
+docker exec -i "$cid" psql -X -U finance_migrator -d finance_prototype -v ON_ERROR_STOP=1 -f - < tests/sql/wave5_capacity_fixture.sql
+FINANCE_PROTOTYPE_TEST_DATABASE_URL="$runtime_url" FINANCE_IDENTITY_TEST_DATABASE_URL="$identity_url" cargo test --locked -p finance-api --test wave5_capacity_db -- --ignored --exact synthetic_capacity_real_database --nocapture
+docker exec -i "$cid" psql -X -U finance_migrator -d finance_prototype -v ON_ERROR_STOP=1 -f - < tests/sql/wave5_capacity_assert.sql
 unset url runtime_url worker_url identity_url
 echo 'PASS: real PostgreSQL synthetic prototype atomic command, replay, RLS and scoped FK'
