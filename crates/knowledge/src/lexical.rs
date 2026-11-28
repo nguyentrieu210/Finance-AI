@@ -87,7 +87,10 @@ pub async fn search(
            FROM finance.policy_clause cl WHERE r.effective_count=1
              AND cl.tenant_id=$1 AND cl.company_id=$2 AND cl.policy_id=r.policy_id
              AND position(lower($5) in lower(cl.excerpt))>0
-           ORDER BY cl.clause_key,cl.id LIMIT $6
+           ORDER BY EXISTS(SELECT 1 FROM finance.policy_lexical_chunk x
+             WHERE (x.tenant_id,x.company_id,x.policy_id,x.clause_id)=(cl.tenant_id,cl.company_id,cl.policy_id,cl.id)
+             AND x.search_document @@ plainto_tsquery('pg_catalog.simple'::regconfig,$5)) DESC,
+             cl.clause_key,cl.id LIMIT $6
          ) h ON true ORDER BY h.clause_key,h.clause_id",
     )
     .bind(t)
