@@ -32,6 +32,8 @@ BEGIN
  OR actor IS NULL OR NOT EXISTS(SELECT 1 FROM finance.dossier d WHERE
  (d.tenant_id,d.company_id,d.id,d.owner_id)=(NEW.tenant_id,NEW.company_id,NEW.dossier_id,actor))
  THEN RAISE EXCEPTION 'risk signal scope' USING ERRCODE='42501'; END IF;
+ -- Serialize company-level reuse detection so concurrent seals cannot both miss a prior match.
+ PERFORM pg_advisory_xact_lock(hashtextextended('finance.risk.document-reuse/v1/'||NEW.tenant_id||'/'||NEW.company_id,0));
  -- Same-company exact byte matches only; exclude all revisions of this dossier.
  -- The bounded current document array is already checked by workflow sealing.
  SELECT doc INTO hit FROM jsonb_array_elements(NEW.export_material->'documents') doc
