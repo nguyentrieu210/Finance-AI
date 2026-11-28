@@ -495,3 +495,42 @@ pub async fn recheck_queue(
     tx.commit().await?;
     Ok(items)
 }
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct OwnerRecheck {
+    pub event_id: Uuid,
+    pub revision_id: Uuid,
+    pub dossier_version: i64,
+    pub action: String,
+    pub current_state: String,
+    pub effective_policy: Option<Uuid>,
+    pub can_run: bool,
+}
+
+pub async fn owner_recheck(
+    pool: &PgPool,
+    proof: &AuthenticatedCommand,
+    dossier: Uuid,
+) -> Result<Option<OwnerRecheck>, AppError> {
+    if dossier.is_nil() {
+        return Err(AppError::InvalidInput);
+    }
+    let (t, c, a) = binding(proof)?;
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    require_role(&mut tx, proof.context(), Role::Requester)
+        .await
+        .map_err(grant)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let notice = sqlx::query_as::<_, OwnerRecheck>(
+        "SELECT * FROM finance.runtime_owner_policy_recheck($1,$2,$3,$4)",
+    )
+    .bind(t)
+    .bind(c)
+    .bind(a)
+    .bind(dossier)
+    .fetch_optional(&mut *tx)
+    .await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    tx.commit().await?;
+    Ok(notice)
+}
