@@ -50,6 +50,12 @@ pub(super) async fn assess_pending(
         .fetch_one(&mut *tx)
         .await
         .map_err(preflight_error)?;
+    let indexed: i32 = sqlx::query_scalar("SELECT finance.backfill_policy_lexical_chunks($1,$2,20)")
+        .bind(t)
+        .bind(c)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(preflight_error)?;
     tx.commit().await.map_err(preflight_error)?;
-    Ok(count > 0)
+    Ok(count > 0 || indexed > 0)
 }
