@@ -4,6 +4,7 @@ pub mod guidance;
 pub mod ingestion;
 pub mod lexical;
 pub mod proposal;
+pub mod proposal_store;
 pub mod repository;
 use finance_shared::ids::{CompanyScope, ResourceId};
 
