@@ -1,8 +1,5 @@
 -- Route a durable recheck notice through the existing owner-authorized preflight.
 -- Never impersonate a requester, reopen sealed dossiers, or release financial holds.
-GRANT SELECT ON finance.policy_recheck_item,finance.preflight_request TO finance_policy_governance;
-CREATE POLICY policy_recheck_preflight_read ON finance.preflight_request FOR SELECT TO finance_policy_governance
- USING(tenant_id=finance.scope_tenant() AND company_id=finance.scope_company());
 CREATE FUNCTION finance.runtime_owner_policy_recheck(t uuid,c uuid,a uuid,d uuid)
 RETURNS TABLE(event_id uuid,revision_id uuid,dossier_version bigint,action text,current_state text,effective_policy uuid,can_run boolean)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
