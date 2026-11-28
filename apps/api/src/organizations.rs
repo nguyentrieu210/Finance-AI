@@ -631,6 +631,7 @@ pub fn router(state: OrganizationState) -> Router {
         .route("/v1/jobs/{job_id}", get(jobs::get))
         .route("/v1/audit", get(audit::list))
         .route("/__diagnostics/audit/export", get(audit::export))
+        .route("/__diagnostics/audit/preservation", axum::routing::post(audit::request_preservation))
         .route("/v1/dashboard", get(dashboard::get))
         .route(
             "/__diagnostics/dossiers/{dossier_id}/policy-recheck",
