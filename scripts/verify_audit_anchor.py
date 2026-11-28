@@ -121,6 +121,8 @@ def main():
         parser.add_argument("--" + name, required=True)
     for name in ("public-key", "end", "end-signature", "events"):
         parser.add_argument("--" + name, type=pathlib.Path, required=True)
+    parser.add_argument("--minimum-through", type=int, required=True,
+                        help="minimum sequence obtained from independent checkpoint custody")
     parser.add_argument("--start", type=pathlib.Path)
     parser.add_argument("--start-signature", type=pathlib.Path)
     args = parser.parse_args()
@@ -130,6 +132,7 @@ def main():
     require(bool(args.start) == bool(args.start_signature), "start and signature required together")
     start = checkpoint(args.start, args.start_signature, key, pin, tenant) if args.start else (0, bytes(32))
     end = checkpoint(args.end, args.end_signature, key, pin, tenant)
+    require(end[0] >= number(args.minimum_through, 1), "checkpoint older than independently required sequence")
     with args.events.open("rb") as stream:
         seq = verify_events(stream, tenant, start, end)
     print(json.dumps({"status": "VERIFIED", "tenant": args.tenant, "from": start[0], "through": seq}))
