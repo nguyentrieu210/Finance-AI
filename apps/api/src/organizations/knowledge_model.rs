@@ -3,6 +3,7 @@
 use finance_knowledge::{proposal, repository::Hit};
 use reqwest::{Client, Url};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{env, time::Duration};
 use uuid::Uuid;
 
@@ -92,7 +93,7 @@ fn validate(raw: &[u8], model: &str) -> Result<proposal::DraftProposal, Error> {
         policy_id: policy,
         clause_id: clause,
         excerpt: SOURCE.into(),
-        source_digest: "a".repeat(64),
+        source_digest: format!("{:x}", Sha256::digest(SOURCE.as_bytes())),
         source_page: 1,
         distance: 0.0,
     };
@@ -162,9 +163,121 @@ pub(super) async fn generate_fixture() -> Result<ResultEnvelope, Error> {
     })
 }
 
+const EMBEDDING_FIXTURE: [&str; 3] = [
+    "Synthetic advance request with an approved purpose.",
+    "Synthetic request for an advance with documented purpose.",
+    "Synthetic weather forecast for an unrelated region.",
+];
+
+#[derive(Serialize)]
+struct EmbeddingRequest<'a> {
+    schema: &'static str,
+    model: &'a str,
+    inputs: [&'static str; 3],
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EmbeddingReply {
+    schema: String,
+    model: String,
+    vectors: Vec<Vec<f64>>,
+}
+
+#[derive(Serialize)]
+pub(super) struct EmbeddingReport {
+    pub synthetic_only: bool,
+    pub model: String,
+    pub dimensions: usize,
+    pub related_similarity: f64,
+    pub unrelated_similarity: f64,
+}
+
+fn cosine(a: &[f64], b: &[f64]) -> Result<f64, Error> {
+    if a.len() != b.len()
+        || !(16..=4096).contains(&a.len())
+        || a.iter().chain(b).any(|x| !x.is_finite() || x.abs() > 1e6)
+    {
+        return Err(Error::Output);
+    }
+    let aa = a.iter().map(|x| x * x).sum::<f64>();
+    let bb = b.iter().map(|x| x * x).sum::<f64>();
+    if aa <= 0.0 || bb <= 0.0 {
+        return Err(Error::Output);
+    }
+    Ok((a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>() / (aa * bb).sqrt()).clamp(-1.0, 1.0))
+}
+
+fn embedding_report(raw: &[u8], model: &str) -> Result<EmbeddingReport, Error> {
+    let reply: EmbeddingReply = serde_json::from_slice(raw).map_err(|_| Error::Output)?;
+    if reply.schema != "finance.knowledge.embedding.v1"
+        || reply.model != model
+        || reply.vectors.len() != 3
+    {
+        return Err(Error::Output);
+    }
+    let v = &reply.vectors;
+    Ok(EmbeddingReport {
+        synthetic_only: true,
+        model: model.to_owned(),
+        dimensions: v[0].len(),
+        related_similarity: cosine(&v[0], &v[1])?,
+        unrelated_similarity: cosine(&v[0], &v[2])?,
+    })
+}
+
+pub(super) async fn embed_fixture() -> Result<EmbeddingReport, Error> {
+    let config = Config::load()?;
+    let model = env::var("FINANCE_KNOWLEDGE_SYNTHETIC_EMBED_MODEL")
+        .map_err(|_| Error::Configuration)?;
+    if model.trim().is_empty() || model.len() > 128 || model.chars().any(char::is_control) {
+        return Err(Error::Configuration);
+    }
+    let mut endpoint = config.endpoint;
+    endpoint.set_path("/v1/policy-embedding");
+    let client = Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(3))
+        .timeout(Duration::from_secs(30))
+        .build()
+        .map_err(|_| Error::Configuration)?;
+    let mut response = client
+        .post(endpoint)
+        .json(&EmbeddingRequest {
+            schema: "finance.knowledge.embedding.request.v1",
+            model: &model,
+            inputs: EMBEDDING_FIXTURE,
+        })
+        .send()
+        .await
+        .map_err(|_| Error::Transport)?;
+    if !response.status().is_success() {
+        return Err(Error::Transport);
+    }
+    let mut bytes = Vec::new();
+    const LIMIT: usize = 524_288;
+    while let Some(chunk) = response.chunk().await.map_err(|_| Error::Transport)? {
+        if chunk.len() > LIMIT - bytes.len() {
+            return Err(Error::Output);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    embedding_report(&bytes, &model)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn embedding_vectors_require_equal_finite_nonzero_dimensions() {
+        let a = vec![1.0; 16];
+        assert!((cosine(&a, &a).unwrap() - 1.0).abs() < 1e-12);
+        assert!(cosine(&a, &[0.0; 16]).is_err());
+        assert!(cosine(&a, &[1.0; 17]).is_err());
+        assert!(cosine(&a, &[f64::NAN; 16]).is_err());
+    }
 
     #[test]
     fn endpoint_is_loopback_only() {
