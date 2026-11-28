@@ -115,7 +115,7 @@ fn hash(parts: &[&[u8]]) -> Vec<u8> {
     }
     h.finalize().to_vec()
 }
-const SELECT_WAIVER: &str = "SELECT w.id,w.result_id,s.id AS snapshot_id,CASE WHEN w.state='APPROVED' AND w.expires_at<=clock_timestamp() THEN 'EXPIRED' ELSE w.state END AS state,COALESCE(w.decision_reason,w.reason) AS reason,to_char(w.expires_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS expires_at,CASE WHEN cardinality(w.decision_evidence_ids)>0 THEN w.decision_evidence_ids ELSE w.evidence_ids END AS evidence_ids,encode(w.input_hash,'hex') AS input_hash,dr.number AS revision,w.dossier_id,d.version AS dossier_version FROM finance.waiver w JOIN finance.dossier d ON (d.tenant_id,d.company_id,d.id)=(w.tenant_id,w.company_id,w.dossier_id) JOIN finance.dossier_revision dr ON (dr.tenant_id,dr.company_id,dr.id)=(w.tenant_id,w.company_id,w.revision_id) LEFT JOIN finance.dossier_snapshot s ON (s.tenant_id,s.company_id,s.dossier_id,s.revision_id)=(w.tenant_id,w.company_id,w.dossier_id,w.revision_id)";
+const SELECT_WAIVER: &str = "SELECT w.id,w.result_id,s.id AS snapshot_id,CASE WHEN z.waiver_id IS NOT NULL THEN 'REVOKED' WHEN w.state='APPROVED' AND w.expires_at<=clock_timestamp() THEN 'EXPIRED' ELSE w.state END AS state,COALESCE(z.reason,w.decision_reason,w.reason) AS reason,to_char(w.expires_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS expires_at,CASE WHEN z.waiver_id IS NOT NULL THEN z.evidence_ids WHEN cardinality(w.decision_evidence_ids)>0 THEN w.decision_evidence_ids ELSE w.evidence_ids END AS evidence_ids,encode(w.input_hash,'hex') AS input_hash,dr.number AS revision,w.dossier_id,d.version AS dossier_version FROM finance.waiver w JOIN finance.dossier d ON (d.tenant_id,d.company_id,d.id)=(w.tenant_id,w.company_id,w.dossier_id) JOIN finance.dossier_revision dr ON (dr.tenant_id,dr.company_id,dr.id)=(w.tenant_id,w.company_id,w.revision_id) LEFT JOIN LATERAL (SELECT ss.id FROM finance.dossier_snapshot ss WHERE (ss.tenant_id,ss.company_id,ss.dossier_id,ss.revision_id)=(w.tenant_id,w.company_id,w.dossier_id,w.revision_id) ORDER BY ss.sealed_at DESC,ss.id DESC LIMIT 1) s ON true LEFT JOIN finance.waiver_revocation z ON (z.tenant_id,z.company_id,z.waiver_id)=(w.tenant_id,w.company_id,w.id)";
 
 async fn verify_evidence(
     tx: &mut Transaction<'_, Postgres>,
@@ -503,6 +503,40 @@ pub async fn decide_waiver(
     .fetch_one(&mut *tx)
     .await?;
     recheck_authenticated(&mut tx, Some(proof)).await?;
+    tx.commit().await?;
+    Ok(row)
+}
+
+#[derive(serde::Serialize,sqlx::FromRow)]
+pub struct Revocation {
+    pub id: Uuid,
+    pub waiver_id: Uuid,
+    pub dossier_id: Uuid,
+    pub actor_id: Uuid,
+    pub expected_version: i64,
+    pub reason: String,
+    pub evidence_ids: Vec<Uuid>,
+    pub revoked_at: String,
+}
+
+pub async fn revoke_waiver(pool:&sqlx::PgPool,proof:&AuthenticatedCommand,key:&IdempotencyKey,dossier:Uuid,waiver:Uuid,reason:&str,evidence:&[Uuid])->Result<Revocation,Error>{
+    evidence_reason(reason,evidence)?;
+    if dossier.is_nil()||waiver.is_nil()||evidence.iter().any(Uuid::is_nil){return Err(Error::InvalidInput);}
+    let version=i64::from(proof.context().expected_version.ok_or(Error::InvalidInput)?);
+    let (t,c,a)=binding(proof)?;
+    let mut tx=scoped_transaction(pool,proof.context()).await?;
+    require_role(&mut tx,proof.context(),Role::FinanceApprover).await.map_err(grant)?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    let cmd:Uuid=proof.context().command.into();
+    let corr:Uuid=proof.context().correlation.into();
+    let id:Uuid=sqlx::query_scalar("SELECT finance.runtime_revoke_waiver($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)")
+        .bind(t).bind(c).bind(a).bind(dossier).bind(waiver).bind(version).bind(key.as_str()).bind(reason).bind(evidence).bind(cmd).bind(corr)
+        .fetch_one(&mut *tx).await.map_err(|e|match e.as_database_error().and_then(|db|db.code()).as_deref(){
+          Some("42501")=>Error::Forbidden,Some("22023")=>Error::InvalidInput,Some("23514"|"23505")=>Error::Conflict,_=>Error::Database(e),
+        })?;
+    let row=sqlx::query_as::<_,Revocation>("SELECT id,waiver_id,dossier_id,actor_id,expected_version,reason,evidence_ids,to_char(revoked_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS revoked_at FROM finance.waiver_revocation WHERE (tenant_id,company_id,id,waiver_id,dossier_id,actor_id)=($1,$2,$3,$4,$5,$6)")
+        .bind(t).bind(c).bind(id).bind(waiver).bind(dossier).bind(a).fetch_one(&mut *tx).await?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
     tx.commit().await?;
     Ok(row)
 }
