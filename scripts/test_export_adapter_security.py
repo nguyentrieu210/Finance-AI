@@ -7,7 +7,7 @@ import tempfile
 import unittest
 import uuid
 import zipfile
-from finance_export_adapter import render_ooxml, xml_root, write_originals, mapping_values, replace_text, document_rows
+from finance_export_adapter import render_ooxml, xml_root, write_originals, mapping_values, replace_text, document_rows, receive_frame
 
 def docx(xml, extra=None):
     stream=io.BytesIO()
@@ -114,6 +114,28 @@ class ExportSecurity(unittest.TestCase):
         xml=f'<w:document xmlns:w="{ns}"><w:rFonts w:ascii="Unapproved Font"/></w:document>'
         with self.assertRaises(ValueError):
             render_ooxml(docx(xml),{},"DOCX",approved_fonts={"liberation sans"})
+
+    def test_framed_stream_requires_verified_terminal_marker(self):
+        template=b"%PDF-1.7 synthetic"
+        original=b"%PDF-1.7 original"
+        key=str(uuid.UUID(int=123))
+        digest=hashlib.sha256(original).hexdigest()
+        doc={"id":key,"kind":"INVOICE","mime":"application/pdf","bytes":len(original),"sha256":digest}
+        packet={"id":key,"name":"original-"+key+".pdf","bytes":len(original),"sha256":digest}
+        td=hashlib.sha256(template).hexdigest()
+        header=json.dumps({"material":{"schema":"finance.export.material.v1","snapshot":str(uuid.UUID(int=456)),
+            "template_digest":td,"documents":[doc]},"format":"PDF","template_bytes":len(template),
+            "template_sha256":td,"originals":[packet]}).encode()
+        prefix=b"FEX2"+len(header).to_bytes(4,"big")+header+template
+        with tempfile.TemporaryDirectory() as tmp:
+            directory=pathlib.Path(tmp)
+            _,result=receive_frame(io.BytesIO(prefix+original+b"DONE"),directory)
+            self.assertEqual(result,template)
+            self.assertEqual((directory/packet["name"]).read_bytes(),original)
+        for tail in (original, original+b"DONEextra", b"x"*len(original)+b"DONE", original[:-1]+b"DONE"):
+            with tempfile.TemporaryDirectory() as tmp:
+                with self.assertRaises(ValueError):
+                    receive_frame(io.BytesIO(prefix+tail),pathlib.Path(tmp))
 
 if __name__=="__main__":
     unittest.main()
