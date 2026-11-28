@@ -589,3 +589,24 @@ pub async fn record_payment_observation(
         dossier_version: row.dossier_version,
     })
 }
+
+#[derive(Serialize,sqlx::FromRow)]
+pub struct ErpStageReceipt {
+    pub id:Uuid,pub as_of_unix_s:i64,pub fresh_until_unix_s:i64,
+    pub event_count:i32,pub source_sha256:String,pub fresh:bool,
+}
+pub async fn erp_stage_receipts(pool:&sqlx::PgPool,proof:&AuthenticatedCommand,after:Option<i64>,limit:i32)->Result<Vec<ErpStageReceipt>,Error>{
+    if !(1..=100).contains(&limit)||after.is_some_and(|v|v<=0){return Err(Error::InvalidInput);}
+    let(t,c,a)=binding(proof)?;
+    let mut tx=scoped_transaction(pool,proof.context()).await?;
+    require_role(&mut tx,proof.context(),Role::Auditor).await.map_err(grant)?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    let rows=sqlx::query_as::<_,ErpStageReceipt>("SELECT * FROM finance.runtime_erp_stage_receipts($1,$2,$3,$4,$5)")
+        .bind(t).bind(c).bind(a).bind(after).bind(limit).fetch_all(&mut *tx).await?;
+    let cmd:Uuid=proof.context().command.into();let corr:Uuid=proof.context().correlation.into();
+    sqlx::query("INSERT INTO finance.audit_event(tenant_id,company_id,id,actor_id,command_id,correlation_id,resource_id,action) VALUES($1,$2,$3,$4,$3,$5,$2,'AUDIT_READ')")
+        .bind(t).bind(c).bind(cmd).bind(a).bind(corr).execute(&mut *tx).await?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    tx.commit().await?;
+    Ok(rows)
+}
