@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import {CompanyOperations} from './CompanyOperations';
 import type { components } from '../../generated/api';
 type Metric = components['schemas']['Metric'];
 
@@ -67,5 +68,6 @@ export function Dashboard() {
       <tbody>{items.map(row=><tr key={row.name}><td>{row.name}</td><td>{row.value}</td><td>{row.unit}</td><td>{row.denominator ?? '—'}</td><td>{row.as_of}</td></tr>)}</tbody></table></div>
     <div className="actions"><button disabled={!connected||busy} onClick={()=>void load()}>Làm mới</button></div>
   <CompanyReviewPeriod/>
+  <CompanyOperations/>
   </section>;
 }
