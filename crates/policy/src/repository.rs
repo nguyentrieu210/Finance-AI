@@ -585,7 +585,7 @@ pub struct RulePreview {
     pub policy_id: Option<Uuid>,
     pub policy_version: Option<i64>,
     pub status: String,
-    pub results: serde_json::Value,
+    pub results: sqlx::types::JsonValue,
     pub evaluated_at: String,
     pub revision_matches: bool,
 }
