@@ -1,7 +1,7 @@
 -- Same-digest re-evaluation only; original FAIL rows retained.
 CREATE OR REPLACE FUNCTION finance.complete_preflight_with_rules(t uuid,c uuid,j uuid,f bigint,w uuid,material jsonb,results jsonb)
 RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE current_material jsonb; p finance.preflight_request%ROWTYPE; result jsonb; rule jsonb; evidence uuid[]; seen uuid[]:=ARRAY[]::uuid[]; structural jsonb:='[]'::jsonb; item record; outcome text; detail text; blocked boolean; revision_version bigint; affected bigint; digest bytea; form_pin record; saved_form finance.revision_form_value%ROWTYPE; form_material jsonb; approved jsonb:='[]'::jsonb; approval record; source_run uuid;
+DECLARE current_material jsonb; p finance.preflight_request%ROWTYPE; result jsonb; rule jsonb; evidence uuid[]; seen uuid[]:=ARRAY[]::uuid[]; structural jsonb:='[]'::jsonb; item record; outcome text; detail text; blocked boolean; revision_version bigint; affected bigint; digest bytea; form_pin record; saved_form finance.revision_form_value%ROWTYPE; form_material jsonb; approved jsonb:='[]'::jsonb;
 BEGIN
  current_material:=finance.runtime_preflight_rule_material(t,c,j,f,w);
  IF current_material IS DISTINCT FROM material OR jsonb_typeof(results) IS DISTINCT FROM 'array'
@@ -71,15 +71,18 @@ BEGIN
  -- Validate every worker result before writing any check rows.
  digest:=sha256(convert_to(jsonb_build_array(material,structural,results,form_material)::text,'UTF8'));
  -- A repeat evaluation must produce the identical digest and version.
- SELECT cr.id INTO source_run FROM finance.check_run cr
- WHERE (cr.tenant_id,cr.company_id,cr.dossier_id,cr.revision_id,cr.dossier_version,cr.actor_id)=(t,c,p.dossier_id,p.revision_id,p.dossier_version,p.actor_id)
- ORDER BY cr.created_at DESC,cr.id DESC LIMIT 1;
- IF source_run IS NOT NULL THEN
-  SELECT COALESCE(jsonb_agg(jsonb_build_object('key',w.rule_key,'waiver',w.id,'source',w.run_id,'hash',encode(valid.hash,'hex')) ORDER BY w.rule_key),'[]'::jsonb) INTO approved
-  FROM finance.waiver w JOIN finance.check_result x ON (x.tenant_id,x.company_id,x.run_id,x.rule_key)=(w.tenant_id,w.company_id,w.run_id,w.rule_key)
+ -- Preserve valid approvals across blocked rechecks of exactly the same
+ -- revision/version/digest. Different input or policy cannot inherit them.
+ SELECT COALESCE(jsonb_agg(jsonb_build_object('key',q.rule_key,'waiver',q.id,'source',q.run_id,'hash',encode(q.approval_hash,'hex')) ORDER BY q.rule_key),'[]'::jsonb) INTO approved
+ FROM (
+  SELECT DISTINCT ON (w.rule_key) w.rule_key,w.id,w.run_id,valid.hash AS approval_hash
+  FROM finance.waiver w JOIN finance.check_run cr ON (cr.tenant_id,cr.company_id,cr.id)=(w.tenant_id,w.company_id,w.run_id)
+  JOIN finance.check_result x ON (x.tenant_id,x.company_id,x.run_id,x.rule_key)=(w.tenant_id,w.company_id,w.run_id,w.rule_key)
   CROSS JOIN LATERAL(SELECT finance.valid_waiver_approval(t,c,w.id,p.dossier_id,p.revision_id,p.policy_id,digest,w.rule_key,x.rule_version) AS hash) valid
-  WHERE (w.tenant_id,w.company_id,w.run_id)=(t,c,source_run) AND valid.hash IS NOT NULL;
- END IF;
+  WHERE (w.tenant_id,w.company_id,w.dossier_id,w.revision_id,w.input_hash)=(t,c,p.dossier_id,p.revision_id,digest)
+  AND cr.dossier_version=p.dossier_version AND cr.policy_id=p.policy_id AND valid.hash IS NOT NULL
+  ORDER BY w.rule_key,w.expires_at DESC,w.id
+ ) q;
  blocked:=EXISTS(SELECT 1 FROM jsonb_array_elements(structural) x WHERE x->>'severity'='BLOCK' AND x->>'outcome' NOT IN ('PASS','NOT_APPLICABLE'))
  OR EXISTS(SELECT 1 FROM jsonb_array_elements(results) x JOIN LATERAL(SELECT r FROM jsonb_array_elements(material->'rules') r WHERE r->>'id'=x->>'id') rr ON true
  WHERE rr.r->>'severity'='BLOCK' AND x->>'outcome' NOT IN ('PASS','NOT_APPLICABLE')
@@ -185,7 +188,7 @@ BEGIN
  SELECT * INTO policy_row FROM finance.policy_version
   WHERE tenant_id=t AND company_id=c AND id=cr.policy_id AND state='PUBLISHED'
   AND dossier_kind=ds.kind AND effective_from<=cr.business_day AND cr.business_day<effective_until;
- IF NOT FOUND THEN RAISE EXCEPTION 'effective policy unavailable' USING ERRCODE='23514'; END IF;
+ IF NOT FOUND OR cr.policy_id IS DISTINCT FROM finance.prototype_effective_policy(t,c,ds.kind,cr.business_day) THEN RAISE EXCEPTION 'effective policy unavailable' USING ERRCODE='23514'; END IF;
  IF EXISTS(SELECT 1 FROM finance.checklist_item ci WHERE ci.tenant_id=t AND ci.company_id=c
    AND ci.policy_id=cr.policy_id AND ci.mandatory AND NOT EXISTS(
     SELECT 1 FROM finance.upload_intent u JOIN finance.document_blob b
@@ -193,8 +196,10 @@ BEGIN
     WHERE u.tenant_id=t AND u.company_id=c AND u.dossier_id=d AND u.revision_id=rev
      AND u.actor_id=a AND u.document_kind=ci.document_kind AND u.state='FINALIZED' AND b.scan_state='CLEAN'))
  THEN RAISE EXCEPTION 'mandatory document missing' USING ERRCODE='23514'; END IF;
- SELECT * INTO form_row FROM finance.form_version WHERE tenant_id=t AND company_id=c
-  AND policy_id=cr.policy_id AND state='PUBLISHED' ORDER BY version DESC,id DESC LIMIT 1;
+ SELECT fv.* INTO form_row FROM finance.form_version fv JOIN finance.revision_form_pin pin
+  ON (pin.tenant_id,pin.company_id,pin.form_version_id,pin.policy_id)=(fv.tenant_id,fv.company_id,fv.id,fv.policy_id)
+  WHERE (pin.tenant_id,pin.company_id,pin.dossier_id,pin.revision_id,pin.policy_id)=(t,c,d,rev,cr.policy_id)
+  AND fv.state='PUBLISHED' AND pin.schema_hash=sha256(convert_to(fv.schema_json::text,'UTF8'));
  IF NOT FOUND THEN RAISE EXCEPTION 'published form unavailable' USING ERRCODE='23514'; END IF;
  SELECT * INTO template_row FROM finance.template_version WHERE tenant_id=t AND company_id=c
   AND policy_id=cr.policy_id AND state='PUBLISHED' ORDER BY version DESC,id DESC LIMIT 1;
