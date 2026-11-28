@@ -618,7 +618,11 @@ async fn main() -> ExitCode {
             return ExitCode::from(69);
         }
     };
+    let mut janitor=artifact_store::Janitor::default();
     if once {
+        if let Some(root)=&config.artifact_root {
+            if janitor.sweep(&pool,root,config.scope).await.is_err(){eprintln!("finance-worker: export janitor sweep unavailable");}
+        }
         let result = cycle(&pool, &config).await;
         pool.close().await;
         return match result {
@@ -628,7 +632,14 @@ async fn main() -> ExitCode {
             Err(RunFailure::Stale) => ExitCode::from(70),
         };
     }
+    let mut next_sweep=time::Instant::now();
     loop {
+        if time::Instant::now()>=next_sweep {
+            if let Some(root)=&config.artifact_root {
+                if janitor.sweep(&pool,root,config.scope).await.is_err(){eprintln!("finance-worker: export janitor sweep unavailable");}
+            }
+            next_sweep=time::Instant::now()+Duration::from_secs(60);
+        }
         match cycle(&pool, &config).await {
             Ok(true) => {}
             Ok(false) => time::sleep(config.poll).await,
