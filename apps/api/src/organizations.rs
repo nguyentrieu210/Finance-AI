@@ -629,6 +629,10 @@ pub fn router(state: OrganizationState) -> Router {
         .route("/v1/jobs/{job_id}", get(jobs::get))
         .route("/v1/audit", get(audit::list))
         .route("/v1/dashboard", get(dashboard::get))
+        .route(
+            "/__diagnostics/dossiers/{dossier_id}/policy-recheck",
+            get(checks::policy_recheck),
+        )
         .route("/__diagnostics/knowledge", get(knowledge::search))
         .route("/__diagnostics/knowledge/lexical", get(knowledge::lexical))
         .route(
