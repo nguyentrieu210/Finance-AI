@@ -329,3 +329,29 @@ mod period_export_tests{
         assert!(period_csv(start,end,&counts).is_err());
     }
 }
+
+#[derive(Clone,Debug,Eq,PartialEq,serde::Serialize,sqlx::FromRow)]
+pub struct AttributionRow{
+    pub group_key:String,pub department_code:Option<String>,pub review_episodes:i64,
+    pub distinct_cases:i64,pub accepted_episodes:i64,pub returned_episodes:i64,
+    pub elapsed_review_seconds:i64,pub measured_episodes:i64,
+}
+pub async fn review_attribution_period(pool:&PgPool,proof:&AuthenticatedCommand,start:chrono::DateTime<chrono::Utc>,end:chrono::DateTime<chrono::Utc>,dimension:&str,after:Option<&str>,limit:i32)->Result<Vec<AttributionRow>,Error>{
+    if start>=end||end-start>chrono::Duration::days(366)||!matches!(dimension,"reviewer"|"department")||!(1..=100).contains(&limit)||after.is_some_and(|v|v.len()>64){return Err(Error::InvalidInput);}
+    let ctx=proof.context();
+    let ResourceScope::Company(scope)=ctx.scope else{return Err(Error::Forbidden);};
+    let Principal::User(actor)=ctx.actor else{return Err(Error::Forbidden);};
+    let(t,c,a):(Uuid,Uuid,Uuid)=(scope.tenant.into(),scope.company.into(),actor.into());
+    let mut tx=scoped_transaction(pool,ctx).await?;
+    require_role(&mut tx,ctx,Role::Auditor).await.map_err(|e|match e{GrantError::Forbidden=>Error::Forbidden,GrantError::Database(e)=>Error::Database(e)})?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    let rows=sqlx::query_as::<_,AttributionRow>("SELECT * FROM finance.runtime_review_attribution_period($1,$2,$3,$4::text::timestamptz,$5::text::timestamptz,$6,$7,$8)")
+        .bind(t).bind(c).bind(a).bind(start.to_rfc3339()).bind(end.to_rfc3339()).bind(dimension).bind(after).bind(limit)
+        .fetch_all(&mut *tx).await.map_err(|e|match e.as_database_error().and_then(|db|db.code()).as_deref(){Some("42501")=>Error::Forbidden,Some("22023")=>Error::InvalidInput,_=>Error::Database(e)})?;
+    let cmd:Uuid=ctx.command.into();let corr:Uuid=ctx.correlation.into();
+    sqlx::query("INSERT INTO finance.audit_event(tenant_id,company_id,id,actor_id,command_id,correlation_id,resource_id,action) VALUES($1,$2,$3,$4,$3,$5,$2,'AUDIT_READ')")
+        .bind(t).bind(c).bind(cmd).bind(a).bind(corr).execute(&mut *tx).await?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    tx.commit().await?;
+    Ok(rows)
+}
