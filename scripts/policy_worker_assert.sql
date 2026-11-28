@@ -12,6 +12,9 @@ INSERT INTO finance.job(tenant_id,company_id,id,state,attempts,fence,lease_until
 VALUES('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-00000000ff04','LEASED',1,1,clock_timestamp()+interval '2 minutes','00000000-0000-0000-0000-00000000ff05');
 INSERT INTO finance.job_attempt(tenant_id,company_id,job_id,fence,worker_id,state,lease_until)
 VALUES('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-00000000ff04',1,'00000000-0000-0000-0000-00000000ff05','ACTIVE',clock_timestamp()+interval '2 minutes');
+-- Synthetic approval fixture only, rolled back with the entire test.
+INSERT INTO finance.knowledge_model_approval(tenant_id,company_id,model_digest,dimensions,approval_reference,enabled,approved_at,expires_at)
+VALUES('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-00000000000a',decode(repeat('ac',32),'hex'),16,'TEST-ONLY',true,clock_timestamp()-interval '1 minute',clock_timestamp()+interval '1 hour');
 SET LOCAL SESSION AUTHORIZATION finance_job_test_login;
 SET LOCAL ROLE finance_job_worker;
 SELECT set_config('finance.tenant_id','00000000-0000-0000-0000-000000000001',true),set_config('finance.company_id','00000000-0000-0000-0000-00000000000a',true);
@@ -55,6 +58,36 @@ BEGIN
   PERFORM finance.assess_pending_policy_rechecks(t,'00000000-0000-0000-0000-00000000000b',20);
   RAISE EXCEPTION 'cross-company assessment accepted';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $;
+DO $
+DECLARE t uuid:='00000000-0000-0000-0000-000000000001'; c uuid:='00000000-0000-0000-0000-00000000000a';
+ p uuid:='00000000-0000-0000-0000-000000002100'; cl uuid:='00000000-0000-0000-0000-000000002101';
+ m bytea:=decode(repeat('ac',32),'hex'); h bytea:=sha256(convert_to('Synthetic waivable risk rule','UTF8'));
+ v finance.vector:=array_fill(1::real,ARRAY[16])::finance.vector; i uuid; next_row record;
+BEGIN
+ i:=finance.import_policy_semantic_vector(t,c,p,cl,0,m,h,v);
+ IF i IS DISTINCT FROM finance.import_policy_semantic_vector(t,c,p,cl,0,m,h,v) THEN RAISE EXCEPTION 'semantic replay not idempotent'; END IF;
+ BEGIN
+  PERFORM finance.import_policy_semantic_vector(t,c,p,cl,0,m,decode(repeat('00',32),'hex'),v);
+  RAISE EXCEPTION 'unbound semantic source accepted';
+ EXCEPTION WHEN check_violation THEN NULL; END;
+ BEGIN
+  PERFORM finance.import_policy_semantic_vector(t,c,p,cl,0,decode(repeat('bb',32),'hex'),h,v);
+  RAISE EXCEPTION 'unapproved model accepted';
+ EXCEPTION WHEN check_violation THEN NULL; END;
+ BEGIN
+  PERFORM finance.import_policy_semantic_vector(t,c,p,cl,0,m,h,array_fill(2::real,ARRAY[16])::finance.vector);
+  RAISE EXCEPTION 'changed embedding accepted';
+ EXCEPTION WHEN check_violation THEN NULL; END;
+ SELECT * INTO next_row FROM finance.next_policy_rule_preview(t,c);
+ IF NOT FOUND THEN RAISE EXCEPTION 'missing automatic rule preview'; END IF;
+ IF next_row.preview->>'status'<>'EVALUATED' THEN
+  BEGIN
+   PERFORM finance.complete_policy_rule_preview(t,c,next_row.event_id,next_row.dossier_id,next_row.preview,'[{}]'::jsonb);
+   RAISE EXCEPTION 'skipped preview accepted a result';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  PERFORM finance.complete_policy_rule_preview(t,c,next_row.event_id,next_row.dossier_id,next_row.preview,'[]'::jsonb);
+ END IF;
 END $;
 RESET ROLE;
 RESET SESSION AUTHORIZATION;
