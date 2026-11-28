@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 //! Synthetic prototype audit read and offline integrity verification. No public API.
+pub mod checkpoint;
+
 use finance_core::prototype::{Error, recheck_authenticated, scoped_transaction};
 use finance_shared::{
     contracts::{CommandContext, Principal},
