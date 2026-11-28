@@ -96,10 +96,14 @@ FINANCE_PROTOTYPE_TEST_DATABASE_URL="$runtime_url" FINANCE_IDENTITY_TEST_DATABAS
 docker exec -i "$cid" psql -X -U finance_migrator -d finance_prototype -v ON_ERROR_STOP=1 -f - < tests/sql/wave5_capacity_assert.sql
 # Independent crash scenario after existing fixtures and count assertions.
 docker exec -i "$cid" psql -X -U finance_migrator -d finance_prototype -v ON_ERROR_STOP=1 <<'SQL'
+INSERT INTO finance.company(tenant_id,id,code,name)
+VALUES('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000021','W5CRASH','Synthetic crash scope');
+INSERT INTO finance.worker_scope(login_name,tenant_id,company_id)
+VALUES('finance_job_test_login','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000021');
 INSERT INTO finance.outbox(tenant_id,company_id,id,command_id,resource_id,event_type)
-VALUES('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-00000000000a',
+VALUES('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000021',
  '00000000-0000-0000-0000-000000005101','00000000-0000-0000-0000-000000005102',
- '00000000-0000-0000-0000-000000005103','WAVE5_CRASH_TEST');
+ '00000000-0000-0000-0000-000000005103','DOSSIER_CREATED');
 SQL
 FINANCE_JOB_TEST_DATABASE_URL="$worker_url" cargo test --locked -p finance-core --test jobs_db -- --ignored --exact worker_process_crash_recovery --nocapture
 docker exec -i "$cid" psql -X -U finance_migrator -d finance_prototype -v ON_ERROR_STOP=1 <<'SQL'
