@@ -266,7 +266,8 @@
         "external_status",
         "external_attempt",
         "reconciliation_case",
-        "bridge_observation_triage"
+        "bridge_observation_triage",
+        "erp_stage_snapshot"
       ],
       "invariants": "Verified source coverage; ordered independent observations; dedupe and unknown reconciliation."
     },
