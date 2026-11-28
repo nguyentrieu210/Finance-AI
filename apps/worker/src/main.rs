@@ -348,6 +348,9 @@ async fn render_with_heartbeat(
 }
 
 async fn process_export(pool: &PgPool, config: &Config, lease: Lease) -> Result<(), RunFailure> {
+    if let Some(root)=&config.artifact_root {
+        if artifact_store::cleanup_failed(pool,root,lease).await.is_err(){eprintln!("finance-worker: prior export cleanup unavailable");}
+    }
     let receipt = render_with_heartbeat(pool, config, lease).await?;
     let mut owned = validate_receipt(receipt, lease.job_id, lease.fence)?;
     if let Some(root) = &config.artifact_root {
@@ -569,6 +572,9 @@ async fn cycle(pool: &PgPool, config: &Config) -> Result<bool, RunFailure> {
         Ok(()) => Ok(true),
         Err(failure) => {
             settle_failure(pool, lease, failure).await;
+            if let Some(root)=&config.artifact_root {
+                if artifact_store::cleanup_failed(pool,root,lease).await.is_err(){eprintln!("finance-worker: failed export cleanup unavailable");}
+            }
             Err(failure)
         }
     }
