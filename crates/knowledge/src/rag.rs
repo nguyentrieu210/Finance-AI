@@ -43,11 +43,7 @@ pub enum Error {
     InvalidProposal,
 }
 
-pub fn context(
-    result: RetrievalResult,
-    model: &str,
-    target: Uuid,
-) -> Result<Context, Error> {
+pub fn context(result: RetrievalResult, model: &str, target: Uuid) -> Result<Context, Error> {
     let (Some(policy_id), Some(policy_version)) = (result.policy_id, result.policy_version) else {
         return Err(Error::NoEffectivePolicy);
     };
@@ -63,7 +59,9 @@ pub fn context(
     let mut bytes = 0_usize;
     let mut sources = Vec::new();
     for hit in result.hits {
-        bytes = bytes.checked_add(hit.excerpt.len()).ok_or(Error::ContextLimit)?;
+        bytes = bytes
+            .checked_add(hit.excerpt.len())
+            .ok_or(Error::ContextLimit)?;
         if bytes > MAX_CONTEXT_BYTES || sources.len() >= 20 {
             return Err(Error::ContextLimit);
         }
@@ -161,14 +159,23 @@ mod tests {
         let result = validate(&ctx, response(&model, "Approved source")).unwrap();
         assert!(result.draft.requires_human_review);
         assert!(!result.model_output_verified);
-        assert!(matches!(validate(&ctx, response(&model, "fabricated")), Err(Error::InvalidProposal)));
+        assert!(matches!(
+            validate(&ctx, response(&model, "fabricated")),
+            Err(Error::InvalidProposal)
+        ));
         let mut stale = response(&model, "Approved source");
         stale.proposal.base_version = 2;
         assert!(matches!(validate(&ctx, stale), Err(Error::StaleContext)));
-        assert!(matches!(validate(&ctx, response(&"cc".repeat(32), "Approved source")), Err(Error::StaleContext)));
+        assert!(matches!(
+            validate(&ctx, response(&"cc".repeat(32), "Approved source")),
+            Err(Error::StaleContext)
+        ));
     }
     #[test]
     fn no_target_no_context() {
-        assert!(matches!(context(input(), &"aa".repeat(32), Uuid::from_u128(4)), Err(Error::MissingTarget)));
+        assert!(matches!(
+            context(input(), &"aa".repeat(32), Uuid::from_u128(4)),
+            Err(Error::MissingTarget)
+        ));
     }
 }
