@@ -3348,4 +3348,65 @@ async fn complete_api_contracts_real_database() {
     .await;
     assert_eq!(unk_st, StatusCode::OK);
     assert_eq!(unk["state"], "UNKNOWN");
+
+    // All three kinds must fail closed when evidence and current checks are absent.
+    // Exercise the real API revision/cancel path, not direct state updates.
+    let outsider = mint("second-requester");
+    for kind in ["PAYMENT", "ADVANCE", "SETTLEMENT"] {
+        let key = format!("w5-lifecycle-{kind}");
+        let (status, draft) = create_dossier(&app, &requester, &key, kind).await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(draft["kind"], kind);
+        let d = draft["id"].as_str().unwrap();
+        let v0 = format!("\"v1:dossier:{d}:0\"");
+        let d_uri = format!("/v1/dossiers/{d}");
+        let foreign_check = "00000000-0000-0000-0000-000000001802";
+        let ready = ready_dossier(
+            &app,
+            &requester,
+            d,
+            &format!("{key}-ready"),
+            &v0,
+            foreign_check,
+        )
+        .await;
+        assert_eq!(ready.0, StatusCode::CONFLICT);
+        assert_eq!(request(&app, &d_uri, Some(&requester)).await.1, draft);
+        assert_eq!(
+            request(&app, &d_uri, Some(&outsider)).await.0,
+            StatusCode::NOT_FOUND
+        );
+        let reason = json!({"reason":"Synthetic lifecycle revision","evidence_ids":[]});
+        let revise_uri = format!("{d_uri}/revise");
+        let (status, revised, revision_token) = post_contract(
+            &app, &requester, &revise_uri, &format!("{key}-revise"),
+            Some(&v0), Some(reason.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(revised["revision"], 1);
+        assert_eq!(revised["version"], 1);
+        assert_eq!(revised["kind"], kind);
+        let replay = post_contract(
+            &app, &requester, &revise_uri, &format!("{key}-revise"),
+            Some(&v0), Some(reason.clone()),
+        )
+        .await;
+        assert_eq!(replay, (status, revised.clone(), revision_token.clone()));
+        let stale = post_contract(
+            &app, &requester, &revise_uri, &format!("{key}-stale"),
+            Some(&v0), Some(reason.clone()),
+        )
+        .await;
+        assert_eq!(stale.0, StatusCode::CONFLICT);
+        let (status, cancelled, _) = post_contract(
+            &app, &requester, &format!("{d_uri}/cancel"), &format!("{key}-cancel"),
+            revision_token.as_deref(), Some(reason),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(cancelled["status"], "CANCELLED");
+        assert_eq!(cancelled["revision"], 1);
+        assert_eq!(cancelled["version"], 2);
+    }
 }
