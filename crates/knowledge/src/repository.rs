@@ -3,7 +3,7 @@
 use chrono::NaiveDate;
 use finance_core::prototype::{Error, recheck_authenticated, scoped_transaction};
 use finance_identity::AuthenticatedCommand;
-use finance_permissions::{GrantError, Role, require_role};
+use finance_permissions::{GrantError, Role, lock_roles, require_role};
 use finance_shared::{
     contracts::Principal,
     ids::{CompanyScope, ResourceScope},
@@ -238,12 +238,14 @@ pub async fn retrieve_semantic(
     };
     let (t,c): (Uuid,Uuid) = (tenant.into(),company.into());
     let mut tx = scoped_transaction(pool, proof.context()).await?;
-    require_role(&mut tx, proof.context(), Role::Requester)
-        .await
-        .map_err(|e| match e {
-            GrantError::Forbidden => Error::Forbidden,
-            GrantError::Database(e) => Error::Database(e),
-        })?;
+    let roles = lock_roles(&mut tx, proof.context()).await.map_err(|e| match e {
+        GrantError::Forbidden => Error::Forbidden,
+        GrantError::Database(e) => Error::Database(e),
+    })?;
+    if !roles.contains(&Role::Requester) && !roles.contains(&Role::PolicyAdmin)
+        && !roles.contains(&Role::FinanceApprover) {
+        return Err(Error::Forbidden);
+    }
     recheck_authenticated(&mut tx, Some(proof)).await?;
     let dimensions: Option<i32> = sqlx::query_scalar(
         "SELECT dimensions FROM finance.knowledge_model_approval WHERE (tenant_id,company_id,model_digest)=($1,$2,decode($3,'hex'))",
