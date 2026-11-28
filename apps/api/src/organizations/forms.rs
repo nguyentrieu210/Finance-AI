@@ -200,3 +200,73 @@ pub(super) async fn list(
         Err(e) => error(dossiers::status(e), correlation),
     }
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PreviewBody {
+    fields: Vec<DraftField>,
+    values: std::collections::BTreeMap<String,serde_json::Value>,
+}
+
+fn private_json<T: Serialize>(result:T) -> Response {
+    let mut response=Json(result).into_response();
+    response.headers_mut().insert(header::CACHE_CONTROL,HeaderValue::from_static("no-store"));
+    response
+}
+
+pub(super) async fn designer_preview(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    body: Result<Json<PreviewBody>,JsonRejection>,
+) -> Response {
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await {
+        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    };
+    let Ok(Json(body))=body else {return error(StatusCode::BAD_REQUEST,correlation);};
+    match repository::preview_draft(&state.runtime,&proof,&body.fields,&body.values).await {
+        Ok(result)=>private_json(result),
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}
+
+pub(super) async fn exact_version(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    Path((id,version)): Path<(Uuid,i64)>,
+) -> Response {
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await {
+        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    };
+    match repository::exact_version(&state.runtime,&proof,id,version).await {
+        Ok(Some(result))=>private_json(result),
+        Ok(None)=>error(StatusCode::NOT_FOUND,correlation),
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct MigrationBody {
+    from_version: i64,
+    to_version: i64,
+    values: std::collections::BTreeMap<String,serde_json::Value>,
+}
+
+pub(super) async fn migration_preview(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    Path(id):Path<Uuid>,
+    body: Result<Json<MigrationBody>,JsonRejection>,
+) -> Response {
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await {
+        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    };
+    let Ok(Json(body))=body else {return error(StatusCode::BAD_REQUEST,correlation);};
+    match repository::migration_preview(&state.runtime,&proof,id,body.from_version,body.to_version,&body.values).await {
+        Ok(result)=>private_json(result),
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}
