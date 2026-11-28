@@ -336,3 +336,61 @@ pub(super) async fn semantic(
         Err(e) => error(dossiers::status(e), correlation),
     }
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RagRequest {
+    kind: String,
+    day: String,
+    q: String,
+    model_sha256: String,
+    vector: Vec<f32>,
+    target_clause: Uuid,
+    limit: Option<i64>,
+    response: Option<finance_knowledge::rag::Response>,
+}
+
+pub(super) async fn rag(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    body: Result<Json<RagRequest>, JsonRejection>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(proof) => proof,
+        Err(status) => return error(status, correlation),
+    };
+    let Ok(Json(body)) = body else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    // This endpoint creates/validates source packets only. It must not transmit
+    // them to a provider; D09 approval is a separate security/finance decision.
+    let Ok(day) = NaiveDate::parse_from_str(&body.day, "%Y-%m-%d") else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    let request = finance_knowledge::repository::SemanticRetrieval {
+        kind: &body.kind,
+        day,
+        query: &body.q,
+        model_sha256: &body.model_sha256,
+        vector: &body.vector,
+        limit: body.limit.unwrap_or(10),
+    };
+    let retrieved = match finance_knowledge::repository::retrieve_semantic(&state.runtime, &proof, request).await {
+        Ok(result) => result,
+        Err(e) => return error(dossiers::status(e), correlation),
+    };
+    let context = match finance_knowledge::rag::context(retrieved, &body.model_sha256, body.target_clause) {
+        Ok(context) => context,
+        Err(finance_knowledge::rag::Error::NoEffectivePolicy) => return error(StatusCode::CONFLICT, correlation),
+        Err(_) => return error(StatusCode::UNPROCESSABLE_ENTITY, correlation),
+    };
+    match body.response {
+        None => private_json(context),
+        Some(response) => match finance_knowledge::rag::validate(&context, response) {
+            Ok(validated) => private_json(validated),
+            Err(finance_knowledge::rag::Error::StaleContext) => error(StatusCode::CONFLICT, correlation),
+            Err(_) => error(StatusCode::UNPROCESSABLE_ENTITY, correlation),
+        },
+    }
+}
