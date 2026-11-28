@@ -237,7 +237,7 @@ pub async fn company_review_period(pool:&PgPool,proof:&AuthenticatedCommand,star
     let mut tx=scoped_transaction(pool,ctx).await?;
     require_role(&mut tx,ctx,Role::Auditor).await.map_err(|e|match e{GrantError::Forbidden=>Error::Forbidden,GrantError::Database(e)=>Error::Database(e)})?;
     recheck_authenticated(&mut tx,Some(proof)).await?;
-    let report=sqlx::query_as::<_,ReviewPeriod>("SELECT * FROM finance.runtime_company_review_period($1,$2,$3,$4::timestamptz,$5::timestamptz)")
+    let report=sqlx::query_as::<_,ReviewPeriod>("SELECT * FROM finance.runtime_company_review_period($1,$2,$3,$4::text::timestamptz,$5::text::timestamptz)")
         .bind(t).bind(c).bind(a).bind(start.to_rfc3339()).bind(end.to_rfc3339()).fetch_one(&mut *tx).await
         .map_err(|e|match e.as_database_error().and_then(|db|db.code()).as_deref(){Some("42501")=>Error::Forbidden,Some("22023")=>Error::InvalidInput,_=>Error::Database(e)})?;
     let cmd:Uuid=ctx.command.into();let corr:Uuid=ctx.correlation.into();
