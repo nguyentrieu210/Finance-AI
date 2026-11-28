@@ -47,6 +47,22 @@ INSERT INTO finance.audit_event(
 COMMIT;
 SQL
 
+# Compare exact source/restore inventories and ledger content, not a stale
+# hard-coded migration/table count. The migrator separately verifies every
+# embedded checksum before and after restore.
+inventory() {
+  docker exec "$cid" psql -X -A -t -U finance_migrator -d "$1" -v ON_ERROR_STOP=1 <<'SQL'
+SELECT version||'|'||description||'|'||success||'|'||encode(checksum,'hex')
+ FROM public._sqlx_migrations ORDER BY version;
+SELECT schemaname||'.'||tablename FROM pg_tables WHERE schemaname='finance' ORDER BY tablename;
+SQL
+}
+inventory finance_restore_source > "$work/source.inventory"
+test -s "$work/source.inventory"
+expected_migrations="$(find migrations -maxdepth 1 -type f -name '*.sql' | wc -l)"
+actual_migrations="$(docker exec "$cid" psql -X -A -t -U finance_migrator -d finance_restore_source -c 'SELECT count(*) FROM public._sqlx_migrations WHERE success')"
+test "$actual_migrations" -eq "$expected_migrations"
+
 docker exec "$cid" pg_dump -U finance_migrator -d finance_restore_source -Fc --no-owner > "$work/finance.dump"
 test -s "$work/finance.dump"
 test "$(stat -c %s "$work/finance.dump")" -lt 67108864
@@ -56,16 +72,15 @@ docker exec -i "$cid" pg_restore -U finance_migrator -d finance_restore --no-own
 
 # A restored SQLx ledger must be accepted without replaying already-applied migrations.
 FINANCE_MIGRATION_DATABASE_URL="$restore_url" "$migrator" --apply
+inventory finance_restore > "$work/restored.inventory"
+diff -u "$work/source.inventory" "$work/restored.inventory"
 
 docker exec -i "$cid" psql -X -U finance_migrator -d finance_restore -v ON_ERROR_STOP=1 <<'SQL'
 DO $$
 DECLARE head_seq bigint; max_seq bigint;
 BEGIN
- IF (SELECT count(*) FROM public._sqlx_migrations WHERE success)<>87 THEN
-  RAISE EXCEPTION 'restored migration ledger mismatch';
- END IF;
- IF (SELECT count(*) FROM pg_tables WHERE schemaname='finance')<>87 THEN
-  RAISE EXCEPTION 'restored table inventory mismatch';
+ IF EXISTS(SELECT 1 FROM public._sqlx_migrations WHERE NOT success) THEN
+  RAISE EXCEPTION 'restored migration ledger contains failures';
  END IF;
  IF NOT EXISTS(
   SELECT 1 FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace
