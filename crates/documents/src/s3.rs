@@ -145,6 +145,41 @@ impl Object {
     }
 }
 
+/// Chunks are provisional until EOF validates the complete size, signature
+/// and digest. Consumers must discard partial output on error/cancellation.
+pub struct VerifiedRead {
+    response: reqwest::Response,
+    size: u64,
+    expected: Sha256Digest,
+    mime: DeclaredMime,
+    read: u64,
+    hash: Sha256,
+    prefix: Vec<u8>,
+    finished: bool,
+}
+impl VerifiedRead {
+    pub async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, Error> {
+        if self.finished { return Ok(None); }
+        match self.response.chunk().await.map_err(|_|Error::Transport)? {
+            Some(chunk) => {
+                self.read=self.read.checked_add(chunk.len() as u64).ok_or(Error::Integrity)?;
+                if self.read>self.size {return Err(Error::Integrity);}
+                let prefix_len=(8-self.prefix.len()).min(chunk.len());
+                self.prefix.extend_from_slice(&chunk[..prefix_len]);
+                self.hash.update(&chunk);
+                Ok(Some(chunk.to_vec()))
+            }
+            None => {
+                let digest:[u8;32]=self.hash.clone().finalize().into();
+                if self.read!=self.size || digest!=self.expected.as_bytes()
+                    || check_signature(self.mime,&self.prefix).is_err() {return Err(Error::Integrity);}
+                self.finished=true;
+                Ok(None)
+            }
+        }
+    }
+}
+
 impl S3 {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -408,15 +443,15 @@ impl S3 {
         self.presign(Method::PUT, object, Phase::Staging, None, now, ttl)
     }
 
-    pub async fn read_verified(
+    pub async fn open_verified(
         &self,
         object: &Object,
         phase: Phase,
         version_id: &str,
         now: DateTime<Utc>,
-    ) -> Result<Vec<u8>, Error> {
+    ) -> Result<VerifiedRead, Error> {
         let grant = self.presign(Method::GET, object, phase, Some(version_id), now, 60)?;
-        let mut response = self
+        let response = self
             .client
             .get(grant.url)
             .headers(grant.headers)
@@ -440,13 +475,16 @@ impl S3 {
         {
             return Err(Error::Integrity);
         }
-        let mut bytes = Vec::with_capacity(object.size as usize);
-        while let Some(chunk) = response.chunk().await.map_err(|_| Error::Transport)? {
-            if chunk.len() > object.size as usize - bytes.len() {
-                return Err(Error::Integrity);
-            }
-            bytes.extend_from_slice(&chunk);
-        }
+        Ok(VerifiedRead { response, size: object.size, expected: object.digest,
+            mime: object.mime, read: 0, hash: Sha256::new(), prefix: Vec::with_capacity(8), finished: false })
+    }
+
+    pub async fn read_verified(
+        &self, object: &Object, phase: Phase, version_id: &str, now: DateTime<Utc>,
+    ) -> Result<Vec<u8>, Error> {
+        let mut reader=self.open_verified(object,phase,version_id,now).await?;
+        let mut bytes=Vec::with_capacity(object.size as usize);
+        while let Some(chunk)=reader.next_chunk().await? { bytes.extend_from_slice(&chunk); }
         object.verify(&bytes)?;
         Ok(bytes)
     }
