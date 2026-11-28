@@ -181,3 +181,39 @@ pub(super) async fn processing_period(State(state):State<Arc<OrganizationState>>
         Err(e)=>error(dossiers::status(e),correlation),
     }
 }
+
+pub(super) async fn return_categories(State(state):State<Arc<OrganizationState>>,headers:HeaderMap,query:Result<Query<ReviewPeriodQuery>,QueryRejection>)->Response{
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await{Ok(p)=>p,Err(s)=>return error(s,correlation)};
+    let Ok(Query(q))=query else{return error(StatusCode::BAD_REQUEST,correlation);};
+    if q.start.len()>64||q.end.len()>64{return error(StatusCode::BAD_REQUEST,correlation);}
+    let (Ok(start),Ok(end))=(chrono::DateTime::parse_from_rfc3339(&q.start),chrono::DateTime::parse_from_rfc3339(&q.end)) else{return error(StatusCode::BAD_REQUEST,correlation);};
+    match finance_workflow::analytics::return_categories(&state.runtime,&proof,start.with_timezone(&chrono::Utc),end.with_timezone(&chrono::Utc)).await{
+        Ok(report)=>{
+            let mut response=Json(report).into_response();
+            response.headers_mut().insert(header::CACHE_CONTROL,HeaderValue::from_static("no-store"));
+            response
+        },
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ReturnCategoryBody {category:String}
+pub(super) async fn classify_return(State(state):State<Arc<OrganizationState>>,headers:HeaderMap,
+    axum::extract::Path(review):axum::extract::Path<uuid::Uuid>,
+    body:Result<Json<ReturnCategoryBody>,axum::extract::rejection::JsonRejection>,
+)->Response{
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await{Ok(p)=>p,Err(s)=>return error(s,correlation)};
+    let Ok(Json(body))=body else{return error(StatusCode::BAD_REQUEST,correlation);};
+    match finance_workflow::analytics::classify_return(&state.runtime,&proof,review,&body.category).await{
+        Ok(id)=>{
+            let mut response=Json(serde_json::json!({"id":id,"review_id":review,"category":body.category})).into_response();
+            response.headers_mut().insert(header::CACHE_CONTROL,HeaderValue::from_static("no-store"));
+            response
+        },
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}
