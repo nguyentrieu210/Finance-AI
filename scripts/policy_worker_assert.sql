@@ -1,0 +1,41 @@
+-- Disposable worker-role integration, including stale fence and actual indexed source.
+BEGIN;
+INSERT INTO finance.dossier(tenant_id,company_id,id,owner_id,code,kind)
+VALUES('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-00000000ff01','00000000-0000-0000-0000-0000000003e9','WAVE2-WORKER','PAYMENT');
+INSERT INTO finance.dossier_revision(tenant_id,company_id,dossier_id,id,owner_id,number)
+VALUES('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-00000000ff01','00000000-0000-0000-0000-00000000ff02','00000000-0000-0000-0000-0000000003e9',0);
+INSERT INTO finance.check_run(tenant_id,company_id,id,dossier_id,revision_id,dossier_version,actor_id,policy_id,business_day,input_hash,blocked)
+VALUES('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-00000000ff03','00000000-0000-0000-0000-00000000ff01','00000000-0000-0000-0000-00000000ff02',0,'00000000-0000-0000-0000-0000000003e9','00000000-0000-0000-0000-000000002100','2035-06-01',decode(repeat('21',32),'hex'),true);
+INSERT INTO finance.outbox(tenant_id,company_id,id,command_id,resource_id,event_type)
+VALUES('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-00000000ff04','00000000-0000-0000-0000-00000000ff04','00000000-0000-0000-0000-000000002100','POLICY_PUBLISHED');
+INSERT INTO finance.job(tenant_id,company_id,id,state,attempts,fence,lease_until,leased_by)
+VALUES('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-00000000ff04','LEASED',1,1,clock_timestamp()+interval '2 minutes','00000000-0000-0000-0000-00000000ff05');
+INSERT INTO finance.job_attempt(tenant_id,company_id,job_id,fence,worker_id,state,lease_until)
+VALUES('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-00000000ff04',1,'00000000-0000-0000-0000-00000000ff05','ACTIVE',clock_timestamp()+interval '2 minutes');
+SET LOCAL SESSION AUTHORIZATION finance_job_test_login;
+SET LOCAL ROLE finance_job_worker;
+SELECT set_config('finance.tenant_id','00000000-0000-0000-0000-000000000001',true),set_config('finance.company_id','00000000-0000-0000-0000-00000000000a',true);
+DO $$
+DECLARE t uuid:='00000000-0000-0000-0000-000000000001'; c uuid:='00000000-0000-0000-0000-00000000000a';
+ j uuid:='00000000-0000-0000-0000-00000000ff04'; w uuid:='00000000-0000-0000-0000-00000000ff05';
+ p uuid:='00000000-0000-0000-0000-000000002100'; d uuid:='00000000-0000-0000-0000-00000000ff01';
+BEGIN
+ BEGIN
+  PERFORM finance.complete_policy_event(t,c,j,2,w);
+  RAISE EXCEPTION 'stale fence accepted';
+ EXCEPTION WHEN serialization_failure THEN NULL; END;
+ PERFORM finance.complete_policy_event(t,c,j,1,w);
+ IF NOT EXISTS(SELECT 1 FROM finance.policy_lexical_chunk x WHERE (x.tenant_id,x.company_id,x.policy_id)=(t,c,p)
+ AND x.excerpt='Synthetic waivable risk rule' AND finance.vector_dims(x.lexical_vector_v1)=256)
+ OR NOT EXISTS(SELECT 1 FROM finance.policy_recheck_item x WHERE (x.tenant_id,x.company_id,x.event_id,x.dossier_id)=(t,c,j,d) AND x.action='REEVALUATE_OPEN_REVISION')
+ OR NOT EXISTS(SELECT 1 FROM finance.job q WHERE (q.tenant_id,q.company_id,q.id,q.state)=(t,c,j,'SUCCEEDED'))
+ OR NOT EXISTS(SELECT 1 FROM finance.inbox x WHERE (x.tenant_id,x.company_id,x.event_id,x.fence)=(t,c,j,1))
+ OR NOT EXISTS(SELECT 1 FROM finance.dossier x WHERE (x.tenant_id,x.company_id,x.id,x.status,x.version)=(t,c,d,'DRAFT',0))
+ THEN RAISE EXCEPTION 'atomic index, recheck item, receipt or dossier invariant failed'; END IF;
+ BEGIN
+  PERFORM finance.complete_policy_event(t,c,j,1,w);
+  RAISE EXCEPTION 'completed job replay accepted';
+ EXCEPTION WHEN serialization_failure THEN NULL; END;
+END $$;
+ROLLBACK;
+SELECT 'PASS: scoped worker, stale fence, local index, recheck inventory and atomic inbox receipt';
