@@ -631,6 +631,10 @@ pub fn router(state: OrganizationState) -> Router {
         .route("/v1/dashboard", get(dashboard::get))
         .route("/__diagnostics/knowledge", get(knowledge::search))
         .route(
+            "/__diagnostics/policies/{item_id}/impact",
+            get(policies::impact),
+        )
+        .route(
             "/v1/workflows",
             get(workflows::list).post(workflows::create),
         )
