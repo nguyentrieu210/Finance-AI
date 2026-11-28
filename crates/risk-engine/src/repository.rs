@@ -81,9 +81,12 @@ async fn risk_read(
     tx: &mut Transaction<'_, Postgres>,
     proof: &AuthenticatedCommand,
 ) -> Result<(), Error> {
-    require_role(tx, proof.context(), Role::Requester)
-        .await
-        .map_err(grant)
+    let roles = lock_roles(tx, proof.context()).await.map_err(grant)?;
+    if roles.contains(&Role::Requester) || roles.contains(&Role::Accountant) {
+        Ok(())
+    } else {
+        Err(Error::Forbidden)
+    }
 }
 async fn waiver_read(
     tx: &mut Transaction<'_, Postgres>,
