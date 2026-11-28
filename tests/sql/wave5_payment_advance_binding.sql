@@ -1,5 +1,5 @@
 -- PAYMENT and ADVANCE financial binding acceptance on a disposable migrated DB.
--- A fixture supplies OCR/field review and structural check records; actual
+-- A fixture supplies OCR/field review records; actual
 -- source import, independent approval, hold/release and rebind commands execute.
 -- This is not an OCR-to-export end-to-end test. No production transactions.
 BEGIN;
@@ -59,7 +59,7 @@ BEGIN
  INSERT INTO finance.job(tenant_id,company_id,id,state,attempts,fence) VALUES(t,c,j,'SUCCEEDED',1,1);
  INSERT INTO finance.job_attempt(tenant_id,company_id,job_id,fence,worker_id,state,lease_until,finished_at)
  VALUES(t,c,j,1,'00000000-0000-0000-0000-000000006001','SUCCEEDED',clock_timestamp(),clock_timestamp());
- INSERT INTO finance.ocr_run(tenant_id,company_id,id,document_id,revision_id,doc_dossierigest,generation,job_id,fence,engine,model_digest,config_digest,page_count,result_digest)
+ INSERT INTO finance.ocr_run(tenant_id,company_id,id,document_id,revision_id,source_digest,generation,job_id,fence,engine,model_digest,config_digest,page_count,result_digest)
  VALUES(t,c,ocr,doc,doc_revision,sha256(payload),1,j,1,'TESSERACT_SYNTHETIC',decode(repeat('45',32),'hex'),decode(repeat('46',32),'hex'),1,decode(repeat('47',32),'hex'));
  INSERT INTO finance.evidence(tenant_id,company_id,id,ocr_run_id,page,block_index,x0,y0,x1,y1,excerpt,confidence)
  VALUES(t,c,ev,ocr,1,0,1000,1000,500000,50000,convert_from(payload,'UTF8'),9900);
