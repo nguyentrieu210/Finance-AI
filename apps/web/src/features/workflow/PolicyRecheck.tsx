@@ -10,10 +10,26 @@ type Notice = {
   can_run: boolean;
 };
 
+type Assessment = {
+  event_id: string; revision_id: string; dossier_version: number;
+  effective_policy: string | null; policy_version: number | null;
+  business_day: string; outcome: string; missing_documents: string[];
+  assessed_at: string; still_current: boolean;
+};
+const outcomes: Record<string, string> = {
+  STALE_REVISION: 'Phiên bản đã thay đổi',
+  RECONCILE_REQUIRED: 'Cần đối soát',
+  NO_EFFECTIVE_POLICY: 'Chưa có chính sách hiệu lực',
+  POLICY_CONFLICT: 'Xung đột chính sách',
+  REQUIREMENTS_INCOMPLETE: 'Thiếu chứng từ bắt buộc đạt điều kiện',
+  PREFLIGHT_REQUIRED: 'Cần preflight đầy đủ',
+};
+
 export function PolicyRecheck({ dossierId, version, token }: {
   dossierId: string; version: number; token: string;
 }) {
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [assessment, setAssessment] = useState<Assessment | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [job, setJob] = useState<string | null>(null);
@@ -31,6 +47,7 @@ export function PolicyRecheck({ dossierId, version, token }: {
     try {
       if (!submit) {
         setNotice(null);
+        setAssessment(null);
         setJob(null);
         setJobState(null);
         const res = await fetch('/__diagnostics/dossiers/' + encodeURIComponent(dossierId) + '/policy-recheck', {
@@ -41,6 +58,15 @@ export function PolicyRecheck({ dossierId, version, token }: {
         const data = await res.json() as Notice | null;
         if (controller.signal.aborted) return;
         setNotice(data);
+        const evaluated = await fetch('/__diagnostics/dossiers/' + encodeURIComponent(dossierId) + '/policy-assessment', {
+          headers: {Authorization: 'Bearer ' + token}, credentials: 'omit', cache: 'no-store',
+          redirect: 'error', signal: controller.signal,
+        });
+        if (!evaluated.ok) throw new Error('Không tải được kết quả đánh giá tự động (HTTP ' + evaluated.status + ').');
+        const result = await evaluated.json() as Assessment | null;
+        if (controller.signal.aborted) return;
+        if (result && !Array.isArray(result.missing_documents)) throw new Error('Kết quả đánh giá không hợp lệ.');
+        setAssessment(result);
         setMessage(!data ? 'Không có thông báo thay đổi chính sách cho phiên bản hiện tại.' :
           data.can_run ? 'Có thể yêu cầu kiểm tra lại bằng chính sách đang hiệu lực.' :
           'Không thể tự chạy lại trên trạng thái hiện tại. Cần đối soát hoặc kiểm tra kết quả hiện có.');
@@ -71,7 +97,9 @@ export function PolicyRecheck({ dossierId, version, token }: {
     if (!job || !token) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let remaining = 100;
     async function poll() {
+      if (remaining-- <= 0) { setMessage('Hết thời gian theo dõi tự động. Tải lại trạng thái khi cần.'); return; }
       try {
         const res = await fetch('/v1/jobs/' + encodeURIComponent(job!), {
           headers: {Authorization: 'Bearer ' + token}, credentials: 'omit',
@@ -107,6 +135,14 @@ export function PolicyRecheck({ dossierId, version, token }: {
     <h4>Kiểm tra lại khi chính sách thay đổi</h4>
     <button disabled={busy} onClick={()=>void run(false)}>Kiểm tra thông báo chính sách</button>
     {notice && <p>{notice.current_state} · {notice.action} · {notice.effective_policy ?? 'Chưa có chính sách hiệu lực'}</p>}
+    {assessment && <div className="space-y-1">
+      <p>Đánh giá tự động: {outcomes[assessment.outcome] ?? assessment.outcome} · {assessment.assessed_at}</p>
+      <p>Phiên bản hồ sơ {assessment.dossier_version} · Chính sách {assessment.effective_policy ?? '—'} · {assessment.policy_version ?? '—'}</p>
+      {(!assessment.still_current || assessment.dossier_version !== version || assessment.event_id !== notice?.event_id) &&
+        <p role="status">Kết quả lịch sử, không còn xác nhận cho phiên bản hiện tại.</p>}
+      {assessment.missing_documents.length > 0 && <p>Chứng từ cần bổ sung/kiểm tra: {assessment.missing_documents.join(', ')}</p>}
+      <p>Đây là đánh giá cấu trúc, không phải kết quả kiểm tra tài chính đầy đủ hoặc phê duyệt.</p>
+    </div>}
     {notice?.can_run && <button disabled={busy || !!job || notice.dossier_version !== version} onClick={()=>void run(true)}>Yêu cầu chạy lại kiểm tra</button>}
     {job && <p>Mã công việc: <code>{job}</code> · {jobState}</p>}
     <p role="status">{message}</p>
