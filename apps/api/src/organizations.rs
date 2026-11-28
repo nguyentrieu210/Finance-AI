@@ -638,6 +638,7 @@ pub fn router(state: OrganizationState) -> Router {
         .route("/__diagnostics/dashboard/company-review-period/export", get(dashboard::export_review_period))
         .route("/__diagnostics/dashboard/review-attribution", get(dashboard::review_attribution))
         .route("/__diagnostics/dashboard/processing-period", get(dashboard::processing_period))
+        .route("/__diagnostics/dashboard/control-period", get(dashboard::control_period))
         .route("/__diagnostics/dashboard/return-categories", get(dashboard::return_categories))
         .route("/__diagnostics/reviews/{review_id}/return-category", axum::routing::post(dashboard::classify_return))
         .route("/__diagnostics/dossiers/{dossier_id}/classified-return", axum::routing::post(reviews::decide_classified))
