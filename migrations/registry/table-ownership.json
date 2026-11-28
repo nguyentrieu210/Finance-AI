@@ -206,7 +206,8 @@
         "review_decision",
         "review_assignment",
         "critical_confirmation",
-        "accounting_review"
+        "accounting_review",
+        "check_waiver_binding"
       ],
       "invariants": "Scoped aggregate lock, immutable seal, state guards, SoD."
     },
