@@ -241,3 +241,33 @@ pub async fn submit_rag(
     tx.commit().await?;
     Ok(id)
 }
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct Provenance {
+    pub model_sha256: String,
+    pub citations: sqlx::types::JsonValue,
+    pub created_at: String,
+    pub model_current: bool,
+}
+
+pub async fn provenance(
+    pool: &PgPool,
+    proof: &AuthenticatedCommand,
+    id: Uuid,
+) -> Result<Option<Provenance>, Error> {
+    if id.is_nil() {
+        return Err(Error::InvalidInput);
+    }
+    let (t,c,a) = binding(proof)?;
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    let roles = lock_roles(&mut tx, proof.context()).await.map_err(grant)?;
+    if !roles.contains(&Role::PolicyAdmin) && !roles.contains(&Role::FinanceApprover) {
+        return Err(Error::Forbidden);
+    }
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let row = sqlx::query_as::<_, Provenance>("SELECT * FROM finance.runtime_rag_provenance($1,$2,$3,$4)")
+        .bind(t).bind(c).bind(a).bind(id).fetch_optional(&mut *tx).await.map_err(db)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    tx.commit().await?;
+    Ok(row)
+}
