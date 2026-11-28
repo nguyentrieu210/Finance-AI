@@ -49,6 +49,11 @@ pub(super) async fn get(
     items.extend(finance_analytics::dashboard::from_review_history(
         review, &as_of,
     ));
+    let operations = match finance_workflow::analytics::operational_counts(&state.runtime,&proof).await {
+        Ok(counts)=>counts,
+        Err(e)=>return error(dossiers::status(e),correlation),
+    };
+    items.extend(finance_analytics::dashboard::from_operational_counts(operations));
     items.truncate(limit as usize);
     let mut response = Json(Page { items }).into_response();
     response
