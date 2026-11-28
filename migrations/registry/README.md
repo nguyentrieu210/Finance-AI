@@ -17,6 +17,11 @@ SQLx root: `migrations/`. A00 allocates globally unique monotonically increasing
 
 | 20261128032900 | A00/A11 | Qualify resource-kind column in bound finance material; preserve existing migration hashes | 20261128032800 | Transaction rollback; forward recovery only |
 
+| 20261128033000 | A00/A16 | Scope-bound policy impact inventory | 20261128032900 | Transaction rollback; forward recovery only |
+| 20261128033100 | A00/A16/A17 | Fenced policy event processing, local text index | 20261128033000 | Transaction rollback; forward recovery only |
+| 20261128033200 | A00/A16 | Revision-pinned recheck work items | 20261128033100 | Transaction rollback; forward recovery only |
+| 20261128033300 | A00/A17 | Source-bound advisory proposal and independent review | 20261128033200 | Transaction rollback; forward recovery only |
+
 A synthetic-only G02 prototype adds restricted runtime role, company-scoped RLS and eight initial tables. Production login provisioning, full financial/job schema and audit chain remain unimplemented. Run only against a new test database until engineering and security review. Application roles must not own schema/tables, inherit admin, or possess BYPASSRLS. The separate finance-migrate binary embeds SQLx migrations and requires explicit --apply plus FINANCE_MIGRATION_DATABASE_URL. Never run it automatically from API/worker. The isolated integration script verifies SQLx ledger replay and checksum drift rejection. G02 is partial; see docs/g02-prototype.md.
 
 Planned entity ownership and invariants: table-ownership.json; validated against the logical data model. Only the explicitly authorized synthetic prototype migration below is allocated; production schema remains subject to owner review. Decision register: architecture/g01-decisions.md.
