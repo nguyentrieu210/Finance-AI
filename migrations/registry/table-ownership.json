@@ -189,7 +189,8 @@
         "policy_change_proposal",
         "policy_change_review",
         "knowledge_model_approval",
-        "policy_semantic_chunk"
+        "policy_semantic_chunk",
+        "policy_proposal_provenance"
       ],
       "invariants": "Approved source/version only; embedding provenance."
     },
