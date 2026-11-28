@@ -2,13 +2,17 @@
 use super::{OrganizationState, dossiers, error, random_id};
 use axum::{
     Json,
-    extract::{Query, State, rejection::{JsonRejection, QueryRejection}},
+    extract::{
+        Path, Query, State,
+        rejection::{JsonRejection, QueryRejection},
+    },
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use chrono::NaiveDate;
 use serde::Deserialize;
 use std::sync::Arc;
+use uuid::Uuid;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -151,5 +155,85 @@ pub(super) async fn validate_proposal(
             error(StatusCode::CONFLICT, correlation)
         }
         Err(_) => error(StatusCode::UNPROCESSABLE_ENTITY, correlation),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ProposalListQuery {
+    after: Option<Uuid>,
+    limit: Option<i32>,
+}
+
+fn private_json<T: serde::Serialize>(value: T) -> Response {
+    let mut response = Json(value).into_response();
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+pub(super) async fn proposal_list(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    query: Result<Query<ProposalListQuery>, QueryRejection>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(proof) => proof,
+        Err(status) => return error(status, correlation),
+    };
+    let Ok(Query(query)) = query else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    match finance_knowledge::proposal_store::list(
+        &state.runtime,
+        &proof,
+        query.after.unwrap_or_else(Uuid::nil),
+        query.limit.unwrap_or(50),
+    )
+    .await
+    {
+        Ok(items) => private_json(items),
+        Err(e) => error(dossiers::status(e), correlation),
+    }
+}
+
+pub(super) async fn proposal_submit(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    body: Result<Json<finance_knowledge::proposal_store::Submission>, JsonRejection>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(proof) => proof,
+        Err(status) => return error(status, correlation),
+    };
+    let Ok(Json(body)) = body else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    match finance_knowledge::proposal_store::submit(&state.runtime, &proof, body).await {
+        Ok(id) => private_json(serde_json::json!({"id": id, "advisory_only": true})),
+        Err(e) => error(dossiers::status(e), correlation),
+    }
+}
+
+pub(super) async fn proposal_review(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    body: Result<Json<finance_knowledge::proposal_store::Review>, JsonRejection>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(proof) => proof,
+        Err(status) => return error(status, correlation),
+    };
+    let Ok(Json(body)) = body else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    match finance_knowledge::proposal_store::review(&state.runtime, &proof, id, body).await {
+        Ok(id) => private_json(serde_json::json!({"id": id, "advisory_only": true})),
+        Err(e) => error(dossiers::status(e), correlation),
     }
 }
