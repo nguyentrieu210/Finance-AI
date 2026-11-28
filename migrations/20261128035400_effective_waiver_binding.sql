@@ -24,7 +24,7 @@ CREATE TRIGGER check_waiver_binding_immutable BEFORE UPDATE OR DELETE ON finance
 CREATE FUNCTION finance.valid_waiver_approval(t uuid,c uuid,wid uuid,d uuid,rev uuid,p uuid,h bytea,k text,rv bigint)
 RETURNS bytea LANGUAGE sql VOLATILE SET search_path=pg_catalog AS $$
  SELECT sha256(convert_to(jsonb_build_array(w.id,w.result_id,w.run_id,w.rule_key,w.dossier_id,w.revision_id,
-  encode(w.input_hash,'hex'),w.requester_id,w.approver_id,w.reason,w.decision_reason,w.expires_at,
+  encode(w.input_hash,'hex'),w.requester_id,w.approver_id,w.reason,w.decision_reason,to_char(w.expires_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
   w.evidence_ids,w.decision_evidence_ids)::text,'UTF8'))
  FROM finance.waiver w
  JOIN finance.check_run cr ON (cr.tenant_id,cr.company_id,cr.id)=(w.tenant_id,w.company_id,w.run_id)
@@ -36,6 +36,7 @@ RETURNS bytea LANGUAGE sql VOLATILE SET search_path=pg_catalog AS $$
  AND (t,c)=(finance.scope_tenant(),finance.scope_company())
  AND (cr.dossier_id,cr.revision_id,cr.policy_id,cr.input_hash,cr.actor_id)=(d,rev,p,h,w.requester_id)
  AND x.outcome='FAIL' AND x.severity='BLOCK' AND x.rule_version=rv AND rule.state='PUBLISHED' AND rule.waivable AND rule.severity='BLOCK'
+ AND EXISTS(SELECT 1 FROM finance.policy_version pv WHERE (pv.tenant_id,pv.company_id,pv.id)=(t,c,p) AND pv.state='PUBLISHED' AND pv.effective_from<=(clock_timestamp() AT TIME ZONE 'UTC')::date AND pv.effective_until>(clock_timestamp() AT TIME ZONE 'UTC')::date)
  AND w.state='APPROVED' AND w.expires_at>clock_timestamp() AND w.approver_id<>w.requester_id
  AND w.decision_reason IS NOT NULL
  AND EXISTS(SELECT 1 FROM finance.membership m WHERE (m.tenant_id,m.company_id,m.actor_id)=(t,c,w.approver_id)
