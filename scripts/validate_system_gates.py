@@ -17,8 +17,6 @@ for name, gate in manifest["gates"].items():
     missing = set(evidence) - jobs
     assert not missing, f"{name}: unknown workflow jobs {sorted(missing)}"
     assert gate.get("proves"), f"{name}: no proof declaration"
-blocked = {item["id"] for item in manifest["external_dependencies"] if item["state"] == "blocked"}
-assert {"CORPUS", "FINANCE_SIGNOFF", "SECURITY_SIGNOFF", "X01"} <= blocked
 assert "G04_TECHNICAL" in manifest["gates"]
 assert "G04" not in manifest["gates"], "full G04 must not be claimed without external evidence"
 # Gate coverage must match the actual result dependencies, not just known job names.
@@ -47,6 +45,17 @@ def require(condition, message):
 
 def validate_wiring(manifest, workflow):
     jobs = workflow["jobs"]
+    external = manifest["external_dependencies"]
+    by_id = {item["id"]: item for item in external}
+    require(len(by_id) == len(external), "duplicate external dependency")
+    for gate, ids in {
+        "G04": ("CORPUS", "FINANCE_SIGNOFF", "SECURITY_SIGNOFF", "STAGING_CAPACITY", "RECOVERY_TARGETS"),
+        "G05": ("X01", "X02", "X03"),
+    }.items():
+        for key in ids:
+            item = by_id.get(key, {})
+            require(item.get("state") == "blocked" and item.get("required_for") == gate
+                    and bool(item.get("evidence")), f"{key}: missing release blocker")
     for name, required in REQUIRED.items():
         evidence = manifest["gates"][name]["evidence"]
         require(len(evidence) == len(required) and set(evidence) == required,
@@ -90,6 +99,8 @@ def regression():
             return
         raise RuntimeError(f"negative gate regression accepted: {label}")
 
+    rejected("removed signoff", lambda m, w: m["external_dependencies"].pop(1))
+    rejected("premature signoff", lambda m, w: m["external_dependencies"][1].update({"state": "done"}))
     rejected("omitted evidence", lambda m, w: m["gates"]["G03"]["evidence"].pop())
     rejected("omitted dependency", lambda m, w: w["jobs"]["system-gates"]["needs"].pop())
     rejected("ignored job failure", lambda m, w: w["jobs"]["verify"].update({"continue-on-error": True}))
@@ -104,4 +115,4 @@ def regression():
 
 validate_wiring(manifest, workflow)
 regression()
-print("PASS: mandatory pilot gate wiring and eight fail-closed negative regressions")
+print("PASS: mandatory pilot gate wiring and ten fail-closed negative regressions")
