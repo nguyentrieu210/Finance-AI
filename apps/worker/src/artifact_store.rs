@@ -272,3 +272,64 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[cfg(test)]
+mod bundle_tests {
+    use super::*;
+    use finance_shared::upload_contract::Sha256Digest;
+
+    fn fixture(name:&str, bytes:&[u8])->Vec<u8>{
+        let table=crc32_table();
+        let crc=!bytes.iter().fold(u32::MAX,|acc,b|(acc>>8)^table[((acc^u32::from(*b))&255) as usize]);
+        let size=bytes.len() as u32;
+        let mut out=Vec::new();
+        let mut local=[0_u8;26];
+        local[0..2].copy_from_slice(&20_u16.to_le_bytes());
+        local[10..14].copy_from_slice(&crc.to_le_bytes());
+        local[14..18].copy_from_slice(&size.to_le_bytes());
+        local[18..22].copy_from_slice(&size.to_le_bytes());
+        local[22..24].copy_from_slice(&(name.len() as u16).to_le_bytes());
+        out.extend(b"PK\x03\x04");out.extend(local);out.extend(name.as_bytes());out.extend(bytes);
+        let start=out.len() as u32;
+        let mut central=[0_u8;42];
+        central[0..2].copy_from_slice(&20_u16.to_le_bytes());
+        central[2..4].copy_from_slice(&20_u16.to_le_bytes());
+        central[12..16].copy_from_slice(&crc.to_le_bytes());
+        central[16..20].copy_from_slice(&size.to_le_bytes());
+        central[20..24].copy_from_slice(&size.to_le_bytes());
+        central[24..26].copy_from_slice(&(name.len() as u16).to_le_bytes());
+        out.extend(b"PK\x01\x02");out.extend(central);out.extend(name.as_bytes());
+        let central_size=out.len() as u32-start;
+        let mut end=[0_u8;18];
+        end[4..6].copy_from_slice(&1_u16.to_le_bytes());end[6..8].copy_from_slice(&1_u16.to_le_bytes());
+        end[8..12].copy_from_slice(&central_size.to_le_bytes());end[12..16].copy_from_slice(&start.to_le_bytes());
+        out.extend(b"PK\x05\x06");out.extend(end);out
+    }
+
+    fn artifact(name:&str,bytes:&[u8])->OwnedArtifact{
+        let digest=Sha256Digest::parse(&format!("{:x}",Sha256::digest(bytes))).unwrap();
+        OwnedArtifact{name:name.into(),expected:digest,observed:digest,bytes:bytes.len() as u64}
+    }
+
+    #[test]
+    fn independent_bundle_verifier_rejects_tampering_and_missing_members(){
+        let path=std::env::temp_dir().join(format!("finance-zip-{}",uuid::Uuid::new_v4()));
+        fs::create_dir(&path).unwrap();
+        let bytes=b"synthetic original";
+        let name="original-test.pdf";
+        let bundle=fixture(name,bytes);
+        let artifacts=vec![artifact(name,bytes),artifact("bundle.zip",&bundle)];
+        fs::write(path.join("bundle.zip"),&bundle).unwrap();
+        assert_eq!(verify_bundle(&path,&artifacts),Ok(()));
+        let wrong=fixture(name,b"synthetic altered!");
+        fs::write(path.join("bundle.zip"),&wrong).unwrap();
+        assert_eq!(verify_bundle(&path,&artifacts),Err(RunFailure::Permanent));
+        let mut corrupt=bundle.clone();corrupt[14]^=1;
+        fs::write(path.join("bundle.zip"),corrupt).unwrap();
+        assert_eq!(verify_bundle(&path,&artifacts),Err(RunFailure::Permanent));
+        fs::write(path.join("bundle.zip"),&bundle).unwrap();
+        let extra=vec![artifact(name,bytes),artifact("extra.pdf",bytes),artifact("bundle.zip",&bundle)];
+        assert_eq!(verify_bundle(&path,&extra),Err(RunFailure::Permanent));
+        fs::remove_dir_all(&path).unwrap();
+    }
+}
