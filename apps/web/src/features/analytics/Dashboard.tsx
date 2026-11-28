@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import {ReturnClassification} from './ReturnClassification';
 import {ProcessingPeriod} from './ProcessingPeriod';
 import {ReviewAttribution} from './ReviewAttribution';
 import {CompanyOperations} from './CompanyOperations';
@@ -95,5 +96,6 @@ export function Dashboard() {
   <CompanyOperations/>
   <ReviewAttribution/>
   <ProcessingPeriod/>
+  <ReturnClassification/>
   </section>;
 }
