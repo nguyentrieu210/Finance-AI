@@ -8,6 +8,10 @@ type Item = {
   source_quote: string; source_digest: string; source_page: number;
   decision: string; reviewer_id: string | null; review_reason: string | null;
 };
+type Provenance = {
+  model_sha256: string; model_current: boolean; created_at: string;
+  citations: {chunk_id: string; clause_id: string; quote: string; source_sha256: string; source_page: number}[];
+};
 const base = '/__diagnostics/knowledge/proposals';
 
 async function call<T>(token: string, path: string, signal: AbortSignal, body?: unknown): Promise<T> {
@@ -30,6 +34,8 @@ export function PolicyProposals({ token, config }: {token: string; config: Confi
   const [items, setItems] = useState<Item[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [selected, setSelected] = useState('');
+  const [provenance, setProvenance] = useState<Provenance | null>(null);
+  const [provenanceId, setProvenanceId] = useState('');
   const [reviewReason, setReviewReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
@@ -56,6 +62,8 @@ export function PolicyProposals({ token, config }: {token: string; config: Confi
     if (signal.aborted) return;
     if (!Array.isArray(page)) throw new Error('Phản hồi không hợp lệ.');
     setItems(page);
+    setProvenance(null);
+    setProvenanceId('');
     setCursor(page.length === 50 ? page[page.length - 1].id : null);
     setSelected('');
     setReviewReason('');
@@ -78,6 +86,18 @@ export function PolicyProposals({ token, config }: {token: string; config: Confi
       setText(''); setReason(''); setQuote('');
       setItems(null); setCursor(null);
       setStatus('Đã gửi đề xuất để xét duyệt độc lập. Chính sách không thay đổi.');
+    });
+  }
+
+  function inspect(id: string) {
+    setProvenance(null);
+    setProvenanceId(id);
+    void run(async signal => {
+      const data = await call<Provenance | null>(token, '/__diagnostics/knowledge/rag/proposals/' + encodeURIComponent(id) + '/provenance', signal);
+      if (signal.aborted) return;
+      if (data && !Array.isArray(data.citations)) throw new Error('Nguồn không hợp lệ.');
+      setProvenance(data);
+      setStatus(data ? 'Đã tải trích dẫn được lưu.' : 'Đề xuất này không có hồ sơ nguồn RAG.');
     });
   }
 
@@ -115,8 +135,16 @@ export function PolicyProposals({ token, config }: {token: string; config: Confi
       <thead><tr><th>Chính sách</th><th>Đề xuất</th><th>Nguồn</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
       <tbody>{items.map(item=><tr key={item.id}><td>{item.policy_id} · v{item.base_version}</td><td className="whitespace-pre-wrap">{item.proposed_text}<p>{item.reason}</p></td>
         <td>{item.source_quote}<p title={item.source_digest}>Trang {item.source_page} · {item.source_digest.slice(0,16)}…</p></td><td>{item.decision}<p>{item.review_reason}</p></td>
-        <td><button disabled={busy||item.decision!=='PENDING'} onClick={()=>{setSelected(item.id);setReviewReason('');}}>Xét duyệt</button></td></tr>)}</tbody>
+        <td><button disabled={busy} onClick={()=>inspect(item.id)}>Xem nguồn RAG</button><button disabled={busy||item.decision!=='PENDING'} onClick={()=>{setSelected(item.id);setReviewReason('');}}>Xét duyệt</button></td></tr>)}</tbody>
     </table></div>}
+    {provenance && <section className="space-y-1">
+      <h4>Nguồn đề xuất {provenanceId}</h4>
+      <p>Chỉ mục embedding: <code>{provenance.model_sha256}</code></p>
+      <p>{provenance.model_current ? 'Model đang được phép sử dụng' : 'Model không còn hiệu lực hoặc đã bị vô hiệu hóa'}</p>
+      <p>Trích dẫn đã lưu; không chứng minh nội dung đề xuất do model này tạo ra.</p>
+      {provenance.citations.map(c=><div key={c.chunk_id}><blockquote>{c.quote}</blockquote>
+        <p>Điều khoản {c.clause_id} · Trang {c.source_page} · <code>{c.source_sha256}</code></p></div>)}
+    </section>}
     {selected && <fieldset disabled={busy} className="space-y-2">
       <label>Lý do xét duyệt<textarea value={reviewReason} maxLength={2048} onChange={e=>setReviewReason(e.target.value)}/></label>
       <button disabled={!reviewReason.trim()} onClick={()=>review('ACCEPT_FOR_DRAFT')}>Chấp nhận để soạn nháp</button>
