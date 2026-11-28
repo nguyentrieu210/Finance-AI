@@ -249,3 +249,48 @@ pub(super) async fn readiness(
         Err(e)=>error(dossiers::status(e),correlation),
     }
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ClassifiedDecision{snapshot_id:Uuid,decision:String,confirmed_field_ids:Vec<Uuid>,reason:String,category:String}
+pub(super) async fn decide_classified(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    Path(dossier): Path<Uuid>,
+    body: Result<Json<ClassifiedDecision>, JsonRejection>,
+) -> Response {
+    let correlation = random_id();
+    let Some(expected) = token(&headers, dossier) else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    let proof =
+        match dossiers::authenticate_version(&state, &headers, correlation, Some(expected)).await {
+            Ok(proof) => proof,
+            Err(status) => return error(status, correlation),
+        };
+    let Some(key) = key(&headers) else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    let Ok(Json(body)) = body else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    if body.decision != "RETURNED" {return error(StatusCode::BAD_REQUEST,correlation);}
+    match review::decide_with_category(
+        &state.runtime,
+        &proof,
+        &key,
+        review::ReviewDecision {
+            dossier,
+            snapshot: body.snapshot_id,
+            decision: &body.decision,
+            confirmed: &body.confirmed_field_ids,
+            reason: &body.reason,
+        },
+        Some(&body.category),
+    )
+    .await
+    {
+        Ok(value) => versioned(dossier, value.dossier_version, StatusCode::OK, value),
+        Err(value) => error(dossiers::status(value), correlation),
+    }
+}
