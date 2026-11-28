@@ -127,6 +127,15 @@ fn name(file:&mut File,n:u16)->Result<String,RunFailure>{
     file.read_exact(&mut bytes).map_err(|_|RunFailure::Permanent)?;
     String::from_utf8(bytes).map_err(|_|RunFailure::Permanent)
 }
+fn crc32_table()->[u32;256] {
+    let mut table=[0;256];
+    for (i,entry) in table.iter_mut().enumerate(){
+        let mut n=i as u32;
+        for _ in 0..8{n=if n&1!=0{(n>>1)^0xedb88320}else{n>>1};}
+        *entry=n;
+    }
+    table
+}
 #[derive(Clone,Copy)]
 struct Local {
     offset:u32,
@@ -141,6 +150,7 @@ fn verify_bundle(directory:&Path,artifacts:&[OwnedArtifact])->Result<(),RunFailu
     let length=file.metadata().map_err(|_|RunFailure::Permanent)?.len();
     let mut locals=BTreeMap::new();
     let mut buffer=[0_u8;65536];
+    let crc_table=crc32_table();
     let central_start=loop {
         let offset=file.stream_position().map_err(|_|RunFailure::Permanent)?;
         let signature=read_exact::<4>(&mut file)?;
@@ -158,13 +168,16 @@ fn verify_bundle(directory:&Path,artifacts:&[OwnedArtifact])->Result<(),RunFailu
         if u64::from(bytes)!=item.bytes{return Err(RunFailure::Permanent);}
         let mut hash=Sha256::new();
         let mut remaining=bytes as usize;
+        let mut observed_crc=u32::MAX;
         while remaining>0{
             let take=remaining.min(buffer.len());
             file.read_exact(&mut buffer[..take]).map_err(|_|RunFailure::Permanent)?;
-            hash.update(&buffer[..take]);remaining-=take;
+            hash.update(&buffer[..take]);
+            for &b in &buffer[..take]{observed_crc=(observed_crc>>8)^crc_table[((observed_crc^u32::from(b))&255) as usize];}
+            remaining-=take;
         }
         let digest:[u8;32]=hash.finalize().into();
-        if digest!=item.expected.as_bytes(){return Err(RunFailure::Permanent);}
+        if digest!=item.expected.as_bytes()||!observed_crc!=crc{return Err(RunFailure::Permanent);}
         locals.insert(n,Local{offset:u32::try_from(offset).map_err(|_|RunFailure::Permanent)?,bytes,crc});
     };
     if !expected.is_empty(){return Err(RunFailure::Permanent);}
@@ -175,7 +188,8 @@ fn verify_bundle(directory:&Path,artifacts:&[OwnedArtifact])->Result<(),RunFailu
         if signature==*b"PK\x05\x06"{break offset;}
         if signature!=*b"PK\x01\x02"{return Err(RunFailure::Permanent);}
         let h=read_exact::<42>(&mut file)?;
-        if le16(&h,4)!=0||le16(&h,6)!=0||le16(&h,26)!=0||le16(&h,28)!=0||le16(&h,30)!=0 {
+        if le16(&h,4)!=0||le16(&h,6)!=0||le16(&h,26)!=0||le16(&h,28)!=0||le16(&h,30)!=0
+            ||(le32(&h,34)>>16)&0xf000==0xa000 {
             return Err(RunFailure::Permanent);
         }
         let n=name(&mut file,le16(&h,24))?;
