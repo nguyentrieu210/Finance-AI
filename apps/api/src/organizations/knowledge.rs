@@ -394,3 +394,22 @@ pub(super) async fn rag(
         },
     }
 }
+
+pub(super) async fn rag_submit(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    body: Result<Json<finance_knowledge::proposal_store::RagSubmission>, JsonRejection>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(proof) => proof,
+        Err(status) => return error(status, correlation),
+    };
+    let Ok(Json(body)) = body else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    match finance_knowledge::proposal_store::submit_rag(&state.runtime, &proof, body).await {
+        Ok(id) => private_json(serde_json::json!({"id":id,"advisory_only":true,"requires_human_review":true})),
+        Err(e) => error(dossiers::status(e), correlation),
+    }
+}
