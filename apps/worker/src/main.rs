@@ -326,12 +326,15 @@ async fn render_with_heartbeat(
     lease: Lease,
 ) -> Result<Receipt, RunFailure> {
     let mut adapter = Box::pin(async {
-        let material = if config.artifact_root.is_some() {
-            Some(render_material::load(pool, lease).await?)
+        if config.artifact_root.is_some() {
+            let mut material = render_material::load(pool, lease).await?;
+            let payload = std::mem::take(&mut material.payload);
+            let receipt = invoke_adapter(config, lease, Some(payload)).await?;
+            material.check_receipt(&receipt)?;
+            Ok(receipt)
         } else {
-            None
-        };
-        invoke_adapter(config, lease, material).await
+            invoke_adapter(config, lease, None).await
+        }
     });
     let interval_seconds =
         u64::try_from((config.lease_seconds / 3).max(1)).map_err(|_| RunFailure::Permanent)?;
