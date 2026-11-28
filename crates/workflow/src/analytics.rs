@@ -374,3 +374,42 @@ pub async fn processing_period(pool:&PgPool,proof:&AuthenticatedCommand,start:ch
     tx.commit().await?;
     Ok(report)
 }
+
+#[derive(serde::Serialize,sqlx::FromRow)]
+pub struct ReturnCategory{pub category:String,pub episodes:i64,pub distinct_cases:i64}
+pub async fn return_categories(pool:&PgPool,proof:&AuthenticatedCommand,start:chrono::DateTime<chrono::Utc>,end:chrono::DateTime<chrono::Utc>)->Result<Vec<ReturnCategory>,Error>{
+    if start>=end||end-start>chrono::Duration::days(366){return Err(Error::InvalidInput);}
+    let ctx=proof.context();
+    let ResourceScope::Company(scope)=ctx.scope else{return Err(Error::Forbidden);};
+    let Principal::User(actor)=ctx.actor else{return Err(Error::Forbidden);};
+    let(t,c,a):(Uuid,Uuid,Uuid)=(scope.tenant.into(),scope.company.into(),actor.into());
+    let mut tx=scoped_transaction(pool,ctx).await?;
+    require_role(&mut tx,ctx,Role::Auditor).await.map_err(|e|match e{GrantError::Forbidden=>Error::Forbidden,GrantError::Database(e)=>Error::Database(e)})?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    let report=sqlx::query_as::<_,ReturnCategory>("SELECT * FROM finance.runtime_return_categories($1,$2,$3,$4::text::timestamptz,$5::text::timestamptz)")
+        .bind(t).bind(c).bind(a).bind(start.to_rfc3339()).bind(end.to_rfc3339()).fetch_all(&mut *tx).await.map_err(|e|match e.as_database_error().and_then(|db|db.code()).as_deref(){Some("42501")=>Error::Forbidden,Some("22023")=>Error::InvalidInput,_=>Error::Database(e)})?;
+    let cmd:Uuid=ctx.command.into();let corr:Uuid=ctx.correlation.into();
+    sqlx::query("INSERT INTO finance.audit_event(tenant_id,company_id,id,actor_id,command_id,correlation_id,resource_id,action) VALUES($1,$2,$3,$4,$3,$5,$2,'AUDIT_READ')")
+        .bind(t).bind(c).bind(cmd).bind(a).bind(corr).execute(&mut *tx).await?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    tx.commit().await?;
+    Ok(report)
+}
+
+pub async fn classify_return(pool:&PgPool,proof:&AuthenticatedCommand,review:Uuid,category:&str)->Result<Uuid,Error>{
+    if review.is_nil()||!matches!(category,"MISSING_DOCUMENT"|"DATA_MISMATCH"|"POLICY_REQUIREMENT"|"FINANCIAL_CONTROL"|"EXTERNAL_RECONCILIATION"|"OTHER"){return Err(Error::InvalidInput);}
+    let ctx=proof.context();
+    let ResourceScope::Company(scope)=ctx.scope else{return Err(Error::Forbidden);};
+    let Principal::User(actor)=ctx.actor else{return Err(Error::Forbidden);};
+    let(t,c,a):(Uuid,Uuid,Uuid)=(scope.tenant.into(),scope.company.into(),actor.into());
+    let mut tx=scoped_transaction(pool,ctx).await?;
+    require_role(&mut tx,ctx,Role::Accountant).await.map_err(|e|match e{GrantError::Forbidden=>Error::Forbidden,GrantError::Database(e)=>Error::Database(e)})?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    let cmd:Uuid=ctx.command.into();let corr:Uuid=ctx.correlation.into();
+    let receipt:Uuid=sqlx::query_scalar("SELECT finance.runtime_classify_review_return($1,$2,$3,$4,$5,$6,$7)")
+        .bind(t).bind(c).bind(a).bind(review).bind(category).bind(cmd).bind(corr).fetch_one(&mut *tx).await
+        .map_err(|e|match e.as_database_error().and_then(|db|db.code()).as_deref(){Some("42501")=>Error::Forbidden,Some("22023")=>Error::InvalidInput,Some("23514")=>Error::Conflict,_=>Error::Database(e)})?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    tx.commit().await?;
+    Ok(receipt)
+}
