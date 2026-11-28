@@ -413,3 +413,19 @@ pub(super) async fn rag_submit(
         Err(e) => error(dossiers::status(e), correlation),
     }
 }
+
+pub(super) async fn rag_provenance(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(proof) => proof,
+        Err(status) => return error(status, correlation),
+    };
+    match finance_knowledge::proposal_store::provenance(&state.runtime, &proof, id).await {
+        Ok(result) => private_json(result),
+        Err(e) => error(dossiers::status(e), correlation),
+    }
+}
