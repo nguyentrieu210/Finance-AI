@@ -68,6 +68,7 @@ BEGIN
 END $$;
 SELECT current_setting('server_version') AS postgres_version;
 SQL
+docker exec -i "$cid" psql -X -U finance_migrator -d finance_baseline -v ON_ERROR_STOP=1 -f - < tests/sql/wave4_privilege_boundaries.sql
 for fixture in tests/sql/staff_administration.sql tests/sql/staff_onboarding.sql scripts/typed_finance_reference_assert.sql; do
   docker exec -i "$cid" psql -X -U finance_migrator -d finance_baseline -v ON_ERROR_STOP=1 -f - < "$fixture"
 done
