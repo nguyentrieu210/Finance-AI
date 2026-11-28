@@ -6,6 +6,7 @@ DECLARE t uuid:='00000000-0000-0000-0000-000000000001'; c uuid:='00000000-0000-0
  checker uuid:='00000000-0000-0000-0000-0000000003f1';
  d uuid:=gen_random_uuid(); r uuid:=gen_random_uuid(); p uuid:=gen_random_uuid(); f uuid:=gen_random_uuid();
  day date:=(clock_timestamp() AT TIME ZONE 'UTC')::date;
+ cl uuid:=gen_random_uuid();
  receipt record; replay record; schema_digest bytea; cmd uuid:=gen_random_uuid();
  definition jsonb:='{"version":1,"fields":[{"key":"purpose","type":"text","required":true,"required_when_visible":false}]}'::jsonb;
 BEGIN
@@ -14,6 +15,10 @@ BEGIN
  PERFORM set_config('finance.actor_id',a::text,true);
  INSERT INTO finance.policy_version(tenant_id,company_id,id,dossier_kind,author_id,effective_from,effective_until,source_digest)
  VALUES(t,c,p,'ADVANCE',maker,day,day+1,decode(repeat('e1',32),'hex'));
+ INSERT INTO finance.policy_clause(tenant_id,company_id,policy_id,id,clause_key,excerpt,source_digest,source_page)
+ VALUES(t,c,p,cl,'W3_FORM','Synthetic revision form clause',decode(repeat('e1',32),'hex'),1);
+ INSERT INTO finance.checklist_item(tenant_id,company_id,policy_id,id,clause_id,document_kind,mandatory)
+ VALUES(t,c,p,gen_random_uuid(),cl,'INVOICE',true);
  INSERT INTO finance.form_version(tenant_id,company_id,id,form_id,policy_id,name,version,state,schema_json,author_id)
  VALUES(t,c,f,gen_random_uuid(),p,'Wave3 pin fixture',1,'DRAFT',definition,maker);
  UPDATE finance.policy_version SET state='IN_REVIEW' WHERE id=p;
