@@ -657,6 +657,10 @@ pub fn router(state: OrganizationState) -> Router {
             axum::routing::post(knowledge::rag_submit),
         )
         .route(
+            "/__diagnostics/knowledge/rag/proposals/{item_id}/provenance",
+            get(knowledge::rag_provenance),
+        )
+        .route(
             "/__diagnostics/knowledge/model-fixture",
             axum::routing::post(knowledge::generate_fixture),
         )
