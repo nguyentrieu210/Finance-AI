@@ -3,6 +3,10 @@
 No database credentials, network requests, or untrusted command arguments.
 """
 import argparse
+import copy
+import datetime
+import decimal
+import shutil
 import hashlib
 import io
 import json
@@ -19,7 +23,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 
 LIMIT = 100 * 1024 * 1024
-PLACEHOLDER = re.compile(r"\{\{([a-z][a-z0-9_.]{0,127})\}\}")
+PLACEHOLDER = re.compile(r"\{\{([a-z][a-z0-9_.]{0,127})(?:\|(decimal_vi|date_vi|money_vnd))?\}\}")
 def require(ok):
     if not ok:
         raise ValueError("invalid render material or template")
@@ -66,7 +70,143 @@ def deterministic_entry(name, data, archive, compression=zipfile.ZIP_DEFLATED):
     archive.writestr(entry, data)
 
 
-def render_ooxml(source, values, fmt):
+def formatted(value, mode):
+    require(isinstance(value,str) and len(value)<=16384)
+    if mode is None:
+        return value
+    if mode=="date_vi":
+        require(re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}",value) is not None)
+        return datetime.date.fromisoformat(value).strftime("%d/%m/%Y")
+    require(mode in ("decimal_vi","money_vnd"))
+    # Decimal string only; no float conversion, implicit rounding, currency
+    # conversion or scientific notation. Preserve all significant fraction digits.
+    require(re.fullmatch(r"-?(?:0|[1-9][0-9]{0,19})(?:\.[0-9]{1,8})?",value) is not None)
+    number=decimal.Decimal(value)
+    if mode=="money_vnd":
+        require(number==number.to_integral_value())
+        return format(number.quantize(decimal.Decimal(1)),",f").replace(",",".")+" VND"
+    return format(number,",f").replace(",","_").replace(".",",").replace("_",".")
+
+
+def replace_text(text, values):
+    def replace(m):
+        key=m.group(1)
+        require(key in values)
+        return formatted(values[key],m.group(2))
+    result=PLACEHOLDER.sub(replace,text)
+    require("{{" not in result and "}}" not in result)
+    return result
+
+
+def mapping_values(material):
+    values={}
+    ambiguous=set()
+    for field in material["fields"]:
+        key,value=field["path"],field["value"]
+        require(isinstance(key,str) and isinstance(value,str) and len(value)<=16384 and field["evidence"])
+        require(not key.startswith(("form.","declared.","document.")))
+        if key in values:
+            ambiguous.add(key)
+        else:
+            values[key]=value
+    for key in ambiguous:
+        values.pop(key,None)
+    # A form key may alias only an unambiguous verified source path in the
+    # sealed schema. Never use a declaration as a substitute for evidence.
+    form=material.get("form",{})
+    fields=form.get("fields",[])
+    require(isinstance(fields,list) and len(fields)<=256)
+    keys=set()
+    for field in fields:
+        key=field["key"]
+        require(isinstance(key,str) and re.fullmatch(r"[a-z][a-z0-9_]{0,63}",key) is not None and key not in keys)
+        keys.add(key)
+        path=field.get("source_path")
+        if path in values:
+            values["form."+key]=values[path]
+    # Declaration rendering uses a visibly marked namespace and never
+    # supplies formatting directives that could remove the qualification.
+    assertions=material.get("form_assertions")
+    if assertions is not None:
+        require(assertions["verified"] is False and isinstance(assertions["values"],dict))
+        for key,value in assertions["values"].items():
+            require(key in keys)
+            if isinstance(value,str):
+                label=value
+            elif isinstance(value,bool):
+                label="Có" if value else "Không"
+            elif isinstance(value,dict) and set(value)=={"amount","currency"}:
+                require(isinstance(value["amount"],str) and isinstance(value["currency"],str))
+                label=value["amount"]+" "+value["currency"]
+            else:
+                raise ValueError("invalid declared value")
+            require(len(label)<=16384)
+            values["declared."+key]="[Chưa xác minh] "+label
+    return values
+
+
+WORD="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+def word(name):
+    return "{"+WORD+"}"+name
+
+
+def document_rows(material):
+    docs=material["documents"]
+    require(isinstance(docs,list) and len(docs)<=64)
+    seen=set()
+    rows=[]
+    for doc in sorted(docs,key=lambda x:x["id"]):
+        key=str(uuid.UUID(doc["id"]))
+        require(key not in seen and type(doc["bytes"]) is int and doc["bytes"]>0)
+        require(re.fullmatch(r"[0-9a-f]{64}",doc["sha256"]) is not None)
+        seen.add(key)
+        rows.append({"document.number":str(len(rows)+1),"document.id":key,
+                     "document.kind":doc["kind"],"document.sha256":doc["sha256"],
+                     "document.bytes":str(doc["bytes"]),"document.mime":doc["mime"]})
+    return rows
+
+
+def expand_document_tables(node, rows):
+    # Explicit repeat-row convention in DOCX only. The first row is a
+    # static header and repeats across pages. Prevent nested expansion.
+    for table in list(node.iter(word("tbl"))):
+        direct=table.findall(word("tr"))
+        repeat=[row for row in direct if any("{{document." in (e.text or "") for e in row.iter())]
+        if not repeat:
+            continue
+        require(len(repeat)==1 and len(direct)>=2 and repeat[0] is not direct[0])
+        row=repeat[0]
+        require(not any(True for _ in row.iter(word("tbl"))))
+        require(0<len(rows)<=64)
+        header=direct[0].find(word("trPr"))
+        if header is None:
+            header=ET.Element(word("trPr"))
+            direct[0].insert(0,header)
+        if header.find(word("tblHeader")) is None:
+            ET.SubElement(header,word("tblHeader"))
+        props=row.find(word("trPr"))
+        if props is not None:
+            require(props.find(word("tblHeader")) is None)
+        at=list(table).index(row)
+        table.remove(row)
+        for item in rows:
+            clone=copy.deepcopy(row)
+            for e in clone.iter(word("t")):
+                if e.text:
+                    # Substitute only document row keys now; scalar placeholders
+                    # are resolved by the normal strict mapping pass.
+                    def substitute(match):
+                        key=match.group(1)
+                        if not key.startswith("document."):
+                            return match.group(0)
+                        require(key in item)
+                        return formatted(item[key],match.group(2))
+                    e.text=PLACEHOLDER.sub(substitute,e.text)
+            table.insert(at,clone)
+            at+=1
+
+
+def render_ooxml(source, values, fmt, rows=()):
     result = io.BytesIO()
     total = 0
     with zipfile.ZipFile(io.BytesIO(source)) as zin, zipfile.ZipFile(result, "w", zipfile.ZIP_DEFLATED) as zout:
@@ -96,6 +236,8 @@ def render_ooxml(source, values, fmt):
                         require(relation.attrib.get("TargetMode","Internal").lower()=="internal")
                         relationship_target(name, relation.attrib.get("Target"), members)
                 require(not any("macroenabled" in str(e.attrib).lower() for e in node.iter()))
+                if fmt=="DOCX" and lower=="word/document.xml":
+                    expand_document_tables(node,rows)
                 # Only complete placeholders in text nodes. Do not substitute code,
                 # formulas, attributes, relationships or executable structures.
                 for e in node.iter():
@@ -106,12 +248,7 @@ def render_ooxml(source, values, fmt):
                     require(not any("{{" in v or "}}" in v for v in e.attrib.values()))
                     if e.text and ("{{" in e.text or "}}" in e.text):
                         require(tag in ("t","text"))
-                        def replace(m):
-                            key = m.group(1)
-                            require(key in values)
-                            return values[key]
-                        e.text = PLACEHOLDER.sub(replace,e.text)
-                        require("{{" not in e.text and "}}" not in e.text)
+                        e.text=replace_text(e.text,values)
                 data = ET.tostring(node,encoding="utf-8",xml_declaration=True)
             deterministic_entry(name,data,zout)
     return result.getvalue()
@@ -172,23 +309,13 @@ def main():
     directory=directory/str(int(a.fence))
     directory.mkdir(mode=0o700)
     raw = sys.stdin.buffer.read(120*1024*1024+1)
-    require(len(raw) <= 70*1024*1024)
+    require(len(raw) <= 120*1024*1024)
     payload=json.loads(raw)
     m=payload["material"]
     require(m["schema"]=="finance.export.material.v1")
     source=bytes.fromhex(payload["template_hex"])
     require(0<len(source)<=25*1024*1024 and hashlib.sha256(source).hexdigest()==payload["template_sha256"]==m["template_digest"])
-    values={}
-    ambiguous=set()
-    for field in m["fields"]:
-        key,value=field["path"],field["value"]
-        require(isinstance(value,str) and len(value)<=16384 and field["evidence"])
-        if key in values:
-            ambiguous.add(key)
-        else:
-            values[key]=value
-    for key in ambiguous:
-        values.pop(key,None)
+    values=mapping_values(m)
     fmt=payload["format"]
     require(fmt in ("DOCX","XLSX","PDF"))
     name="request."+fmt.lower()
@@ -197,7 +324,7 @@ def main():
         require(source.startswith(b"%PDF-") and not values)
         output=source
     else:
-        output=render_ooxml(source,values,fmt)
+        output=render_ooxml(source,values,fmt,document_rows(m))
     os.umask(0o077)
     put(directory/name,output)
     if fmt!="PDF":
@@ -219,14 +346,27 @@ def main():
     names=sorted(x.name for x in directory.iterdir())
     with zipfile.ZipFile(directory/"bundle.zip","x",zipfile.ZIP_STORED,allowZip64=False) as z:
         for filename in names:
-            deterministic_entry(filename,(directory/filename).read_bytes(),z,zipfile.ZIP_STORED)
+            entry=zipfile.ZipInfo(filename,date_time=(1980,1,1,0,0,0))
+            entry.compress_type=zipfile.ZIP_STORED
+            entry.create_system=3
+            entry.external_attr=0o600<<16
+            entry.file_size=(directory/filename).stat().st_size
+            require(0<entry.file_size<=LIMIT)
+            with (directory/filename).open("rb") as src,z.open(entry,"w",force_zip64=False) as dst:
+                shutil.copyfileobj(src,dst,65536)
     names.append("bundle.zip")
     artifacts=[]
     for filename in sorted(names):
-        data=(directory/filename).read_bytes()
-        require(0<len(data)<=LIMIT)
-        digest=hashlib.sha256(data).hexdigest()
-        artifacts.append({"name":filename,"expected_sha256":digest,"observed_sha256":digest,"bytes":len(data)})
+        size=0
+        sha=hashlib.sha256()
+        with (directory/filename).open("rb") as artifact:
+            while chunk:=artifact.read(65536):
+                size+=len(chunk)
+                require(size<=LIMIT)
+                sha.update(chunk)
+        require(size>0)
+        digest=sha.hexdigest()
+        artifacts.append({"name":filename,"expected_sha256":digest,"observed_sha256":digest,"bytes":size})
     print(json.dumps({"schema":"finance.export.receipt.v1","job_id":parts[2],"fence":int(a.fence),"artifacts":artifacts},separators=(",",":")))
 
 if __name__=="__main__":
