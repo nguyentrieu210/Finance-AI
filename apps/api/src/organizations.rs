@@ -40,6 +40,7 @@ mod forms;
 mod integration;
 mod jobs;
 mod knowledge;
+mod knowledge_model;
 mod lifecycle;
 mod matches;
 mod memberships;
@@ -635,6 +636,10 @@ pub fn router(state: OrganizationState) -> Router {
         )
         .route("/__diagnostics/knowledge", get(knowledge::search))
         .route("/__diagnostics/knowledge/lexical", get(knowledge::lexical))
+        .route(
+            "/__diagnostics/knowledge/model-fixture",
+            axum::routing::post(knowledge::generate_fixture),
+        )
         .route(
             "/__diagnostics/knowledge/proposal",
             axum::routing::post(knowledge::validate_proposal),
