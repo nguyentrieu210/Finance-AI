@@ -233,3 +233,19 @@ pub(super) async fn queue(
         Err(value) => error(dossiers::status(value), correlation),
     }
 }
+
+pub(super) async fn readiness(
+    State(state):State<Arc<OrganizationState>>,
+    headers:HeaderMap,
+    Path(dossier):Path<Uuid>,
+)->Response {
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await {
+        Ok(proof)=>proof,Err(status)=>return error(status,correlation),
+    };
+    match review::readiness(&state.runtime,&proof,dossier).await {
+        Ok(Some(row))=>versioned(dossier,row.dossier_version,StatusCode::OK,row),
+        Ok(None)=>error(StatusCode::NOT_FOUND,correlation),
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}
