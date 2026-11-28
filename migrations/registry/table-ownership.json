@@ -172,7 +172,9 @@
         "policy_version",
         "policy_clause",
         "checklist_item",
-        "policy_critical_field"
+        "policy_critical_field",
+        "policy_recheck_event",
+        "policy_recheck_item"
       ],
       "invariants": "Immutable published versions, maker-checker, effective range."
     },
@@ -180,7 +182,10 @@
       "owner": "A17",
       "default_scope": "company",
       "tables": [
-        "knowledge_chunk"
+        "knowledge_chunk",
+        "policy_lexical_chunk",
+        "policy_change_proposal",
+        "policy_change_review"
       ],
       "invariants": "Approved source/version only; embedding provenance."
     },
