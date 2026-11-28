@@ -415,3 +415,110 @@ pub async fn get(
     tx.commit().await?;
     Ok(row)
 }
+
+#[derive(Serialize)]
+pub struct DesignerPreview {
+    pub schema: Value,
+    pub validation: crate::schema::ValidationReport,
+}
+
+async fn require_designer(tx: &mut Transaction<'_, Postgres>, proof: &AuthenticatedCommand) -> Result<(), Error> {
+    require_role(tx, proof.context(), Role::PolicyAdmin).await.map_err(|e| match e {
+        GrantError::Forbidden => Error::Forbidden,
+        GrantError::Database(e) => Error::Database(e),
+    })
+}
+
+fn compile_stored(value: &Value) -> Result<crate::schema::Schema, Error> {
+    crate::schema::compile(&serde_json::to_vec(value).map_err(|_| Error::InvalidInput)?)
+        .map_err(|_| Error::InvalidInput)
+}
+
+pub async fn preview_draft(
+    pool: &sqlx::PgPool,
+    proof: &AuthenticatedCommand,
+    fields: &[DraftField],
+    values: &BTreeMap<String, Value>,
+) -> Result<DesignerPreview, Error> {
+    binding(proof)?;
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    require_designer(&mut tx, proof).await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let normalized = schema(fields, 1)?;
+    if values.len() > 256 || serde_json::to_vec(values).map_err(|_| Error::InvalidInput)?.len() > 262144 {
+        return Err(Error::InvalidInput);
+    }
+    let validation=compile_stored(&normalized)?.inspect(values);
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    tx.commit().await?;
+    Ok(DesignerPreview { schema: normalized, validation })
+}
+
+#[derive(Serialize,sqlx::FromRow)]
+pub struct ExactVersion {
+    pub row_id: Uuid,
+    pub id: Uuid,
+    pub policy_id: Uuid,
+    pub version: i64,
+    pub name: String,
+    pub state: String,
+    pub schema_hash: String,
+    pub schema: Value,
+}
+
+async fn read_version(tx: &mut Transaction<'_, Postgres>, t: Uuid, c: Uuid, id: Uuid, version: i64) -> Result<Option<ExactVersion>, Error> {
+    Ok(sqlx::query_as::<_,ExactVersion>(
+        "SELECT id AS row_id,form_id AS id,policy_id,version,name,state,encode(sha256(convert_to(schema_json::text,'UTF8')),'hex') AS schema_hash,schema_json AS schema FROM finance.form_version WHERE (tenant_id,company_id,form_id,version)=($1,$2,$3,$4)",
+    ).bind(t).bind(c).bind(id).bind(version).fetch_optional(&mut **tx).await?)
+}
+
+pub async fn exact_version(
+    pool: &sqlx::PgPool,
+    proof: &AuthenticatedCommand,
+    id: Uuid,
+    version: i64,
+) -> Result<Option<ExactVersion>, Error> {
+    if id.is_nil() || !(1..=9_007_199_254_740_991).contains(&version) {
+        return Err(Error::InvalidInput);
+    }
+    let (t,c,_) = binding(proof)?;
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    allowed_read(&mut tx, proof).await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let row=read_version(&mut tx,t,c,id,version).await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    tx.commit().await?;
+    Ok(row)
+}
+
+pub async fn migration_preview(
+    pool: &sqlx::PgPool,
+    proof: &AuthenticatedCommand,
+    id: Uuid,
+    from: i64,
+    to: i64,
+    values: &BTreeMap<String, Value>,
+) -> Result<crate::schema::MigrationPreview, Error> {
+    if id.is_nil() || from < 1 || to <= from || to > 9_007_199_254_740_991 ||
+        values.len()>256 || serde_json::to_vec(values).map_err(|_| Error::InvalidInput)?.len()>262144 {
+        return Err(Error::InvalidInput);
+    }
+    let (t,c,_) = binding(proof)?;
+    let mut tx = scoped_transaction(pool,proof.context()).await?;
+    require_designer(&mut tx,proof).await?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    let old=read_version(&mut tx,t,c,id,from).await?.ok_or(Error::Conflict)?;
+    let new=read_version(&mut tx,t,c,id,to).await?.ok_or(Error::Conflict)?;
+    if old.policy_id!=new.policy_id {
+        return Err(Error::Conflict);
+    }
+    let old=compile_stored(&old.schema)?;
+    let new=compile_stored(&new.schema)?;
+    if old.version()!=from as u64 || new.version()!=to as u64 {
+        return Err(Error::Conflict);
+    }
+    let preview=crate::schema::preview_migration(&old,&new,values).map_err(|_| Error::InvalidInput)?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    tx.commit().await?;
+    Ok(preview)
+}
