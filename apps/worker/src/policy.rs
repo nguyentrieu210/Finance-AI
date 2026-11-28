@@ -29,3 +29,27 @@ pub(super) async fn process(pool: &PgPool, lease: Lease) -> Result<(), RunFailur
     tx.commit().await.map_err(preflight_error)?;
     Ok(())
 }
+
+pub(super) async fn assess_pending(
+    pool: &PgPool,
+    scope: finance_shared::ids::CompanyScope,
+) -> Result<bool, RunFailure> {
+    let (t, c): (Uuid, Uuid) = (scope.tenant.into(), scope.company.into());
+    let mut tx = pool.begin().await.map_err(preflight_error)?;
+    sqlx::query(
+        "SELECT set_config('finance.tenant_id',$1,true),set_config('finance.company_id',$2,true)",
+    )
+    .bind(t.to_string())
+    .bind(c.to_string())
+    .execute(&mut *tx)
+    .await
+    .map_err(preflight_error)?;
+    let count: i32 = sqlx::query_scalar("SELECT finance.assess_pending_policy_rechecks($1,$2,20)")
+        .bind(t)
+        .bind(c)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(preflight_error)?;
+    tx.commit().await.map_err(preflight_error)?;
+    Ok(count > 0)
+}
