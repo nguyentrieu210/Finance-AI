@@ -2,6 +2,7 @@
 //! Never changes a dossier, releases a hold, or rewrites a sealed snapshot.
 use finance_shared::ids::{CompanyScope, DossierId, ResourceId, RevisionId};
 use std::collections::BTreeSet;
+use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum State {
@@ -27,7 +28,8 @@ pub struct DossierSnapshot {
     pub state: State,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Action {
     ReevaluateOpenRevision,
     ReconcileAndReviseSealed,
@@ -71,14 +73,7 @@ pub fn classify(
         if d.policy != superseded_policy {
             continue;
         }
-        let action = match d.state {
-            State::Draft | State::Processing | State::NeedsInput | State::Reviewable => {
-                Action::ReevaluateOpenRevision
-            }
-            State::Ready | State::Exported | State::Returned => Action::ReconcileAndReviseSealed,
-            State::HandedOff | State::AccountingReview => Action::ReconcileExternalHandoff,
-            State::Accepted | State::Cancelled => Action::PreserveTerminalHistory,
-        };
+        let action = action_for(d.state);
         impacts.push(Impact {
             dossier: d.dossier,
             revision: d.revision,
@@ -87,4 +82,34 @@ pub fn classify(
     }
     impacts.sort_by_key(|impact| impact.dossier);
     Ok(impacts)
+}
+
+impl State {
+    pub fn parse(value: &str) -> Option<Self> {
+        Some(match value {
+            "DRAFT" => Self::Draft,
+            "PROCESSING" => Self::Processing,
+            "NEEDS_INPUT" => Self::NeedsInput,
+            "REVIEWABLE" => Self::Reviewable,
+            "READY" => Self::Ready,
+            "EXPORTED" => Self::Exported,
+            "HANDED_OFF" => Self::HandedOff,
+            "ACCOUNTING_REVIEW" => Self::AccountingReview,
+            "ACCEPTED" => Self::Accepted,
+            "RETURNED" => Self::Returned,
+            "CANCELLED" => Self::Cancelled,
+            _ => return None,
+        })
+    }
+}
+
+pub fn action_for(state: State) -> Action {
+    match state {
+        State::Draft | State::Processing | State::NeedsInput | State::Reviewable => {
+            Action::ReevaluateOpenRevision
+        }
+        State::Ready | State::Exported | State::Returned => Action::ReconcileAndReviseSealed,
+        State::HandedOff | State::AccountingReview => Action::ReconcileExternalHandoff,
+        State::Accepted | State::Cancelled => Action::PreserveTerminalHistory,
+    }
 }
