@@ -37,6 +37,19 @@ BEGIN
   RAISE EXCEPTION 'completed job replay accepted';
  EXCEPTION WHEN serialization_failure THEN NULL; END;
 END $$;
+DO $
+DECLARE t uuid:='00000000-0000-0000-0000-000000000001'; c uuid:='00000000-0000-0000-0000-00000000000a';
+ processed integer;
+BEGIN
+ processed:=finance.assess_pending_policy_rechecks(t,c,50);
+ IF processed<1 THEN RAISE EXCEPTION 'automatic assessment not processed'; END IF;
+ IF finance.assess_pending_policy_rechecks(t,c,50)<>0
+ THEN RAISE EXCEPTION 'unexpected pending assessment replay'; END IF;
+ BEGIN
+  PERFORM finance.assess_pending_policy_rechecks(t,'00000000-0000-0000-0000-00000000000b',20);
+  RAISE EXCEPTION 'cross-company assessment accepted';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $;
 RESET ROLE;
 RESET SESSION AUTHORIZATION;
 SELECT set_config('finance.actor_id','00000000-0000-0000-0000-0000000003e9',true);
@@ -48,6 +61,12 @@ BEGIN
  WHERE x.revision_id='00000000-0000-0000-0000-00000000ff02'::uuid
  AND x.dossier_version=0 AND x.current_state='DRAFT' AND x.action='REEVALUATE_OPEN_REVISION')
  THEN RAISE EXCEPTION 'owner notice missing'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM finance.runtime_policy_assessment(t,c,a,d) x
+ WHERE x.revision_id='00000000-0000-0000-0000-00000000ff02'::uuid AND x.dossier_version=0
+ AND x.outcome IN ('NO_EFFECTIVE_POLICY','POLICY_CONFLICT','REQUIREMENTS_INCOMPLETE','PREFLIGHT_REQUIRED'))
+ THEN RAISE EXCEPTION 'automatic owner assessment missing'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM finance.dossier ds WHERE (ds.tenant_id,ds.company_id,ds.id,ds.status,ds.version)=(t,c,d,'DRAFT',0))
+ THEN RAISE EXCEPTION 'automatic assessment mutated dossier'; END IF;
  BEGIN
   PERFORM finance.runtime_owner_policy_recheck(t,c,'00000000-0000-0000-0000-0000000003f1',d);
   RAISE EXCEPTION 'actor mismatch accepted';
