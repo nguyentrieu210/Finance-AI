@@ -12,13 +12,15 @@ use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize)]
 pub struct ClauseHit {
     pub clause_id: Uuid,
     pub clause_key: String,
     pub excerpt: String,
     pub source_digest: String,
     pub source_page: i32,
+    pub match_kind: &'static str,
+    pub distance: Option<f64>,
 }
 
 #[derive(Serialize)]
@@ -38,6 +40,9 @@ struct Row {
     excerpt: Option<String>,
     source_digest: Option<String>,
     source_page: Option<i32>,
+    exact_match: Option<bool>,
+    text_match: Option<bool>,
+    distance: Option<f64>,
 }
 
 pub async fn search(
@@ -82,22 +87,23 @@ pub async fn search(
                    (array_agg(aggregate_version))[1] AS policy_version FROM effective
          )
          SELECT r.*,h.* FROM resolved r LEFT JOIN LATERAL (
-           SELECT cl.id AS clause_id,cl.clause_key,cl.excerpt,
-                  encode(cl.source_digest,'hex') AS source_digest,cl.source_page
-           FROM finance.policy_clause cl WHERE r.effective_count=1
-             AND cl.tenant_id=$1 AND cl.company_id=$2 AND cl.policy_id=r.policy_id
-             AND (position(lower($5) in lower(cl.excerpt))>0 OR EXISTS(
-             SELECT 1 FROM finance.policy_lexical_chunk x WHERE
-             (x.tenant_id,x.company_id,x.policy_id,x.clause_id)=(cl.tenant_id,cl.company_id,cl.policy_id,cl.id)
-             AND x.search_document @@ plainto_tsquery('pg_catalog.simple'::regconfig,$5)))
-           ORDER BY (position(lower($5) in lower(cl.excerpt))>0) DESC, EXISTS(SELECT 1 FROM finance.policy_lexical_chunk x
-             WHERE (x.tenant_id,x.company_id,x.policy_id,x.clause_id)=(cl.tenant_id,cl.company_id,cl.policy_id,cl.id)
-             AND x.search_document @@ plainto_tsquery('pg_catalog.simple'::regconfig,$5)) DESC,
-             (SELECT min(x.lexical_vector_v1 OPERATOR(finance.<=>) finance.lexical_vector_v1($5))
-             FROM finance.policy_lexical_chunk x
-             WHERE (x.tenant_id,x.company_id,x.policy_id,x.clause_id)=(cl.tenant_id,cl.company_id,cl.policy_id,cl.id)) ASC NULLS LAST,
-             cl.clause_key,cl.id LIMIT $6
-         ) h ON true ORDER BY h.clause_key,h.clause_id",
+           SELECT ranked.* FROM (
+             SELECT cl.id AS clause_id,cl.clause_key,cl.excerpt,
+                    encode(cl.source_digest,'hex') AS source_digest,cl.source_page,
+                    position(lower($5) in lower(cl.excerpt))>0 AS exact_match,
+                    to_tsvector('pg_catalog.simple'::regconfig,cl.excerpt)
+                       @@ plainto_tsquery('pg_catalog.simple'::regconfig,$5) AS text_match,
+                    (SELECT min(x.lexical_vector_v1 OPERATOR(finance.<=>) finance.lexical_vector_v1($5))
+                     FROM finance.policy_lexical_chunk x WHERE
+                     (x.tenant_id,x.company_id,x.policy_id,x.clause_id)=(cl.tenant_id,cl.company_id,cl.policy_id,cl.id)) AS distance
+             FROM finance.policy_clause cl WHERE r.effective_count=1
+               AND cl.tenant_id=$1 AND cl.company_id=$2 AND cl.policy_id=r.policy_id
+           ) ranked
+           WHERE ranked.exact_match OR ranked.text_match OR ranked.distance<=0.35
+           ORDER BY ranked.exact_match DESC,ranked.text_match DESC,ranked.distance ASC NULLS LAST,ranked.clause_key,ranked.clause_id
+           LIMIT $6
+         ) h ON true
+         ORDER BY h.exact_match DESC NULLS LAST,h.text_match DESC NULLS LAST,h.distance ASC NULLS LAST,h.clause_key,h.clause_id",
     )
     .bind(t)
     .bind(c)
@@ -110,12 +116,15 @@ pub async fn search(
     let first = rows.first().ok_or(Error::Conflict)?;
     let policy_id = first.policy_id;
     let policy_version = first.policy_version;
-    if first.effective_count > 1 {
+    if !(0..=1).contains(&first.effective_count)
+        || (first.effective_count == 1 && (policy_id.is_none_or(|id| id.is_nil()) || policy_version.is_none_or(|v| v < 1)))
+        || (first.effective_count == 0 && (policy_id.is_some() || policy_version.is_some()))
+    {
         return Err(Error::Conflict);
     }
     let mut hits = Vec::new();
     for row in rows {
-        if row.policy_id != policy_id || row.policy_version != policy_version {
+        if row.policy_id != policy_id || row.policy_version != policy_version || !(0..=1).contains(&row.effective_count) {
             return Err(Error::Conflict);
         }
         if let Some(clause_id) = row.clause_id {
@@ -124,12 +133,18 @@ pub async fn search(
             if clause_id.is_nil() || page < 1 || Sha256Digest::parse(&digest).is_err() {
                 return Err(Error::Conflict);
             }
+            if policy_id.is_none() || row.distance.is_some_and(|v| !v.is_finite() || !(0.0..=2.000001).contains(&v)) {
+                return Err(Error::Conflict);
+            }
+            let match_kind = classify_match(row.exact_match.ok_or(Error::Conflict)?, row.text_match.ok_or(Error::Conflict)?, row.distance).ok_or(Error::Conflict)?;
             hits.push(ClauseHit {
                 clause_id,
                 clause_key: row.clause_key.ok_or(Error::Conflict)?,
                 excerpt: row.excerpt.ok_or(Error::Conflict)?,
                 source_digest: digest,
                 source_page: page,
+                match_kind,
+                distance: row.distance,
             });
         }
     }
@@ -140,4 +155,30 @@ pub async fn search(
         policy_version,
         hits,
     })
+}
+
+fn classify_match(exact: bool, lexical: bool, distance: Option<f64>) -> Option<&'static str> {
+    if exact {
+        Some("EXACT")
+    } else if lexical {
+        Some("FULL_TEXT")
+    } else if distance.is_some_and(|d| d.is_finite() && (0.0..=0.35).contains(&d)) {
+        Some("LOCAL_VECTOR")
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::classify_match;
+
+    #[test]
+    fn lexical_and_vector_matches_are_distinguished() {
+        assert_eq!(classify_match(true, true, Some(0.9)), Some("EXACT"));
+        assert_eq!(classify_match(false, true, None), Some("FULL_TEXT"));
+        assert_eq!(classify_match(false, false, Some(0.35)), Some("LOCAL_VECTOR"));
+        assert_eq!(classify_match(false, false, Some(0.36)), None);
+        assert_eq!(classify_match(false, false, Some(f64::NAN)), None);
+    }
 }
