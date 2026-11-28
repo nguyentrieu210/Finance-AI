@@ -109,3 +109,29 @@ pub(super) async fn company_operations(
         Err(e)=>error(dossiers::status(e),correlation),
     }
 }
+
+pub(super) async fn export_review_period(
+    State(state):State<Arc<OrganizationState>>,headers:HeaderMap,
+    query:Result<Query<ReviewPeriodQuery>,QueryRejection>,
+)->Response{
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await{
+        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    };
+    let Ok(Query(q))=query else{return error(StatusCode::BAD_REQUEST,correlation);};
+    if q.start.len()>64||q.end.len()>64{return error(StatusCode::BAD_REQUEST,correlation);}
+    let (Ok(start),Ok(end))=(chrono::DateTime::parse_from_rfc3339(&q.start),chrono::DateTime::parse_from_rfc3339(&q.end)) else{return error(StatusCode::BAD_REQUEST,correlation);};
+    match finance_workflow::analytics::export_company_review_period(&state.runtime,&proof,start.with_timezone(&chrono::Utc),end.with_timezone(&chrono::Utc)).await{
+        Ok(file)=>{
+            let mut response=file.csv.into_response();
+            let h=response.headers_mut();
+            h.insert(header::CONTENT_TYPE,HeaderValue::from_static("text/csv; charset=utf-8"));
+            h.insert(header::CONTENT_DISPOSITION,HeaderValue::from_static("attachment; filename=finance-review-kpi.csv"));
+            h.insert(header::CACHE_CONTROL,HeaderValue::from_static("no-store"));
+            h.insert("x-finance-export-receipt",HeaderValue::from_str(&file.receipt.to_string()).expect("UUID"));
+            h.insert("x-finance-export-sha256",HeaderValue::from_str(&file.sha256).expect("hex"));
+            response
+        },
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}
