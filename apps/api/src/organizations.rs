@@ -640,6 +640,10 @@ pub fn router(state: OrganizationState) -> Router {
             get(policies::impact),
         )
         .route(
+            "/__diagnostics/policies/{item_id}/recheck-queue",
+            get(policies::recheck_queue),
+        )
+        .route(
             "/v1/workflows",
             get(workflows::list).post(workflows::create),
         )
