@@ -1,5 +1,9 @@
 -- Reclaim only terminal failed export attempts that cannot be referenced by
 -- a successful package. A leased/active or successful fence is never returned.
+GRANT SELECT ON finance.inbox TO finance_workflow_writer;
+CREATE POLICY export_cleanup_inbox_read ON finance.inbox FOR SELECT TO finance_workflow_writer
+ USING(tenant_id=finance.scope_tenant() AND company_id=finance.scope_company()
+ AND finance.worker_scope_allowed(tenant_id,company_id));
 CREATE FUNCTION finance.runtime_export_cleanup_fences(t uuid,c uuid,j uuid)
 RETURNS TABLE(fence bigint)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
