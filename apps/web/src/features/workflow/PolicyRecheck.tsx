@@ -45,7 +45,7 @@ export function PolicyRecheck({ dossierId, version, token }: {
       } else if (notice?.effective_policy) {
         // Stable key for exact retry; version and policy are bound by the existing command contract.
         const key = 'recheck-' + notice.event_id + '-' + version + '-' + notice.effective_policy;
-        const res = await fetch(base + '/checks/run', {
+        const res = await fetch(base + '/checks', {
           method: 'POST', headers: {Authorization: 'Bearer ' + token, 'Content-Type': 'application/json',
             'Idempotency-Key': key, 'If-Finance-Version': '"v1:dossier:' + dossierId + ':' + version + '"'},
           body: JSON.stringify({policy_version_id: notice.effective_policy}),
