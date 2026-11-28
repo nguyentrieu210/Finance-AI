@@ -627,6 +627,7 @@ pub fn router(state: OrganizationState) -> Router {
             get(reviews::get).post(reviews::decide),
         )
         .route("/v1/review/queue", get(reviews::queue))
+        .route("/__diagnostics/dossiers/{dossier_id}/review-readiness", get(reviews::readiness))
         .route("/v1/jobs/{job_id}", get(jobs::get))
         .route("/v1/audit", get(audit::list))
         .route("/v1/dashboard", get(dashboard::get))
