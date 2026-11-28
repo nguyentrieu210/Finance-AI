@@ -174,7 +174,8 @@
         "checklist_item",
         "policy_critical_field",
         "policy_recheck_event",
-        "policy_recheck_item"
+        "policy_recheck_item",
+        "policy_recheck_assessment"
       ],
       "invariants": "Immutable published versions, maker-checker, effective range."
     },
