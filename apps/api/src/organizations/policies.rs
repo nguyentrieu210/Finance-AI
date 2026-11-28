@@ -431,3 +431,45 @@ pub(super) async fn configuration(
         Err(e) => error(dossiers::status(e), correlation),
     }
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ImpactQuery {
+    after: Option<Uuid>,
+    limit: Option<i64>,
+}
+
+pub(super) async fn impact(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    query: Result<Query<ImpactQuery>, QueryRejection>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(proof) => proof,
+        Err(s) => return error(s, correlation),
+    };
+    let Ok(Query(query)) = query else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    match repository::impact(
+        &state.runtime,
+        &proof,
+        id,
+        query.after.unwrap_or_else(Uuid::nil),
+        query.limit.unwrap_or(50),
+    )
+    .await
+    {
+        Ok(Some(page)) => {
+            let mut response = Json(page).into_response();
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            response
+        }
+        Ok(None) => error(StatusCode::NOT_FOUND, correlation),
+        Err(e) => error(dossiers::status(e), correlation),
+    }
+}
