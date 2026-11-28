@@ -50,7 +50,7 @@ function entries(config: Config): Map<string, { section: string; key: string; va
 
 // Read-only structural comparison, not simulation or a publication decision.
 export function comparePolicies(before: Config, after: Config): PolicyChange[] {
-  if (before.company_id !== after.company_id || before.dossier_kind !== after.dossier_kind) {
+  if (!before.company_id || !before.dossier_kind || before.company_id !== after.company_id || before.dossier_kind !== after.dossier_kind) {
     throw new Error('Chỉ so sánh chính sách cùng công ty và loại hồ sơ.');
   }
   const a = entries(before), b = entries(after);
