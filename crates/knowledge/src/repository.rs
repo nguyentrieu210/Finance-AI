@@ -29,6 +29,8 @@ pub struct Hit {
 #[derive(sqlx::FromRow)]
 struct ScopedHit {
     effective_count: i64,
+    resolved_policy_id: Option<Uuid>,
+    resolved_version: Option<i64>,
     chunk_id: Option<Uuid>,
     policy_id: Option<Uuid>,
     clause_id: Option<Uuid>,
@@ -38,14 +40,34 @@ struct ScopedHit {
     distance: Option<f64>,
 }
 
-fn decode_hits(rows: Vec<ScopedHit>) -> Result<Vec<Hit>, Error> {
-    let count = rows.first().ok_or(Error::Conflict)?.effective_count;
+#[derive(Debug, Serialize)]
+pub struct RetrievalResult {
+    pub policy_id: Option<Uuid>,
+    pub policy_version: Option<i64>,
+    pub hits: Vec<Hit>,
+}
+
+fn decode_hits(rows: Vec<ScopedHit>) -> Result<RetrievalResult, Error> {
+    let first = rows.first().ok_or(Error::Conflict)?;
+    let count = first.effective_count;
+    let policy_id = first.resolved_policy_id;
+    let policy_version = first.resolved_version;
     if !(0..=1).contains(&count) {
+        return Err(Error::Conflict);
+    }
+    if count == 1 {
+        if policy_id.is_none_or(|id| id.is_nil()) || policy_version.is_none_or(|v| v < 1) {
+            return Err(Error::Conflict);
+        }
+    } else if policy_id.is_some() || policy_version.is_some() {
         return Err(Error::Conflict);
     }
     let mut hits = Vec::new();
     for row in rows {
-        if row.effective_count != count {
+        if row.effective_count != count
+            || row.resolved_policy_id != policy_id
+            || row.resolved_version != policy_version
+        {
             return Err(Error::Conflict);
         }
         if row.chunk_id.is_none() {
@@ -60,7 +82,7 @@ fn decode_hits(rows: Vec<ScopedHit>) -> Result<Vec<Hit>, Error> {
             }
             continue;
         }
-        if count != 1 {
+        if count != 1 || row.policy_id != policy_id {
             return Err(Error::Conflict);
         }
         hits.push(Hit {
@@ -76,7 +98,11 @@ fn decode_hits(rows: Vec<ScopedHit>) -> Result<Vec<Hit>, Error> {
     if let Some(first) = hits.first() {
         crate::guidance::extractive(first.policy_id, &hits).map_err(|_| Error::Conflict)?;
     }
-    Ok(hits)
+    Ok(RetrievalResult {
+        policy_id,
+        policy_version,
+        hits,
+    })
 }
 
 fn valid_kind(value: &str) -> bool {
@@ -103,6 +129,14 @@ pub async fn retrieve(
     proof: &AuthenticatedCommand,
     request: Retrieval<'_>,
 ) -> Result<Vec<Hit>, Error> {
+    Ok(retrieve_with_policy(pool, proof, request).await?.hits)
+}
+
+pub async fn retrieve_with_policy(
+    pool: &PgPool,
+    proof: &AuthenticatedCommand,
+    request: Retrieval<'_>,
+) -> Result<RetrievalResult, Error> {
     if !valid_kind(request.kind)
         || request.query.trim().is_empty()
         || request.query.len() > 256
@@ -131,13 +165,14 @@ pub async fn retrieve(
     recheck_authenticated(&mut tx, Some(proof)).await?;
     let rows = sqlx::query_as::<_, ScopedHit>(
         "WITH effective AS MATERIALIZED (
-           SELECT id FROM finance.policy_version
+           SELECT id,aggregate_version FROM finance.policy_version
            WHERE tenant_id=$1 AND company_id=$2 AND state='PUBLISHED' AND dossier_kind=$3
              AND effective_from<=$4::text::date AND $4::text::date<effective_until
          ), resolved AS (
-           SELECT count(*) AS effective_count,(array_agg(id))[1] AS policy_id FROM effective
+           SELECT count(*) AS effective_count,(array_agg(id))[1] AS policy_id,
+                  (array_agg(aggregate_version))[1] AS policy_version FROM effective
          )
-         SELECT r.effective_count,h.*
+         SELECT r.effective_count,r.policy_id AS resolved_policy_id,r.policy_version AS resolved_version,h.*
          FROM resolved r LEFT JOIN LATERAL (
            SELECT x.id AS chunk_id,x.policy_id,x.clause_id,x.excerpt,
                   encode(cl.source_digest,'hex') AS source_digest,cl.source_page,
@@ -175,6 +210,8 @@ mod tests {
     fn empty(count: i64) -> ScopedHit {
         ScopedHit {
             effective_count: count,
+            resolved_policy_id: (count == 1).then(|| Uuid::from_u128(2)),
+            resolved_version: (count == 1).then_some(1),
             chunk_id: None,
             policy_id: None,
             clause_id: None,
@@ -189,8 +226,8 @@ mod tests {
     fn ambiguous_policy_is_not_hidden_by_empty_or_limited_hits() {
         assert!(matches!(decode_hits(vec![empty(2)]), Err(Error::Conflict)));
         assert!(matches!(decode_hits(vec![]), Err(Error::Conflict)));
-        assert!(decode_hits(vec![empty(0)]).unwrap().is_empty());
-        assert!(decode_hits(vec![empty(1)]).unwrap().is_empty());
+        assert!(decode_hits(vec![empty(0)]).unwrap().hits.is_empty());
+        assert!(decode_hits(vec![empty(1)]).unwrap().hits.is_empty());
     }
 
     #[test]
