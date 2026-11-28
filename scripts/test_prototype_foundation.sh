@@ -109,7 +109,7 @@ VALUES('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000
 SQL
 FINANCE_JOB_TEST_DATABASE_URL="$worker_url" cargo test --locked -p finance-core --test jobs_db -- --ignored --exact worker_process_crash_recovery --nocapture
 docker exec -i "$cid" psql -X -U finance_migrator -d finance_prototype -v ON_ERROR_STOP=1 <<'SQL'
-DO $
+DO $$
 DECLARE j uuid := '00000000-0000-0000-0000-000000005101';
 BEGIN
  IF NOT EXISTS(SELECT 1 FROM finance.job WHERE id=j AND state='SUCCEEDED' AND fence=2 AND attempts=2)
@@ -119,7 +119,7 @@ BEGIN
  OR (SELECT count(*) FROM finance.inbox WHERE event_id=j)<>1
  OR NOT EXISTS(SELECT 1 FROM finance.inbox WHERE event_id=j AND fence=2)
  THEN RAISE EXCEPTION 'worker process recovery invariant failed'; END IF;
-END $;
+END $$;
 SQL
 unset url runtime_url worker_url identity_url
 echo 'PASS: real PostgreSQL synthetic prototype atomic command, replay, RLS and scoped FK'
