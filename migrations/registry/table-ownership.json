@@ -215,7 +215,8 @@
       "default_scope": "company",
       "tables": [
         "form_version",
-        "revision_form_pin"
+        "revision_form_pin",
+        "revision_form_value"
       ],
       "invariants": "Typed versioned schema and publish approval."
     },
