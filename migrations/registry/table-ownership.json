@@ -247,7 +247,9 @@
       "tables": [
         "audit_event",
         "audit_checkpoint",
-        "audit_chain_head"
+        "audit_chain_head",
+        "audit_export_receipt",
+        "audit_preservation_request"
       ],
       "invariants": "Append-only chain; tenant sequence; company scope for company records; external anchor."
     },
