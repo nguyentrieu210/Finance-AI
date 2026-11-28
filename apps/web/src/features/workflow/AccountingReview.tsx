@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
+import {ReviewWorkSession} from './ReviewWorkSession';
 import type {components} from '../../generated/api';
 type Dossier=components['schemas']['Dossier'];
 type Field=components['schemas']['Field'];
@@ -87,6 +88,7 @@ export function AccountingReview(){
   {selected&&<div className="space-y-2">
    <p>Snapshot <code>{selected.snapshot_id}</code> · v{selected.dossier_version}</p>
    <table><tbody><tr><th>Biên nhận bàn giao</th><td>{selected.handoff_acknowledged?'Đã xác nhận':'Chưa xác nhận'}</td></tr><tr><th>Đối soát</th><td>{selected.reconciliation_open?'Còn tồn tại':'Không có tồn tại'}</td></tr><tr><th>Chính sách</th><td>{selected.policy_published?'Đã ban hành':'Không hợp lệ'}</td></tr><tr><th>Kiểm tra chặn</th><td>{selected.blocking_checks?'Có':'Không'}</td></tr><tr><th>Trường trọng yếu</th><td>{selected.critical_count}</td></tr><tr><th>Dữ liệu khai báo</th><td>{selected.form_assertions_present?'Có, chưa xác minh':'Không có'}</td></tr></tbody></table>
+   {selected.status==='ACCOUNTING_REVIEW'&&selected.review_id&&<ReviewWorkSession key={selected.review_id} review={selected.review_id} credential={credential.current}/>}
    <fieldset disabled={busy||uncertain}>
     <legend>Chọn các trường đã kiểm tra độc lập</legend>
     {fields.map(f=><label key={f.id} className="flex gap-2"><input type="checkbox" checked={ids.includes(f.id)} disabled={!f.evidence_ids.length} onChange={e=>setIds(old=>e.target.checked?[...old,f.id]:old.filter(x=>x!==f.id))}/>{f.path} · {f.normalized_value??'—'} · {f.state}</label>)}
