@@ -40,7 +40,7 @@ BEGIN
   RAISE EXCEPTION 'completed job replay accepted';
  EXCEPTION WHEN serialization_failure THEN NULL; END;
 END $$;
-DO $
+DO $$
 DECLARE t uuid:='00000000-0000-0000-0000-000000000001'; c uuid:='00000000-0000-0000-0000-00000000000a';
  processed integer;
 BEGIN
@@ -58,8 +58,8 @@ BEGIN
   PERFORM finance.assess_pending_policy_rechecks(t,'00000000-0000-0000-0000-00000000000b',20);
   RAISE EXCEPTION 'cross-company assessment accepted';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
-END $;
-DO $
+END $$;
+DO $$
 DECLARE t uuid:='00000000-0000-0000-0000-000000000001'; c uuid:='00000000-0000-0000-0000-00000000000a';
  p uuid:='00000000-0000-0000-0000-000000002100'; cl uuid:='00000000-0000-0000-0000-000000002101';
  m bytea:=decode(repeat('ac',32),'hex'); h bytea:=sha256(convert_to('Synthetic waivable risk rule','UTF8'));
@@ -79,6 +79,18 @@ BEGIN
   PERFORM finance.import_policy_semantic_vector(t,c,p,cl,0,m,h,array_fill(2::real,ARRAY[16])::finance.vector);
   RAISE EXCEPTION 'changed embedding accepted';
  EXCEPTION WHEN check_violation THEN NULL; END;
+ -- The batch importer must preserve the exact individual-vector receipt.
+ IF NOT EXISTS(SELECT 1 FROM finance.import_semantic_batch(t,c,m,jsonb_build_array(jsonb_build_object(
+ 'policy_id',p,'policy_version',(SELECT pv.aggregate_version FROM finance.policy_version pv WHERE (pv.tenant_id,pv.company_id,pv.id)=(t,c,p)),
+ 'clause_id',cl,'ordinal',0,'excerpt_sha256',encode(h,'hex'),'embedding',to_jsonb(array_fill(1::real,ARRAY[16]))))) x WHERE x.chunk_id=i)
+ THEN RAISE EXCEPTION 'batch replay receipt mismatch'; END IF;
+ IF EXISTS(SELECT 1 FROM finance.pending_semantic_chunks(t,c,m,p,50) x WHERE x.clause_id=cl AND x.ordinal=0)
+ THEN RAISE EXCEPTION 'imported chunk remains pending'; END IF;
+ BEGIN
+  PERFORM finance.import_semantic_batch(t,c,m,jsonb_build_array(jsonb_build_object(
+   'policy_id',p,'policy_version',-1,'clause_id',cl,'ordinal',0,'excerpt_sha256',encode(h,'hex'),'embedding',to_jsonb(array_fill(1::real,ARRAY[16])))));
+  RAISE EXCEPTION 'invalid version accepted';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
  SELECT * INTO next_row FROM finance.next_policy_rule_preview(t,c);
  IF NOT FOUND THEN RAISE EXCEPTION 'missing automatic rule preview'; END IF;
  IF next_row.preview->>'status'<>'EVALUATED' THEN
@@ -88,11 +100,11 @@ BEGIN
   EXCEPTION WHEN check_violation THEN NULL; END;
   PERFORM finance.complete_policy_rule_preview(t,c,next_row.event_id,next_row.dossier_id,next_row.preview,'[]'::jsonb);
  END IF;
-END $;
+END $$;
 RESET ROLE;
 RESET SESSION AUTHORIZATION;
 SELECT set_config('finance.actor_id','00000000-0000-0000-0000-0000000003e9',true);
-DO $
+DO $$
 DECLARE t uuid:='00000000-0000-0000-0000-000000000001'; c uuid:='00000000-0000-0000-0000-00000000000a';
  a uuid:='00000000-0000-0000-0000-0000000003e9'; d uuid:='00000000-0000-0000-0000-00000000ff01';
 BEGIN
@@ -110,6 +122,6 @@ BEGIN
   PERFORM finance.runtime_owner_policy_recheck(t,c,'00000000-0000-0000-0000-0000000003f1',d);
   RAISE EXCEPTION 'actor mismatch accepted';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
-END $;
+END $$;
 ROLLBACK;
 SELECT 'PASS: scoped worker, stale fence, local index, recheck inventory and atomic inbox receipt';
