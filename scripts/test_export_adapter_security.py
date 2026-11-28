@@ -5,8 +5,9 @@ import json
 import pathlib
 import tempfile
 import unittest
+import uuid
 import zipfile
-from finance_export_adapter import render_ooxml, xml_root, write_originals
+from finance_export_adapter import render_ooxml, xml_root, write_originals, mapping_values, replace_text, document_rows
 
 def docx(xml, extra=None):
     stream=io.BytesIO()
@@ -70,6 +71,49 @@ class ExportSecurity(unittest.TestCase):
                 write_originals(pathlib.Path(tmp),m,[dict(packet,content_hex=(b"x"*len(raw)).hex())])
             with self.assertRaises(ValueError):
                 write_originals(pathlib.Path(tmp),m,[])
+
+    def test_exact_vietnamese_format_and_currency(self):
+        values={"amount":"12345678901234567890.12345678","whole":"1200000","whole.currency":"VND","day":"2026-11-29"}
+        self.assertEqual(replace_text("{{amount|decimal_vi}}",values),"12.345.678.901.234.567.890,12345678")
+        self.assertEqual(replace_text("{{whole|money_vnd}}",values),"1.200.000 VND")
+        self.assertEqual(replace_text("{{day|date_vi}}",values),"29/11/2026")
+        with self.assertRaises(ValueError):
+            replace_text("{{whole|money_vnd}}",{"whole":"123"})
+        with self.assertRaises(ValueError):
+            replace_text("{{whole|money_vnd}}",{"whole":"123.5","whole.currency":"VND"})
+        with self.assertRaises(ValueError):
+            replace_text("{{amount|decimal_vi}}",{"amount":"1e9"})
+
+    def test_form_alias_never_replaces_verified_fact(self):
+        material={"fields":[{"path":"request.amount","value":"123","evidence":["test"]}],
+                  "form":{"fields":[{"key":"amount","source_path":"request.amount"}]},
+                  "form_assertions":{"verified":False,"values":{"amount":"999"}}}
+        values=mapping_values(material)
+        self.assertEqual(values["form.amount"],"123")
+        self.assertEqual(values["declared.amount"],"[Chưa xác minh] 999")
+        material["fields"].append({"path":"request.amount","value":"456","evidence":["test2"]})
+        self.assertNotIn("form.amount",mapping_values(material))
+        with self.assertRaises(ValueError):
+            replace_text("{{declared.amount|decimal_vi}}",values)
+
+    def test_repeat_document_rows_and_headers(self):
+        ns="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+        xml=f'<w:document xmlns:w="{ns}"><w:tbl><w:tr><w:tc><w:p><w:r><w:t>Chứng từ</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>{{{{document.number}}}} - {{{{document.kind}}}}</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:document>'
+        docs=[{"id":str(uuid.UUID(int=i)),"kind":"INVOICE","sha256":"a"*64,"bytes":12,"mime":"application/pdf"} for i in range(1,41)]
+        rendered=render_ooxml(docx(xml),{},"DOCX",document_rows({"documents":docs}))
+        with zipfile.ZipFile(io.BytesIO(rendered)) as archive:
+            root=xml_root(archive.read("word/document.xml"))
+            self.assertEqual(len(list(root.iter("{"+ns+"}tr"))),41)
+            self.assertEqual(len(list(root.iter("{"+ns+"}tblHeader"))),1)
+            self.assertIn("40 - INVOICE",[e.text for e in root.iter("{"+ns+"}t")])
+        with self.assertRaises(ValueError):
+            render_ooxml(docx(xml),{},"DOCX")
+
+    def test_unapproved_explicit_font(self):
+        ns="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+        xml=f'<w:document xmlns:w="{ns}"><w:rFonts w:ascii="Unapproved Font"/></w:document>'
+        with self.assertRaises(ValueError):
+            render_ooxml(docx(xml),{},"DOCX",approved_fonts={"liberation sans"})
 
 if __name__=="__main__":
     unittest.main()
