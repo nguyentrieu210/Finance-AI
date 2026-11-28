@@ -17,7 +17,7 @@ use uuid::Uuid;
 const MAX_TEMPLATE: i64 = 25 * 1024 * 1024;
 const MAX_ORIGINAL_TOTAL: i64 = 24 * 1024 * 1024;
 const MAX_ORIGINALS: usize = 64;
-const MAX_PAYLOAD: usize = 120 * 1024 * 1024;
+const MAX_HEADER: usize = 4 * 1024 * 1024;
 
 #[derive(sqlx::FromRow)]
 struct Blob {
@@ -46,7 +46,8 @@ struct Expected {
 }
 
 pub(super) struct Material {
-    pub payload: Vec<u8>,
+    header: Vec<u8>,
+    blobs: Vec<Blob>,
     originals: Vec<Expected>,
     manifests: Vec<Expected>,
     format: String,
@@ -71,13 +72,6 @@ impl Material {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for b in bytes { write!(out, "{b:02x}").expect("write to string"); }
-    out
-}
-
 fn extension(mime:&str)->Result<&'static str,RunFailure>{
     match DeclaredMime::parse(mime).map_err(|_|RunFailure::Permanent)? {
         DeclaredMime::Pdf=>Ok("pdf"),
@@ -88,9 +82,10 @@ fn extension(mime:&str)->Result<&'static str,RunFailure>{
     }
 }
 
-async fn read_blob(scope:finance_shared::ids::CompanyScope, blob:Blob) -> Result<Vec<u8>,RunFailure>{
+async fn write_blob(scope:finance_shared::ids::CompanyScope, blob:Blob, out:&mut tokio::process::ChildStdin) -> Result<(),RunFailure>{
+    use tokio::io::AsyncWriteExt;
     if !(1..=MAX_TEMPLATE).contains(&blob.byte_count) {return Err(RunFailure::Permanent);}
-    let bytes=if let Some(version)=blob.object_version {
+    if let Some(version)=blob.object_version {
         let storage=S3::from_env().map_err(|_|RunFailure::Permanent)?.ok_or(RunFailure::Permanent)?;
         let object=Object {
             binding:Binding {
@@ -103,14 +98,38 @@ async fn read_blob(scope:finance_shared::ids::CompanyScope, blob:Blob) -> Result
             size:blob.byte_count as u64,
             digest:Sha256Digest::parse(&blob.sha256).map_err(|_|RunFailure::Permanent)?,
         };
-        storage.read_verified(&object,Phase::Quarantine,&version,
+        let mut reader=storage.open_verified(&object,Phase::Quarantine,&version,
             chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now())).await
-            .map_err(|_|RunFailure::Transient)?
-    } else {blob.content.ok_or(RunFailure::Permanent)?};
-    if bytes.len()!=blob.byte_count as usize || format!("{:x}",Sha256::digest(&bytes))!=blob.sha256 {
-        return Err(RunFailure::Permanent);
+            .map_err(storage_failure)?;
+        while let Some(chunk)=reader.next_chunk().await.map_err(storage_failure)? {
+            out.write_all(&chunk).await.map_err(|_|RunFailure::Transient)?;
+        }
+    } else {
+        let bytes=blob.content.ok_or(RunFailure::Permanent)?;
+        if bytes.len()!=blob.byte_count as usize || format!("{:x}",Sha256::digest(&bytes))!=blob.sha256 {
+            return Err(RunFailure::Permanent);
+        }
+        for chunk in bytes.chunks(65536) {out.write_all(chunk).await.map_err(|_|RunFailure::Transient)?;}
     }
-    Ok(bytes)
+    Ok(())
+}
+
+fn storage_failure(e:finance_documents::s3::Error)->RunFailure {
+    use finance_documents::s3::Error;
+    match e {Error::Transport|Error::Provider=>RunFailure::Transient,_=>RunFailure::Permanent}
+}
+
+impl Material {
+    pub async fn send(&mut self, scope:finance_shared::ids::CompanyScope, out:&mut tokio::process::ChildStdin)->Result<(),RunFailure>{
+        use tokio::io::AsyncWriteExt;
+        out.write_all(b"FEX2").await.map_err(|_|RunFailure::Transient)?;
+        out.write_all(&(self.header.len() as u32).to_be_bytes()).await.map_err(|_|RunFailure::Transient)?;
+        out.write_all(&self.header).await.map_err(|_|RunFailure::Transient)?;
+        for blob in std::mem::take(&mut self.blobs) {write_blob(scope,blob,out).await?;}
+        // Converter must receive this only after every object passes EOF integrity.
+        out.write_all(b"DONE").await.map_err(|_|RunFailure::Transient)?;
+        out.shutdown().await.map_err(|_|RunFailure::Transient)
+    }
 }
 
 pub(super) async fn load(pool:&PgPool,lease:Lease)->Result<Material,RunFailure>{
@@ -145,7 +164,8 @@ pub(super) async fn load(pool:&PgPool,lease:Lease)->Result<Material,RunFailure>{
     tx.commit().await.map_err(preflight_error)?;
     if sources.len()!=sealed.len(){return Err(RunFailure::Permanent);}
     let template_digest=row.blob.sha256.clone();
-    let template=read_blob(scope,row.blob).await?;
+    let template_bytes=row.blob.byte_count;
+    let mut blobs=vec![row.blob];
     let mut seen=BTreeSet::new();
     let mut originals=Vec::new();
     let mut packets=Vec::new();
@@ -157,8 +177,8 @@ pub(super) async fn load(pool:&PgPool,lease:Lease)->Result<Material,RunFailure>{
             return Err(RunFailure::Permanent);
         }
         let name=format!("original-{id}.{}",extension(mime)?);
-        let bytes=read_blob(scope,blob).await?;
-        packets.push(json!({"id":id,"name":name,"sha256":digest,"bytes":size,"content_hex":hex(&bytes)}));
+        packets.push(json!({"id":id,"name":name,"sha256":digest,"bytes":size}));
+        blobs.push(blob);
         let doc=docs.iter().find(|doc|doc.get("id").and_then(Value::as_str)==Some(id.to_string().as_str())).ok_or(RunFailure::Permanent)?;
         index.push(json!({"document_id":id,"name":name,"kind":doc.get("kind").ok_or(RunFailure::Permanent)?,
             "mime":mime,"bytes":size,"sha256":digest}));
@@ -172,9 +192,9 @@ pub(super) async fn load(pool:&PgPool,lease:Lease)->Result<Material,RunFailure>{
         manifests.push(Expected{name:name.into(),sha256:format!("{:x}",Sha256::digest(&bytes)),bytes:bytes.len() as u64});
     }
     let format=row.format.clone();
-    let payload=serde_json::to_vec(&json!({"material":row.material,"format":row.format,
-        "template_hex":hex(&template),"template_sha256":template_digest,"originals":packets}))
+    let header=serde_json::to_vec(&json!({"material":row.material,"format":row.format,
+        "template_bytes":template_bytes,"template_sha256":template_digest,"originals":packets}))
         .map_err(|_|RunFailure::Permanent)?;
-    if payload.len()>MAX_PAYLOAD{return Err(RunFailure::Permanent);}
-    Ok(Material{payload,originals,manifests,format})
+    if header.len()>MAX_HEADER || !(1..=MAX_TEMPLATE).contains(&template_bytes){return Err(RunFailure::Permanent);}
+    Ok(Material{header,blobs,originals,manifests,format})
 }
