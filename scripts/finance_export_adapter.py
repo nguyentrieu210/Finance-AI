@@ -354,67 +354,74 @@ def main():
         private(directory)
     directory=directory/str(int(a.fence))
     directory.mkdir(mode=0o700)
-    raw = sys.stdin.buffer.read(120*1024*1024+1)
-    require(len(raw) <= 120*1024*1024)
-    payload=json.loads(raw)
-    m=payload["material"]
-    require(m["schema"]=="finance.export.material.v1")
-    source=bytes.fromhex(payload["template_hex"])
-    require(0<len(source)<=25*1024*1024 and hashlib.sha256(source).hexdigest()==payload["template_sha256"]==m["template_digest"])
-    values=mapping_values(m)
-    fmt=payload["format"]
-    require(fmt in ("DOCX","XLSX","PDF"))
-    name="request."+fmt.lower()
-    if fmt=="PDF":
-        # A static PDF is an attachment, not a fillable template.
-        require(source.startswith(b"%PDF-") and not values)
-        output=source
-    else:
-        config=pathlib.Path(os.environ["FINANCE_EXPORT_ADAPTER_CONFIG"])
-        require(config.is_absolute() and config.is_file() and config.stat().st_size<=65536)
-        settings=json.loads(config.read_text())
-        approved=font_settings(settings)
-        output=render_ooxml(source,values,fmt,document_rows(m),approved)
-    os.umask(0o077)
-    put(directory/name,output)
-    if fmt!="PDF":
-        converter=pathlib.Path(settings["libreoffice"])
-        require(converter.is_absolute() and converter.is_file())
-        with tempfile.TemporaryDirectory(prefix="finance-render-") as tmp:
-            profile=pathlib.Path(tmp)/"profile"
-            subprocess.run([str(converter),"-env:UserInstallation="+profile.as_uri(),"--headless","--convert-to","pdf","--outdir",tmp,str(directory/name)],check=True,timeout=90,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,env={"PATH":"/usr/bin:/bin","HOME":tmp})
-            pdf=pathlib.Path(tmp)/"request.pdf"
-            require(pdf.stat().st_size<=LIMIT)
-            pdfbytes=pdf.read_bytes()
-            require(pdfbytes.startswith(b"%PDF-"))
-            put(directory/"request.pdf",pdfbytes)
-    write_originals(directory, m, payload["originals"])
-    put(directory/"evidence-manifest.json",json.dumps(m,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode())
-    names=sorted(x.name for x in directory.iterdir())
-    with zipfile.ZipFile(directory/"bundle.zip","x",zipfile.ZIP_STORED,allowZip64=False) as z:
-        for filename in names:
-            entry=zipfile.ZipInfo(filename,date_time=(1980,1,1,0,0,0))
-            entry.compress_type=zipfile.ZIP_STORED
-            entry.create_system=3
-            entry.external_attr=0o600<<16
-            entry.file_size=(directory/filename).stat().st_size
-            require(0<entry.file_size<=LIMIT)
-            with (directory/filename).open("rb") as src,z.open(entry,"w",force_zip64=False) as dst:
-                shutil.copyfileobj(src,dst,65536)
-    names.append("bundle.zip")
-    artifacts=[]
-    for filename in sorted(names):
-        size=0
-        sha=hashlib.sha256()
-        with (directory/filename).open("rb") as artifact:
-            while chunk:=artifact.read(65536):
-                size+=len(chunk)
-                require(size<=LIMIT)
-                sha.update(chunk)
-        require(size>0)
-        digest=sha.hexdigest()
-        artifacts.append({"name":filename,"expected_sha256":digest,"observed_sha256":digest,"bytes":size})
-    print(json.dumps({"schema":"finance.export.receipt.v1","job_id":parts[2],"fence":int(a.fence),"artifacts":artifacts},separators=(",",":")))
+    try:
+        raw = sys.stdin.buffer.read(120*1024*1024+1)
+        require(len(raw) <= 120*1024*1024)
+        payload=json.loads(raw)
+        m=payload["material"]
+        require(m["schema"]=="finance.export.material.v1")
+        source=bytes.fromhex(payload["template_hex"])
+        require(0<len(source)<=25*1024*1024 and hashlib.sha256(source).hexdigest()==payload["template_sha256"]==m["template_digest"])
+        values=mapping_values(m)
+        fmt=payload["format"]
+        require(fmt in ("DOCX","XLSX","PDF"))
+        name="request."+fmt.lower()
+        if fmt=="PDF":
+            # A static PDF is an attachment, not a fillable template.
+            require(source.startswith(b"%PDF-") and not values)
+            output=source
+        else:
+            config=pathlib.Path(os.environ["FINANCE_EXPORT_ADAPTER_CONFIG"])
+            require(config.is_absolute() and config.is_file() and config.stat().st_size<=65536)
+            settings=json.loads(config.read_text())
+            approved=font_settings(settings)
+            output=render_ooxml(source,values,fmt,document_rows(m),approved)
+        os.umask(0o077)
+        put(directory/name,output)
+        if fmt!="PDF":
+            converter=pathlib.Path(settings["libreoffice"])
+            require(converter.is_absolute() and converter.is_file())
+            with tempfile.TemporaryDirectory(prefix="finance-render-") as tmp:
+                profile=pathlib.Path(tmp)/"profile"
+                subprocess.run([str(converter),"-env:UserInstallation="+profile.as_uri(),"--headless","--convert-to","pdf","--outdir",tmp,str(directory/name)],check=True,timeout=90,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,env={"PATH":"/usr/bin:/bin","HOME":tmp})
+                pdf=pathlib.Path(tmp)/"request.pdf"
+                require(pdf.stat().st_size<=LIMIT)
+                pdfbytes=pdf.read_bytes()
+                require(pdfbytes.startswith(b"%PDF-"))
+                put(directory/"request.pdf",pdfbytes)
+        write_originals(directory, m, payload["originals"])
+        put(directory/"evidence-manifest.json",json.dumps(m,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode())
+        names=sorted(x.name for x in directory.iterdir())
+        with zipfile.ZipFile(directory/"bundle.zip","x",zipfile.ZIP_STORED,allowZip64=False) as z:
+            for filename in names:
+                entry=zipfile.ZipInfo(filename,date_time=(1980,1,1,0,0,0))
+                entry.compress_type=zipfile.ZIP_STORED
+                entry.create_system=3
+                entry.external_attr=0o600<<16
+                entry.file_size=(directory/filename).stat().st_size
+                require(0<entry.file_size<=LIMIT)
+                with (directory/filename).open("rb") as src,z.open(entry,"w",force_zip64=False) as dst:
+                    shutil.copyfileobj(src,dst,65536)
+        names.append("bundle.zip")
+        artifacts=[]
+        for filename in sorted(names):
+            size=0
+            sha=hashlib.sha256()
+            with (directory/filename).open("rb") as artifact:
+                while chunk:=artifact.read(65536):
+                    size+=len(chunk)
+                    require(size<=LIMIT)
+                    sha.update(chunk)
+            require(size>0)
+            digest=sha.hexdigest()
+            artifacts.append({"name":filename,"expected_sha256":digest,"observed_sha256":digest,"bytes":size})
+        print(json.dumps({"schema":"finance.export.receipt.v1","job_id":parts[2],"fence":int(a.fence),"artifacts":artifacts},separators=(",",":")))
+    except Exception:
+        # Remove only the newly created fence directory on render failure.
+        # A pre-existing fence directory never enters this block.
+        shutil.rmtree(directory)
+        raise
+
 
 if __name__=="__main__":
     os.umask(0o077)
