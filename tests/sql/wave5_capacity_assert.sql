@@ -9,11 +9,11 @@ BEGIN
      JOIN finance.identity_subject s ON (d.tenant_id,d.owner_id)=(s.tenant_id,s.id)
      WHERE s.subject LIKE 'wave5-user-%' AND i.operation_id='prototype.createDossier')<>50
  OR EXISTS (
-   SELECT 1 FROM finance.dossier d JOIN finance.identity_subject s
-     ON (d.tenant_id,d.owner_id)=(s.tenant_id,s.id)
+   SELECT s.id FROM finance.identity_subject s
+   LEFT JOIN finance.dossier d ON (d.tenant_id,d.owner_id)=(s.tenant_id,s.id)
+     AND d.company_id='00000000-0000-0000-0000-00000000000a'
    WHERE s.subject LIKE 'wave5-user-%'
-     AND (SELECT count(*) FROM finance.dossier d2
-          WHERE (d2.tenant_id,d2.company_id,d2.owner_id)=(d.tenant_id,d.company_id,d.owner_id))<>201
+   GROUP BY s.id HAVING count(d.id)<>201
  )
  OR EXISTS (
    SELECT 1 FROM finance.idempotency_record i
