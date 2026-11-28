@@ -1230,6 +1230,21 @@ async fn scoped_organization_http_real_database() {
     );
     let handoff_dossier = "00000000-0000-0000-0000-000000002300";
     let handoff_version = format!("\"v1:dossier:{handoff_dossier}:0\"");
+    // A package from another dossier must never be accepted for handoff.
+    assert_eq!(
+        create_handoff(
+            &app,
+            &requester,
+            handoff_dossier,
+            "w5-cross-package",
+            &handoff_version,
+            "00000000-0000-0000-0000-000000002314",
+            ("MANUAL", Some("W5-CROSS-PACKAGE")),
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
     let (handoff_status, handoff, handoff_receipt) = create_handoff(
         &app,
         &requester,
@@ -1243,6 +1258,21 @@ async fn scoped_organization_http_real_database() {
     assert_eq!(handoff_status, StatusCode::CREATED);
     assert_eq!(handoff["state"], "ACKNOWLEDGED");
     assert_ne!(handoff["state"], "APPROVED");
+    let handoff_replay = create_handoff(
+        &app,
+        &requester,
+        handoff_dossier,
+        "handoff-one",
+        &handoff_version,
+        "00000000-0000-0000-0000-000000002304",
+        ("MANUAL", Some("MANUAL-RECEIPT-1")),
+    )
+    .await;
+    assert_eq!(
+        handoff_replay,
+        (handoff_status, handoff.clone(), handoff_receipt.clone())
+    );
+
     let payment_uri = format!("/v1/dossiers/{handoff_dossier}/payment-status");
     let (payment_status, payment) = request(&app, &payment_uri, Some(&requester)).await;
     assert_eq!(payment_status, StatusCode::OK);
@@ -1411,6 +1441,35 @@ async fn scoped_organization_http_real_database() {
         .await
         .0,
         StatusCode::NOT_FOUND
+    );
+    // An assigned accountant still cannot approve a foreign sealed snapshot.
+    assert_eq!(
+        decide_review(
+            &app,
+            &review_accountant,
+            review_dossier,
+            "w5-cross-review-snapshot",
+            begin_token.as_deref().unwrap(),
+            "00000000-0000-0000-0000-000000002303",
+            "ACCEPTED",
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        decide_review(
+            &app,
+            &requester,
+            review_dossier,
+            "w5-self-accept",
+            begin_token.as_deref().unwrap(),
+            review_snapshot,
+            "ACCEPTED",
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
     );
     let (accept_status, accepted, accept_token) = decide_review(
         &app,
