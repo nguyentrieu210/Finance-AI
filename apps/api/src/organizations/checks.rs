@@ -226,3 +226,25 @@ pub(super) async fn run(
         Err(e) => error(dossiers::status(e), correlation),
     }
 }
+
+pub(super) async fn policy_recheck(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    Path(dossier): Path<Uuid>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(proof) => proof,
+        Err(status) => return error(status, correlation),
+    };
+    match finance_policy::repository::owner_recheck(&state.runtime, &proof, dossier).await {
+        Ok(notice) => {
+            let mut response = Json(notice).into_response();
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            response
+        }
+        Err(e) => error(dossiers::status(e), correlation),
+    }
+}
