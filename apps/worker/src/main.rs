@@ -4,6 +4,7 @@ mod ocr;
 mod policy;
 mod render_material;
 mod scan;
+mod semantic_io;
 use finance_core::jobs::{self, Failure, FailureResult, JobError, Lease};
 use finance_shared::{
     ids::{CompanyId, CompanyScope, TenantId},
@@ -594,6 +595,12 @@ async fn connect(config: &Config) -> Result<PgPool, &'static str> {
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    let args: Vec<String> = env::args().skip(1).collect();
+    if let [mode] = args.as_slice() {
+        if matches!(mode.as_str(), "--semantic-pending" | "--semantic-import") {
+            return semantic_io::run(mode).await;
+        }
+    }
     let (config, once) = match Config::parse() {
         Ok(value) => value,
         Err(message) => {
