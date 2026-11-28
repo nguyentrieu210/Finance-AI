@@ -3287,40 +3287,15 @@ async fn complete_api_contracts_real_database() {
     assert_eq!(prev_job["state"], "QUEUED");
     assert_eq!(prev_hdr.as_deref(), Some(tpl_v.as_str()));
 
-    // 4. Reference creation + incomplete guard + SoD verification
+    // 4. Source-bound imports cannot fabricate a reference from a filename.
+    // W1 originally expected an implicit synthetic payment of 1,000,000 VND.
+    // The current source-bound contract explicitly prohibits that behavior.
     let evidence_id = "00000000-0000-0000-0000-000000002333";
-    let (partial_st, partial_job, _) = post_contract(
+    let (missing_records, _, _) = post_contract(
         &app,
         &requester,
         "/v1/references",
-        "w1-ref-partial",
-        None,
-        Some(json!({
-            "document_id":"00000000-0000-0000-0000-000000001a02",
-            "kind":"CONTRACT",
-            "as_of":"2026-01-15T00:00:00Z",
-            "coverage":"PARTIAL"
-        })),
-    )
-    .await;
-    assert_eq!(partial_st, StatusCode::ACCEPTED);
-    let partial_ref = partial_job["id"].as_str().unwrap();
-    let (partial_v_st, _, _) = post_contract(
-        &app,
-        &approver,
-        &format!("/v1/references/{partial_ref}/verify"),
-        "w1-ref-verify-partial",
-        Some(&format!("\"v1:reference:{partial_ref}:0\"")),
-        Some(json!({"reason":"Attempt verify partial","evidence_ids":[evidence_id]})),
-    )
-    .await;
-    assert_eq!(partial_v_st, StatusCode::CONFLICT);
-
-    let (pay_ref_st, pay_ref_job, _) = post_contract(
-        &app,
-        &requester,
-        "/v1/references",
-        "w1-ref-pay-1",
+        "w5-ref-missing-records",
         None,
         Some(json!({
             "document_id":"00000000-0000-0000-0000-000000001a02",
@@ -3330,38 +3305,7 @@ async fn complete_api_contracts_real_database() {
         })),
     )
     .await;
-    assert_eq!(pay_ref_st, StatusCode::ACCEPTED);
-    let pay_ref_id = pay_ref_job["id"].as_str().unwrap();
-    let ref_v0 = format!("\"v1:reference:{pay_ref_id}:0\"");
-    assert_eq!(
-        post_contract(
-            &app,
-            &requester,
-            &format!("/v1/references/{pay_ref_id}/verify"),
-            "w1-ref-sod",
-            Some(&ref_v0),
-            Some(json!({"reason":"Self verify rejected","evidence_ids":[evidence_id]})),
-        )
-        .await
-        .0,
-        StatusCode::FORBIDDEN
-    );
-    let (verify_st, verified, verify_ver) = post_contract(
-        &app,
-        &approver,
-        &format!("/v1/references/{pay_ref_id}/verify"),
-        "w1-ref-verify-pay",
-        Some(&ref_v0),
-        Some(json!({"reason":"Verified synthetic payment reference","evidence_ids":[evidence_id]})),
-    )
-    .await;
-    assert_eq!(verify_st, StatusCode::OK);
-    assert_eq!(verified["state"], "VERIFIED");
-    assert_eq!(verified["kind"], "PAYMENT");
-    assert_eq!(
-        verify_ver.as_deref(),
-        Some(format!("\"v1:reference:{pay_ref_id}:1\"").as_str())
-    );
+    assert_eq!(missing_records, StatusCode::BAD_REQUEST);
     assert_eq!(
         request(&app, "/v1/references?limit=100", Some(&auditor))
             .await
@@ -3369,44 +3313,33 @@ async fn complete_api_contracts_real_database() {
         StatusCode::FORBIDDEN
     );
 
-    // 5. Payment observation & fail-closed default on unobserved dossier
-    let (obs_st, obs, obs_ver) = post_contract(
+    // 5. A payment observation cannot turn an unaccepted dossier into PAID,
+    // even when submitted by the finance approver with existing evidence.
+    let (obs_st, _, _) = post_contract(
         &app,
         &approver,
         &format!("/v1/dossiers/{dossier_id}/payment-observations"),
-        "w1-pay-obs-1",
+        "w5-pay-unaccepted",
         Some(&ver),
         Some(json!({
-            "reference_id": pay_ref_id,
-            "evidence_ids": [evidence_id],
-            "reason": "Observed treasury disbursement statement"
+            "reference_id":"00000000-0000-0000-0000-000000001200",
+            "evidence_ids":[evidence_id],
+            "reason":"Attempt observation on unaccepted dossier"
         })),
     )
     .await;
-    assert_eq!(obs_st, StatusCode::OK);
-    assert_eq!(obs["state"], "PAID");
-    assert_eq!(obs["confirmed_paid"]["amount"], "1000000");
-    assert_eq!(obs["confirmed_paid"]["currency"], "VND");
-    assert!(obs_ver.is_some());
-
-    let (paid_st, paid) = request(
-        &app,
-        &format!("/v1/dossiers/{dossier_id}/payment-status"),
-        Some(&requester),
-    )
-    .await;
-    assert_eq!(paid_st, StatusCode::OK);
-    assert_eq!(paid["state"], "PAID");
-    assert_eq!(paid["confirmed_paid"]["amount"], "1000000");
-
-    let (unk_st, unk) = request(
-        &app,
-        &format!("/v1/dossiers/{other_dossier_id}/payment-status"),
-        Some(&requester),
-    )
-    .await;
-    assert_eq!(unk_st, StatusCode::OK);
-    assert_eq!(unk["state"], "UNKNOWN");
+    assert_eq!(obs_st, StatusCode::FORBIDDEN);
+    for d in [&dossier_id, &other_dossier_id] {
+        let (status, payment) = request(
+            &app,
+            &format!("/v1/dossiers/{d}/payment-status"),
+            Some(&requester),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(payment["state"], "UNKNOWN");
+        assert!(payment.get("confirmed_paid").is_none());
+    }
 
     // All three kinds must fail closed when evidence and current checks are absent.
     // Exercise the real API revision/cancel path, not direct state updates.
