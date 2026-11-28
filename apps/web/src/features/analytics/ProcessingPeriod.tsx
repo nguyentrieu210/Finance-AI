@@ -1,0 +1,33 @@
+import {useEffect,useRef,useState} from 'react';
+type Attempt={event_type:string;finished_attempts:number;succeeded:number;unsuccessful:number;measured_attempts:number;elapsed_seconds:number};
+type Report={definition:string;start:string;end_exclusive:string;attempts:Attempt[];ocr:{runs:number;pages:number};cost_status:string};
+export function ProcessingPeriod(){
+ const [token,setToken]=useState(''),[start,setStart]=useState(''),[end,setEnd]=useState(''),[report,setReport]=useState<Report>(),[busy,setBusy]=useState(false),[status,setStatus]=useState('');
+ const active=useRef(false),abort=useRef<AbortController|null>(null);
+ useEffect(()=>()=>abort.current?.abort(),[]);
+ async function load(){
+  if(active.current||!token.trim())return;
+  const lo=new Date(start),hi=new Date(end);
+  if(!Number.isFinite(lo.getTime())||!Number.isFinite(hi.getTime())||lo>=hi||hi.getTime()>Date.now()||hi.getTime()-lo.getTime()>366*86400000){setStatus('Khoảng thời gian không hợp lệ.');return;}
+  active.current=true;setBusy(true);setReport(undefined);const c=new AbortController();abort.current=c;
+  try{
+   const q=new URLSearchParams({start:lo.toISOString(),end:hi.toISOString()});
+   const res=await fetch('/__diagnostics/dashboard/processing-period?'+q,{headers:{Authorization:'Bearer '+token.trim()},cache:'no-store',credentials:'omit',redirect:'error',signal:c.signal});
+   if(!res.ok)throw new Error('HTTP '+res.status);
+   const value=await res.json() as Report;
+   if(value.definition!=='processing_observed_v1'||!Array.isArray(value.attempts)||!value.ocr)throw new Error('Báo cáo không hợp lệ');
+   if(!c.signal.aborted){setReport(value);setStatus('Đã tải số liệu ghi nhận theo kỳ.');}
+  }catch(e){if(!c.signal.aborted)setStatus(e instanceof Error?e.message:'Lỗi kết nối');}
+  finally{active.current=false;if(!c.signal.aborted)setBusy(false);}
+ }
+ return <section><h3>Thông lượng Worker và OCR (Auditor)</h3>
+ <p>Chỉ tính các lần chạy đã kết thúc trong kỳ, có thể gồm nhiều lần thử lại. Thời gian trôi qua của attempt không phải CPU time, giờ công hoặc chi phí AI.</p>
+ <fieldset disabled={busy}><label>Token Auditor<input type="password" autoComplete="off" value={token} onChange={e=>{setToken(e.target.value);setReport(undefined);}}/></label>
+ <label>Từ (giờ thiết bị)<input type="datetime-local" value={start} onChange={e=>{setStart(e.target.value);setReport(undefined);}}/></label>
+ <label>Đến (không bao gồm)<input type="datetime-local" value={end} onChange={e=>{setEnd(e.target.value);setReport(undefined);}}/></label>
+ <button disabled={!token.trim()||!start||!end} onClick={()=>void load()}>Tải số liệu</button><button onClick={()=>{setToken('');setReport(undefined);setStatus('');}}>Xóa phiên</button></fieldset>
+ <p role="status">{status}</p>
+ {report&&<><p>{report.start} – {report.end_exclusive} (UTC)</p><p>OCR: {report.ocr.runs} lượt, {report.ocr.pages} trang. Chi phí: chưa có sổ chi phí xác minh.</p>
+ <div className="table-wrap"><table><thead><tr><th>Loại việc</th><th>Attempt kết thúc</th><th>Thành công</th><th>Không thành công</th><th>Đo được</th><th>Giây trôi qua</th></tr></thead><tbody>{report.attempts.map(x=><tr key={x.event_type}><td>{x.event_type}</td><td>{x.finished_attempts}</td><td>{x.succeeded}</td><td>{x.unsuccessful}</td><td>{x.measured_attempts}</td><td>{x.measured_attempts?x.elapsed_seconds:'—'}</td></tr>)}</tbody></table></div></>}
+ </section>;
+}
