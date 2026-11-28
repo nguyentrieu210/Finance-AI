@@ -238,7 +238,8 @@
         "risk_signal",
         "risk_decision",
         "waiver_revocation",
-        "risk_escalation_review"
+        "risk_escalation_review",
+        "risk_signal_finding"
       ],
       "invariants": "Exception scoped to result/revision/hash; separate approver and expiry."
     },
