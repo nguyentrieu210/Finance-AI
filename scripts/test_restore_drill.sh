@@ -51,10 +51,13 @@ SQL
 # hard-coded migration/table count. The migrator separately verifies every
 # embedded checksum before and after restore.
 inventory() {
-  docker exec "$cid" psql -X -A -t -U finance_migrator -d "$1" -v ON_ERROR_STOP=1 <<'SQL'
+  docker exec -i "$cid" psql -X -A -t -U finance_migrator -d "$1" -v ON_ERROR_STOP=1 <<'SQL'
 SELECT version||'|'||description||'|'||success||'|'||encode(checksum,'hex')
  FROM public._sqlx_migrations ORDER BY version;
-SELECT schemaname||'.'||tablename FROM pg_tables WHERE schemaname='finance' ORDER BY tablename;
+SELECT schemaname||'.'||tablename||'|'||tableowner FROM pg_tables WHERE schemaname='finance' ORDER BY tablename;
+SELECT p.oid::regprocedure::text||'|'||pg_get_userbyid(p.proowner)||'|'||p.prosecdef||'|'||COALESCE(p.proacl::text,'') FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='finance' ORDER BY p.oid::regprocedure::text;
+SELECT c.relname||'|'||c.relrowsecurity||'|'||c.relforcerowsecurity||'|'||COALESCE(c.relacl::text,'') FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='finance' AND c.relkind IN ('r','p') ORDER BY c.relname;
+SELECT tablename||'|'||policyname||'|'||roles::text||'|'||cmd||'|'||COALESCE(qual,'')||'|'||COALESCE(with_check,'') FROM pg_policies WHERE schemaname='finance' ORDER BY tablename,policyname;
 SQL
 }
 inventory finance_restore_source > "$work/source.inventory"
@@ -63,12 +66,12 @@ expected_migrations="$(find migrations -maxdepth 1 -type f -name '*.sql' | wc -l
 actual_migrations="$(docker exec "$cid" psql -X -A -t -U finance_migrator -d finance_restore_source -c 'SELECT count(*) FROM public._sqlx_migrations WHERE success')"
 test "$actual_migrations" -eq "$expected_migrations"
 
-docker exec "$cid" pg_dump -U finance_migrator -d finance_restore_source -Fc --no-owner > "$work/finance.dump"
+docker exec "$cid" pg_dump -U finance_migrator -d finance_restore_source -Fc > "$work/finance.dump"
 test -s "$work/finance.dump"
 test "$(stat -c %s "$work/finance.dump")" -lt 67108864
 
 docker exec "$cid" createdb -U finance_migrator finance_restore
-docker exec -i "$cid" pg_restore -U finance_migrator -d finance_restore --no-owner --exit-on-error < "$work/finance.dump"
+docker exec -i "$cid" pg_restore -U finance_migrator -d finance_restore --exit-on-error < "$work/finance.dump"
 
 # A restored SQLx ledger must be accepted without replaying already-applied migrations.
 FINANCE_MIGRATION_DATABASE_URL="$restore_url" "$migrator" --apply
