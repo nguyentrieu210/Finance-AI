@@ -29,11 +29,11 @@ impl Config {
         if env::var("FINANCE_KNOWLEDGE_SYNTHETIC_ENABLED").as_deref() != Ok("1") {
             return Err(Error::Disabled);
         }
-        let raw = env::var("FINANCE_KNOWLEDGE_SYNTHETIC_ENDPOINT")
-            .map_err(|_| Error::Configuration)?;
+        let raw =
+            env::var("FINANCE_KNOWLEDGE_SYNTHETIC_ENDPOINT").map_err(|_| Error::Configuration)?;
         let endpoint = parse_endpoint(&raw)?;
-        let model = env::var("FINANCE_KNOWLEDGE_SYNTHETIC_MODEL")
-            .map_err(|_| Error::Configuration)?;
+        let model =
+            env::var("FINANCE_KNOWLEDGE_SYNTHETIC_MODEL").map_err(|_| Error::Configuration)?;
         if model.trim().is_empty() || model.len() > 128 || model.chars().any(char::is_control) {
             return Err(Error::Configuration);
         }
@@ -228,8 +228,8 @@ fn embedding_report(raw: &[u8], model: &str) -> Result<EmbeddingReport, Error> {
 
 pub(super) async fn embed_fixture() -> Result<EmbeddingReport, Error> {
     let config = Config::load()?;
-    let model = env::var("FINANCE_KNOWLEDGE_SYNTHETIC_EMBED_MODEL")
-        .map_err(|_| Error::Configuration)?;
+    let model =
+        env::var("FINANCE_KNOWLEDGE_SYNTHETIC_EMBED_MODEL").map_err(|_| Error::Configuration)?;
     if model.trim().is_empty() || model.len() > 128 || model.chars().any(char::is_control) {
         return Err(Error::Configuration);
     }
