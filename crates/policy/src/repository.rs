@@ -364,3 +364,94 @@ pub async fn configuration(
     tx.commit().await?;
     Ok(row)
 }
+
+#[derive(sqlx::FromRow)]
+struct ImpactRow {
+    dossier_id: Uuid,
+    revision_id: Uuid,
+    dossier_version: i64,
+    dossier_state: String,
+    binding: String,
+}
+
+#[derive(Serialize)]
+pub struct ImpactItem {
+    pub dossier_id: Uuid,
+    pub revision_id: Uuid,
+    pub dossier_version: i64,
+    pub dossier_state: String,
+    pub binding: String,
+    pub action: crate::impact::Action,
+}
+
+#[derive(Serialize)]
+pub struct ImpactPage {
+    pub items: Vec<ImpactItem>,
+    pub next_after: Option<Uuid>,
+}
+
+pub async fn impact(
+    pool: &PgPool,
+    proof: &AuthenticatedCommand,
+    policy: Uuid,
+    after: Uuid,
+    limit: i64,
+) -> Result<Option<ImpactPage>, AppError> {
+    if policy.is_nil() || !(1..=100).contains(&limit) {
+        return Err(AppError::InvalidInput);
+    }
+    let (t, c, a) = binding(proof)?;
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    require_role(&mut tx, proof.context(), Role::FinanceApprover)
+        .await
+        .map_err(grant)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM finance.policy_version WHERE tenant_id=$1 AND company_id=$2 AND id=$3)",
+    )
+    .bind(t)
+    .bind(c)
+    .bind(policy)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !exists {
+        recheck_authenticated(&mut tx, Some(proof)).await?;
+        tx.commit().await?;
+        return Ok(None);
+    }
+    let rows = sqlx::query_as::<_, ImpactRow>(
+        "SELECT * FROM finance.runtime_policy_impact($1,$2,$3,$4,$5,$6)",
+    )
+    .bind(t)
+    .bind(c)
+    .bind(a)
+    .bind(policy)
+    .bind(after)
+    .bind(i32::try_from(limit + 1).map_err(|_| AppError::InvalidInput)?)
+    .fetch_all(&mut *tx)
+    .await?;
+    let more = rows.len() > limit as usize;
+    let mut items = Vec::new();
+    for row in rows.into_iter().take(limit as usize) {
+        let state = crate::impact::State::parse(&row.dossier_state).ok_or(AppError::Conflict)?;
+        if !matches!(row.binding.as_str(), "SEALED" | "CHECKED" | "UNBOUND_KIND") {
+            return Err(AppError::Conflict);
+        }
+        items.push(ImpactItem {
+            dossier_id: row.dossier_id,
+            revision_id: row.revision_id,
+            dossier_version: row.dossier_version,
+            dossier_state: row.dossier_state,
+            binding: row.binding,
+            action: crate::impact::action_for(state),
+        });
+    }
+    let next_after = if more {
+        items.last().map(|item| item.dossier_id)
+    } else {
+        None
+    };
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    tx.commit().await?;
+    Ok(Some(ImpactPage { items, next_after }))
+}
