@@ -92,3 +92,20 @@ pub(super) async fn company_review_period(
         Err(e)=>error(dossiers::status(e),correlation),
     }
 }
+
+pub(super) async fn company_operations(
+    State(state):State<Arc<OrganizationState>>,headers:HeaderMap,
+)->Response{
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await{
+        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    };
+    match finance_workflow::analytics::company_operations(&state.runtime,&proof).await{
+        Ok(report)=>{
+            let mut response=Json(report).into_response();
+            response.headers_mut().insert(header::CACHE_CONTROL,HeaderValue::from_static("no-store"));
+            response
+        },
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}
