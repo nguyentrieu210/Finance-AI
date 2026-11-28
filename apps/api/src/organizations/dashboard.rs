@@ -61,3 +61,34 @@ pub(super) async fn get(
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response
 }
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ReviewPeriodQuery {
+    start:String,
+    end:String,
+}
+pub(super) async fn company_review_period(
+    State(state):State<Arc<OrganizationState>>,
+    headers:HeaderMap,
+    query:Result<Query<ReviewPeriodQuery>,QueryRejection>,
+)->Response{
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await{
+        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    };
+    let Ok(Query(q))=query else{return error(StatusCode::BAD_REQUEST,correlation);};
+    if q.start.len()>64||q.end.len()>64{return error(StatusCode::BAD_REQUEST,correlation);}
+    let (Ok(start),Ok(end))=(chrono::DateTime::parse_from_rfc3339(&q.start),chrono::DateTime::parse_from_rfc3339(&q.end)) else{return error(StatusCode::BAD_REQUEST,correlation);};
+    let (start,end)=(start.with_timezone(&chrono::Utc),end.with_timezone(&chrono::Utc));
+    match finance_workflow::analytics::company_review_period(&state.runtime,&proof,start,end).await{
+        Ok(counts)=>{
+            #[derive(serde::Serialize)]
+            struct Report{start:String,end_exclusive:String,counts:finance_workflow::analytics::ReviewPeriod,definition:&'static str}
+            let mut response=Json(Report{start:start.to_rfc3339(),end_exclusive:end.to_rfc3339(),counts,definition:"recorded_review_decisions_v1"}).into_response();
+            response.headers_mut().insert(header::CACHE_CONTROL,HeaderValue::from_static("no-store"));
+            response
+        },
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}
