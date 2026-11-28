@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { EvidenceViewer } from './EvidenceViewer';
+import { PolicyRecheck } from './PolicyRecheck';
 import type { components } from '../../generated/api';
 
 type Check = components['schemas']['CheckResult'];
@@ -87,6 +88,7 @@ export function Checks({ dossierId, version, token }: { dossierId: string; versi
 
   return <section aria-label="Kết quả kiểm tra hồ sơ">
     <h4>Kết quả kiểm tra hồ sơ</h4>
+    <PolicyRecheck key={dossierId+':'+version} dossierId={dossierId} version={version} token={token}/>
     <p>Chỉ hiển thị chẩn đoán sandbox đã lưu, không phải phê duyệt tài chính.</p>
     <div className="actions"><button disabled={busy || ackBusy || uncertain} onClick={() => load()}>Tải kết quả kiểm tra</button>
       <button disabled={busy || ackBusy || uncertain || !cursor} onClick={() => load(cursor)}>Trang kiểm tra tiếp</button></div>
