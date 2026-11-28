@@ -635,6 +635,7 @@ pub fn router(state: OrganizationState) -> Router {
         .route("/v1/dashboard", get(dashboard::get))
         .route("/__diagnostics/dashboard/company-review-period", get(dashboard::company_review_period))
         .route("/__diagnostics/dashboard/company-operations", get(dashboard::company_operations))
+        .route("/__diagnostics/dashboard/company-review-period/export", get(dashboard::export_review_period))
         .route(
             "/__diagnostics/dossiers/{dossier_id}/policy-recheck",
             get(checks::policy_recheck),
