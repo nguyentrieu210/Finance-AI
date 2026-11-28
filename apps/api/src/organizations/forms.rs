@@ -270,3 +270,19 @@ pub(super) async fn migration_preview(
         Err(e)=>error(dossiers::status(e),correlation),
     }
 }
+
+pub(super) async fn sealed_form(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    Path((dossier,snapshot)): Path<(Uuid,Uuid)>,
+) -> Response {
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await {
+        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    };
+    match repository::sealed_form(&state.runtime,&proof,dossier,snapshot).await {
+        Ok(Some(result))=>private_json(result),
+        Ok(None)=>error(StatusCode::NOT_FOUND,correlation),
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}
