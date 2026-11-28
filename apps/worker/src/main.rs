@@ -250,7 +250,7 @@ fn validate_receipt(
 async fn invoke_adapter(
     config: &Config,
     lease: Lease,
-    material: Option<Vec<u8>>,
+    material: Option<&mut render_material::Material>,
 ) -> Result<Receipt, RunFailure> {
     let scope = lease.scope();
     let mut command = Command::new(&config.adapter);
@@ -289,12 +289,7 @@ async fn invoke_adapter(
     let stdin = child.stdin.take();
     let operation = async move {
         if let (Some(mut stdin), Some(material)) = (stdin, material) {
-            use tokio::io::AsyncWriteExt;
-            stdin
-                .write_all(&material)
-                .await
-                .map_err(|_| RunFailure::Transient)?;
-            stdin.shutdown().await.map_err(|_| RunFailure::Transient)?;
+            material.send(scope,&mut stdin).await?;
         }
         let mut bytes = Vec::new();
         let mut bounded = stdout.take((MAX_RECEIPT_BYTES + 1) as u64);
@@ -328,8 +323,7 @@ async fn render_with_heartbeat(
     let mut adapter = Box::pin(async {
         if config.artifact_root.is_some() {
             let mut material = render_material::load(pool, lease).await?;
-            let payload = std::mem::take(&mut material.payload);
-            let receipt = invoke_adapter(config, lease, Some(payload)).await?;
+            let receipt = invoke_adapter(config, lease, Some(&mut material)).await?;
             material.check_receipt(&receipt)?;
             Ok(receipt)
         } else {
