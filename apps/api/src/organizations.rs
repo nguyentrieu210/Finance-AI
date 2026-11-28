@@ -786,6 +786,7 @@ pub fn router(state: OrganizationState) -> Router {
             "/v1/risks/{item_id}/resolve",
             axum::routing::post(risks::resolve_risk),
         )
+        .route("/__diagnostics/risks/{item_id}/decision", axum::routing::post(risks::decide_risk))
         .route(
             "/v1/dossiers/{dossier_id}/waivers",
             get(risks::list_waivers).post(risks::request_waiver),
