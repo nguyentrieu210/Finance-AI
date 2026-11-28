@@ -12,3 +12,11 @@ SPEC plan uses G02/G03/G04/G05 and a DAG, not a Wave 5. This is an execution gro
 | W5.6 | Pilot preparation | G04 technical evidence and representative corpus, finance/security signoff before G04 |
 
 First increment: restore retains table/function owner and ACL rather than --no-owner; inventory reads stdin correctly and compares RLS flags/policies. Mandatory Foundation steps independently collect Rust format/build/lint/test and frontend/database results without treating any failed step as success. Added real DB privilege assertions for recent runtime and worker entrypoints, forced RLS and immutable receipt grants. Added mandatory synthetic Ed25519 anchor regression. These changes are authored but not executed on the new HEAD yet. PR27 Foundation run 46183690579 was queued at inspection. PR28 is draft. No task is marked DONE or production-ready. X01/X02/X03 and G05 remain blocked by approved DO/ERP contracts, sandbox and owner evidence; no real provider, financial release or live cutover authorized.
+
+## Capacity and browser increment
+
+- Real disposable PostgreSQL fixture: 50 distinct requester memberships and 10,000 dossiers (200 per requester), distributed across PAYMENT, ADVANCE and SETTLEMENT.
+- Authenticated in-process HTTP router probe: 50 concurrent users, 250 read samples, 50 create samples and 50 idempotent replays. Verify scoped list results and cross-owner denial; SQL checks exact persisted mutations, audit and outbox counts.
+- Report nearest-rank p95 and compare with NFR-002 targets (500 ms read / 1 s mutation), without claiming staging acceptance. This excludes network/TLS and uses CI hardware and synthetic credentials.
+- Browser creation covers all three kinds; metadata upload remains one synthetic case. Full three-kind lifecycle and real provider/corpus acceptance remain open.
+- Capacity fixture runs after existing functional checks, so their expected counts are not polluted. Results pending same-HEAD Foundation execution.
