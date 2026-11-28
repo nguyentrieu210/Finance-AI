@@ -357,7 +357,7 @@ pub async fn request_waiver(
         return Ok(row);
     }
     let target:Option<(Uuid,String,Uuid,Vec<u8>)>=sqlx::query_as(
-        "SELECT r.revision_id,x.rule_key,r.id,r.input_hash FROM finance.check_result x JOIN finance.check_run r ON (r.tenant_id,r.company_id,r.id)=(x.tenant_id,x.company_id,x.run_id) JOIN finance.dossier d ON (d.tenant_id,d.company_id,d.id)=(r.tenant_id,r.company_id,r.dossier_id) JOIN finance.dossier_revision dr ON (dr.tenant_id,dr.company_id,dr.id)=(r.tenant_id,r.company_id,r.revision_id) JOIN finance.rule_version rv ON rv.tenant_id=r.tenant_id AND rv.company_id=r.company_id AND rv.policy_id=r.policy_id AND rv.rule_key=x.rule_key AND rv.state='PUBLISHED' WHERE x.tenant_id=$1 AND x.company_id=$2 AND x.id=$3 AND r.dossier_id=$4 AND d.owner_id=$5 AND d.version=$6 AND dr.number=d.revision AND r.dossier_version=d.version AND x.outcome='FAIL' AND rv.waivable",
+        "SELECT r.revision_id,x.rule_key,r.id,r.input_hash FROM finance.check_result x JOIN finance.check_run r ON (r.tenant_id,r.company_id,r.id)=(x.tenant_id,x.company_id,x.run_id) JOIN finance.dossier d ON (d.tenant_id,d.company_id,d.id)=(r.tenant_id,r.company_id,r.dossier_id) JOIN finance.dossier_revision dr ON (dr.tenant_id,dr.company_id,dr.id)=(r.tenant_id,r.company_id,r.revision_id) JOIN finance.rule_version rv ON rv.tenant_id=r.tenant_id AND rv.company_id=r.company_id AND rv.policy_id=r.policy_id AND (rv.rule_key=x.rule_key OR 'dsl.'||rv.rule_key=x.rule_key) AND rv.state='PUBLISHED' AND (x.rule_version IS NULL OR rv.version=x.rule_version) WHERE x.tenant_id=$1 AND x.company_id=$2 AND x.id=$3 AND r.dossier_id=$4 AND d.owner_id=$5 AND d.version=$6 AND dr.number=d.revision AND r.dossier_version=d.version AND x.outcome='FAIL' AND rv.waivable AND NOT EXISTS(SELECT 1 FROM finance.check_run newer WHERE (newer.tenant_id,newer.company_id,newer.dossier_id,newer.revision_id,newer.dossier_version)=(r.tenant_id,r.company_id,r.dossier_id,r.revision_id,r.dossier_version) AND (newer.created_at,newer.id)>(r.created_at,r.id))",
     ).bind(t).bind(c).bind(result).bind(dossier).bind(a).bind(expected).fetch_optional(&mut *tx).await?;
     let Some((revision, rule_key, run, input_hash)) = target else {
         return Err(Error::Conflict);
@@ -426,12 +426,13 @@ pub async fn decide_waiver(
         return Err(Error::InvalidInput);
     }
     let now = proof.context().occurred_at;
-    let expiry = match (decision, expires) {
-        ("APPROVED", Some(x)) if x > now && x <= now + chrono::Duration::days(365) => x,
-        ("REJECTED", None) => now,
+    // Hash caller-supplied expiry only. Rejected commands have no expiry
+    // argument; exact replays must not depend on the current server clock.
+    let exp = match (decision, expires) {
+        ("APPROVED", Some(x)) => x.to_rfc3339(),
+        ("REJECTED", None) => String::new(),
         _ => return Err(Error::InvalidInput),
     };
-    let exp = expiry.to_rfc3339();
     let expected_bytes = expected.to_be_bytes();
     let mut ev_bytes = Vec::new();
     for e in &ev {
@@ -464,7 +465,15 @@ pub async fn decide_waiver(
         tx.commit().await?;
         return Ok(row);
     }
-    let binding:Option<(Uuid,Uuid)>=sqlx::query_as("SELECT w.revision_id,w.requester_id FROM finance.waiver w JOIN finance.dossier d ON (d.tenant_id,d.company_id,d.id)=(w.tenant_id,w.company_id,w.dossier_id) WHERE w.tenant_id=$1 AND w.company_id=$2 AND w.id=$3 AND w.dossier_id=$4 AND w.state='REQUESTED' AND d.version=$5 FOR UPDATE OF w")
+    let effective_expiry = match (decision, expires) {
+        ("APPROVED", Some(x)) if x > now && x <= now + chrono::Duration::days(365) => x.to_rfc3339(),
+        ("REJECTED", None) => now.to_rfc3339(),
+        _ => return Err(Error::InvalidInput),
+    };
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
+        .bind(format!("finance.dossier/v1/{t}/{c}/{dossier}"))
+        .execute(&mut *tx).await?;
+    let binding:Option<(Uuid,Uuid)>=sqlx::query_as("SELECT w.revision_id,w.requester_id FROM finance.waiver w JOIN finance.dossier d ON (d.tenant_id,d.company_id,d.id)=(w.tenant_id,w.company_id,w.dossier_id) WHERE w.tenant_id=$1 AND w.company_id=$2 AND w.id=$3 AND w.dossier_id=$4 AND w.state='REQUESTED' AND d.version=$5 AND EXISTS(SELECT 1 FROM finance.dossier_revision dr WHERE (dr.tenant_id,dr.company_id,dr.id,dr.dossier_id,dr.number)=(w.tenant_id,w.company_id,w.revision_id,w.dossier_id,d.revision)) AND EXISTS(SELECT 1 FROM finance.check_run cr WHERE (cr.tenant_id,cr.company_id,cr.id,cr.input_hash,cr.dossier_version)=(w.tenant_id,w.company_id,w.run_id,w.input_hash,d.version) AND NOT EXISTS(SELECT 1 FROM finance.check_run newer WHERE (newer.tenant_id,newer.company_id,newer.dossier_id,newer.revision_id,newer.dossier_version)=(cr.tenant_id,cr.company_id,cr.dossier_id,cr.revision_id,cr.dossier_version) AND (newer.created_at,newer.id)>(cr.created_at,cr.id))) FOR UPDATE OF w")
         .bind(t).bind(c).bind(waiver).bind(dossier).bind(expected).fetch_optional(&mut *tx).await?;
     let Some((revision, requester)) = binding else {
         return Err(Error::Conflict);
@@ -476,7 +485,7 @@ pub async fn decide_waiver(
         return Err(Error::InvalidInput);
     }
     sqlx::query("UPDATE finance.waiver SET state=$4,approver_id=$5,expires_at=$6::text::timestamptz,decision_reason=$7,decision_evidence_ids=$8 WHERE tenant_id=$1 AND company_id=$2 AND id=$3")
-        .bind(t).bind(c).bind(waiver).bind(decision).bind(a).bind(&exp).bind(reason).bind(&ev).execute(&mut *tx).await?;
+        .bind(t).bind(c).bind(waiver).bind(decision).bind(a).bind(&effective_expiry).bind(reason).bind(&ev).execute(&mut *tx).await?;
     let command: Uuid = proof.context().command.into();
     let correlation: Uuid = proof.context().correlation.into();
     sqlx::query("INSERT INTO finance.audit_event(tenant_id,company_id,id,actor_id,command_id,correlation_id,resource_id,action) VALUES($1,$2,$3,$4,$3,$5,$6,'WAIVER_DECIDED')")
