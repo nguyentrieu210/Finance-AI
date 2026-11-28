@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { type Config } from '../financial/financeClient';
 import { KnowledgeModelProbe } from './KnowledgeModelProbe';
+import { RagDraft } from './RagDraft';
 
 type Item = {
   id: string; policy_id: string; base_version: number; target_clause: string;
@@ -115,6 +116,7 @@ export function PolicyProposals({ token, config }: {token: string; config: Confi
   return <section className="space-y-2">
     <h4>Đề xuất thay đổi chính sách</h4>
     <KnowledgeModelProbe token={token}/>
+    {config.state==='PUBLISHED' && <RagDraft key={config.id+':'+config.version} token={token} config={config} onSubmitted={()=>{setItems(null);setCursor(null);setSelected('');setProvenance(null);}}/>}
     {config.state === 'PUBLISHED' && <fieldset disabled={busy} className="space-y-2">
       <label>Điều khoản nguồn<select value={clauseId} onChange={e => {setClauseId(e.target.value);setQuote('');}}>
         <option value="">Chọn điều khoản</option>{config.clauses.map(c => <option key={c.id} value={c.id}>{c.key}</option>)}
