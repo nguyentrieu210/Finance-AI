@@ -667,3 +667,24 @@ pub async fn review_escalation(
     tx.commit().await?;
     Ok(id)
 }
+
+#[derive(serde::Serialize,sqlx::FromRow)]
+pub struct EscalationItem{
+    pub id:Uuid,
+    pub code:String,
+    pub severity:String,
+    pub evidence_ids:Vec<Uuid>,
+    pub reviewed:bool,
+}
+pub async fn escalation_queue(pool:&sqlx::PgPool,proof:&AuthenticatedCommand,after:Option<Uuid>,limit:i32)->Result<Vec<EscalationItem>,Error>{
+    if !(1..=100).contains(&limit){return Err(Error::InvalidInput);}
+    let(t,c,a)=binding(proof)?;
+    let mut tx=scoped_transaction(pool,proof.context()).await?;
+    require_role(&mut tx,proof.context(),Role::FinanceApprover).await.map_err(grant)?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    let rows=sqlx::query_as::<_,EscalationItem>("SELECT * FROM finance.runtime_escalation_queue($1,$2,$3,$4,$5)")
+        .bind(t).bind(c).bind(a).bind(after).bind(limit).fetch_all(&mut *tx).await?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    tx.commit().await?;
+    Ok(rows)
+}
