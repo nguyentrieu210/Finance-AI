@@ -16,6 +16,11 @@ type Assessment = {
   business_day: string; outcome: string; missing_documents: string[];
   assessed_at: string; still_current: boolean;
 };
+type RulePreview = {
+  event_id: string; dossier_version: number; policy_id: string | null;
+  policy_version: number | null; status: string; evaluated_at: string; revision_matches: boolean;
+  results: {id: string; version: number; outcome: string; evidence: string[]; detail: string}[];
+};
 const outcomes: Record<string, string> = {
   STALE_REVISION: 'Phiên bản đã thay đổi',
   RECONCILE_REQUIRED: 'Cần đối soát',
@@ -30,6 +35,7 @@ export function PolicyRecheck({ dossierId, version, token }: {
 }) {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [assessment, setAssessment] = useState<Assessment | null>(null);
+  const [preview, setPreview] = useState<RulePreview | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [job, setJob] = useState<string | null>(null);
@@ -48,6 +54,7 @@ export function PolicyRecheck({ dossierId, version, token }: {
       if (!submit) {
         setNotice(null);
         setAssessment(null);
+        setPreview(null);
         setJob(null);
         setJobState(null);
         const res = await fetch('/__diagnostics/dossiers/' + encodeURIComponent(dossierId) + '/policy-recheck', {
@@ -67,6 +74,15 @@ export function PolicyRecheck({ dossierId, version, token }: {
         if (controller.signal.aborted) return;
         if (result && !Array.isArray(result.missing_documents)) throw new Error('Kết quả đánh giá không hợp lệ.');
         setAssessment(result);
+        const ruleResponse = await fetch('/__diagnostics/dossiers/' + encodeURIComponent(dossierId) + '/policy-rule-preview', {
+          headers: {Authorization: 'Bearer ' + token}, credentials: 'omit', cache: 'no-store',
+          redirect: 'error', signal: controller.signal,
+        });
+        if (!ruleResponse.ok) throw new Error('Không tải được kết quả Rule Engine (HTTP ' + ruleResponse.status + ').');
+        const rules = await ruleResponse.json() as RulePreview | null;
+        if (controller.signal.aborted) return;
+        if (rules && !Array.isArray(rules.results)) throw new Error('Kết quả Rule Engine không hợp lệ.');
+        setPreview(rules);
         setMessage(!data ? 'Không có thông báo thay đổi chính sách cho phiên bản hiện tại.' :
           data.can_run ? 'Có thể yêu cầu kiểm tra lại bằng chính sách đang hiệu lực.' :
           'Không thể tự chạy lại trên trạng thái hiện tại. Cần đối soát hoặc kiểm tra kết quả hiện có.');
@@ -142,6 +158,16 @@ export function PolicyRecheck({ dossierId, version, token }: {
         <p role="status">Kết quả lịch sử, không còn xác nhận cho phiên bản hiện tại.</p>}
       {assessment.missing_documents.length > 0 && <p>Chứng từ cần bổ sung/kiểm tra: {assessment.missing_documents.join(', ')}</p>}
       <p>Đây là đánh giá cấu trúc, không phải kết quả kiểm tra tài chính đầy đủ hoặc phê duyệt.</p>
+    </div>}
+    {preview && <div className="space-y-1">
+      <h4>Kết quả mô phỏng Rule Engine tự động</h4>
+      <p>{preview.status} · {preview.evaluated_at} · Chính sách {preview.policy_id ?? '—'} · v{preview.policy_version ?? '—'}</p>
+      {(!preview.revision_matches || preview.dossier_version !== version || preview.event_id !== notice?.event_id) && <p>Phiên bản không còn khớp.</p>}
+      <p>Kết quả lịch sử tại thời điểm chạy; không xác nhận số dư hiện tại hoặc thay thế preflight chính thức.</p>
+      {preview.results.length > 0 && <div className="table-wrap"><table>
+        <thead><tr><th>Quy tắc</th><th>Phiên bản</th><th>Kết quả</th><th>Mã lý do</th><th>Bằng chứng</th></tr></thead>
+        <tbody>{preview.results.map(row=><tr key={row.id}><td>{row.id}</td><td>{row.version}</td><td>{row.outcome}</td><td>{row.detail}</td><td>{row.evidence.join(', ')}</td></tr>)}</tbody>
+      </table></div>}
     </div>}
     {notice?.can_run && <button disabled={busy || !!job || notice.dossier_version !== version} onClick={()=>void run(true)}>Yêu cầu chạy lại kiểm tra</button>}
     {job && <p>Mã công việc: <code>{job}</code> · {jobState}</p>}
