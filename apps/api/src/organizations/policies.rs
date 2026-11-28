@@ -473,3 +473,25 @@ pub(super) async fn impact(
         Err(e) => error(dossiers::status(e), correlation),
     }
 }
+
+pub(super) async fn recheck_queue(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(proof) => proof,
+        Err(status) => return error(status, correlation),
+    };
+    match repository::recheck_queue(&state.runtime, &proof, id).await {
+        Ok(items) => {
+            let mut response = Json(items).into_response();
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            response
+        }
+        Err(e) => error(dossiers::status(e), correlation),
+    }
+}
