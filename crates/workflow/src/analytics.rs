@@ -149,3 +149,71 @@ pub async fn dashboard_counts(
         },
     ))
 }
+
+#[derive(Clone, Debug, Eq, PartialEq, sqlx::FromRow)]
+pub struct OperationalCounts {
+    pub as_of: String,
+    pub pending_cases: i64,
+    pub oldest_pending_update_seconds: Option<i64>,
+    pub current_check_cases: i64,
+    pub missing_current_check_cases: i64,
+    pub applicable_rules: i64,
+    pub evidenced_decisive_rules: i64,
+    pub unknown_or_error_rules: i64,
+    pub not_applicable_rules: i64,
+}
+
+/// Owner-scoped operational read. Age is time since the last dossier
+/// update, not active handling time. Missing current checks are explicit.
+pub async fn operational_counts(
+    pool: &PgPool,
+    proof: &AuthenticatedCommand,
+) -> Result<OperationalCounts, Error> {
+    let ResourceScope::Company(CompanyScope { tenant, company }) = proof.context().scope else {
+        return Err(Error::Forbidden);
+    };
+    let Principal::User(actor) = proof.context().actor else {
+        return Err(Error::Forbidden);
+    };
+    let (t, c, a): (Uuid, Uuid, Uuid) = (tenant.into(), company.into(), actor.into());
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    require_role(&mut tx, proof.context(), Role::Requester)
+        .await
+        .map_err(|e| match e {
+            GrantError::Forbidden => Error::Forbidden,
+            GrantError::Database(e) => Error::Database(e),
+        })?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let counts = sqlx::query_as::<_, OperationalCounts>(
+        "WITH owned AS (
+          SELECT d.id,d.status,d.updated_at,d.version,dr.id AS revision_id
+          FROM finance.dossier d JOIN finance.dossier_revision dr
+            ON (dr.tenant_id,dr.company_id,dr.dossier_id,dr.number)=(d.tenant_id,d.company_id,d.id,d.revision)
+          WHERE (d.tenant_id,d.company_id,d.owner_id)=($1,$2,$3)
+          AND d.status IN ('DRAFT','PROCESSING','NEEDS_INPUT','REVIEWABLE')
+        ), latest AS (
+          SELECT o.*,run.id AS run_id FROM owned o LEFT JOIN LATERAL (
+           SELECT cr.id FROM finance.check_run cr
+           WHERE (cr.tenant_id,cr.company_id,cr.dossier_id,cr.revision_id,cr.dossier_version,cr.actor_id)=($1,$2,o.id,o.revision_id,o.version,$3)
+           ORDER BY cr.created_at DESC,cr.id DESC LIMIT 1
+          ) run ON true
+        ), queue AS (
+          SELECT count(*) AS pending_cases,
+            max(greatest(0,extract(epoch FROM statement_timestamp()-updated_at)::bigint)) AS oldest_pending_update_seconds,
+            count(run_id) AS current_check_cases,count(*) FILTER (WHERE run_id IS NULL) AS missing_current_check_cases
+          FROM latest
+        ), rules AS (
+          SELECT count(*) FILTER (WHERE x.outcome<>'NOT_APPLICABLE') AS applicable_rules,
+            count(*) FILTER (WHERE x.outcome IN ('PASS','FAIL') AND cardinality(x.evidence_ids)>0) AS evidenced_decisive_rules,
+            count(*) FILTER (WHERE x.outcome IN ('UNKNOWN','ERROR') OR (x.outcome IN ('PASS','FAIL') AND cardinality(x.evidence_ids)=0)) AS unknown_or_error_rules,
+            count(*) FILTER (WHERE x.outcome='NOT_APPLICABLE') AS not_applicable_rules
+          FROM latest l JOIN finance.check_result x
+           ON (x.tenant_id,x.company_id,x.run_id)=($1,$2,l.run_id)
+          WHERE x.rule_key LIKE 'dsl.%'
+        ) SELECT to_char(statement_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS as_of,
+          queue.*,rules.* FROM queue CROSS JOIN rules",
+    ).bind(t).bind(c).bind(a).fetch_one(&mut *tx).await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    tx.commit().await?;
+    Ok(counts)
+}
