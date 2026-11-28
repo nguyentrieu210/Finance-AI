@@ -175,7 +175,8 @@
         "policy_critical_field",
         "policy_recheck_event",
         "policy_recheck_item",
-        "policy_recheck_assessment"
+        "policy_recheck_assessment",
+        "policy_rule_preview"
       ],
       "invariants": "Immutable published versions, maker-checker, effective range."
     },
@@ -186,7 +187,9 @@
         "knowledge_chunk",
         "policy_lexical_chunk",
         "policy_change_proposal",
-        "policy_change_review"
+        "policy_change_review",
+        "knowledge_model_approval",
+        "policy_semantic_chunk"
       ],
       "invariants": "Approved source/version only; embedding provenance."
     },
