@@ -814,6 +814,7 @@ pub fn router(state: OrganizationState) -> Router {
             axum::routing::post(integration::record_payment_observation),
         )
         .route("/v1/reconciliation", get(integration::list_reconciliation))
+        .route("/__diagnostics/integration/erp-stage-receipts", get(integration::erp_stage_receipts))
         .route(
             "/v1/reconciliation/{item_id}",
             get(integration::get_reconciliation),
