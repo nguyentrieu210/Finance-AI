@@ -455,3 +455,43 @@ pub async fn impact(
     tx.commit().await?;
     Ok(Some(ImpactPage { items, next_after }))
 }
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct RecheckItem {
+    pub event_id: Uuid,
+    pub dossier_id: Uuid,
+    pub revision_id: Uuid,
+    pub dossier_version: i64,
+    pub dossier_state: String,
+    pub action: String,
+    pub event_type: String,
+    pub recorded_at: String,
+}
+
+pub async fn recheck_queue(
+    pool: &PgPool,
+    proof: &AuthenticatedCommand,
+    policy: Uuid,
+) -> Result<Vec<RecheckItem>, AppError> {
+    if policy.is_nil() {
+        return Err(AppError::InvalidInput);
+    }
+    let (t, c, a) = binding(proof)?;
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    require_role(&mut tx, proof.context(), Role::FinanceApprover)
+        .await
+        .map_err(grant)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let items = sqlx::query_as::<_, RecheckItem>(
+        "SELECT * FROM finance.runtime_policy_recheck_queue($1,$2,$3,$4,100)",
+    )
+    .bind(t)
+    .bind(c)
+    .bind(a)
+    .bind(policy)
+    .fetch_all(&mut *tx)
+    .await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    tx.commit().await?;
+    Ok(items)
+}
