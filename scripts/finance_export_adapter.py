@@ -58,9 +58,9 @@ def relationship_target(name, target, members):
     require(not resolved.startswith("../") and resolved != ".." and resolved in members)
 
 
-def deterministic_entry(name, data, archive):
+def deterministic_entry(name, data, archive, compression=zipfile.ZIP_DEFLATED):
     entry = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
-    entry.compress_type = zipfile.ZIP_DEFLATED
+    entry.compress_type = compression
     entry.create_system = 3
     entry.external_attr = 0o600 << 16
     archive.writestr(entry, data)
@@ -217,9 +217,9 @@ def main():
     write_originals(directory, m, payload["originals"])
     put(directory/"evidence-manifest.json",json.dumps(m,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode())
     names=sorted(x.name for x in directory.iterdir())
-    with zipfile.ZipFile(directory/"bundle.zip","x",zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(directory/"bundle.zip","x",zipfile.ZIP_STORED,allowZip64=False) as z:
         for filename in names:
-            deterministic_entry(filename,(directory/filename).read_bytes(),z)
+            deterministic_entry(filename,(directory/filename).read_bytes(),z,zipfile.ZIP_STORED)
     names.append("bundle.zip")
     artifacts=[]
     for filename in sorted(names):
