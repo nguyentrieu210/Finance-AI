@@ -2,6 +2,7 @@
 //! Synthetic-only domain prototype. No authorization, durable mutation or production claim.
 pub mod bridge;
 pub mod callback;
+pub mod erp_stage;
 pub mod ports;
 pub mod reconcile;
 pub mod repository;
