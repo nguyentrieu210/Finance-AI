@@ -8,6 +8,7 @@ import io
 import json
 import os
 import pathlib
+import posixpath
 import re
 import stat
 import subprocess
@@ -34,12 +35,44 @@ def put(path, data):
         out.flush()
         os.fsync(out.fileno())
 
+def xml_root(data):
+    # Reject UTF-16/32, non-UTF-8 declarations, NUL and DTD/entity syntax before parsing.
+    # Otherwise a byte-pattern filter could miss encoded entity declarations.
+    text = data.decode("utf-8-sig", errors="strict")
+    require("\x00" not in text and "<!DOCTYPE" not in text.upper() and "<!ENTITY" not in text.upper())
+    declaration = re.match(r"^\s*<\?xml[^?]*encoding\s*=\s*['\"]([^'\"]+)['\"]", text, re.IGNORECASE)
+    require(declaration is None or declaration.group(1).lower() in ("utf-8", "utf8"))
+    return ET.fromstring(text)
+
+
+def relationship_target(name, target, members):
+    require(isinstance(target, str) and target and len(target) <= 1024)
+    require(not any(ch in target for ch in ("\\", ":", "%", "?", "#", "\x00")))
+    if target.startswith("/"):
+        resolved = posixpath.normpath(target.lstrip("/"))
+    else:
+        # _rels/.rels is rooted at package root; sibling part relationship
+        # files are rooted at the directory containing the source part.
+        parent = posixpath.dirname(posixpath.dirname(name))
+        resolved = posixpath.normpath(posixpath.join(parent, target))
+    require(not resolved.startswith("../") and resolved != ".." and resolved in members)
+
+
+def deterministic_entry(name, data, archive):
+    entry = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+    entry.compress_type = zipfile.ZIP_DEFLATED
+    entry.create_system = 3
+    entry.external_attr = 0o600 << 16
+    archive.writestr(entry, data)
+
+
 def render_ooxml(source, values, fmt):
     result = io.BytesIO()
     total = 0
     with zipfile.ZipFile(io.BytesIO(source)) as zin, zipfile.ZipFile(result, "w", zipfile.ZIP_DEFLATED) as zout:
         entries = zin.infolist()
-        require(len(entries) <= 4096 and len({x.filename for x in entries}) == len(entries))
+        require(0 < len(entries) <= 4096 and len({x.filename.lower() for x in entries}) == len(entries))
+        members = set(zin.namelist())
         require("[Content_Types].xml" in zin.namelist())
         required = "word/document.xml" if fmt == "DOCX" else "xl/workbook.xml"
         require(required in zin.namelist())
@@ -47,6 +80,7 @@ def render_ooxml(source, values, fmt):
             name = entry.filename
             parts = pathlib.PurePosixPath(name).parts
             require(not name.startswith("/") and "\\" not in name and ".." not in parts and ":" not in name)
+            require(name.rstrip("/") == posixpath.normpath(name.rstrip("/")) and all(ord(ch) >= 32 for ch in name))
             lower = name.lower()
             require(not any(x in lower for x in ("vbaproject", "activex", "/embeddings/", "externallinks", "oleobject", "customui")))
             require(not entry.flag_bits & 1 and not stat.S_ISLNK(entry.external_attr >> 16))
@@ -56,15 +90,20 @@ def render_ooxml(source, values, fmt):
                 continue
             data = zin.read(entry)
             if lower.endswith((".xml", ".rels")):
-                require(b"<!DOCTYPE" not in data.upper() and b"<!ENTITY" not in data.upper())
-                node = ET.fromstring(data)
+                node = xml_root(data)
                 if lower.endswith(".rels"):
-                    require(not any(e.attrib.get("TargetMode","").lower()=="external" for e in node.iter()))
+                    for relation in node:
+                        require(relation.attrib.get("TargetMode","Internal").lower()=="internal")
+                        relationship_target(name, relation.attrib.get("Target"), members)
                 require(not any("macroenabled" in str(e.attrib).lower() for e in node.iter()))
                 # Only complete placeholders in text nodes. Do not substitute code,
                 # formulas, attributes, relationships or executable structures.
                 for e in node.iter():
                     tag = e.tag.rsplit("}",1)[-1]
+                    # Supported safe subset: no active content, field execution,
+                    # external data connections, spreadsheet formulas or DDE.
+                    require(tag.lower() not in ("instrtext", "fldsimple", "fldchar", "object", "oleobject", "f", "formula", "connection", "querytable", "externalreference"))
+                    require(not any("{{" in v or "}}" in v for v in e.attrib.values()))
                     if e.text and ("{{" in e.text or "}}" in e.text):
                         require(tag in ("t","text"))
                         def replace(m):
@@ -74,7 +113,7 @@ def render_ooxml(source, values, fmt):
                         e.text = PLACEHOLDER.sub(replace,e.text)
                         require("{{" not in e.text and "}}" not in e.text)
                 data = ET.tostring(node,encoding="utf-8",xml_declaration=True)
-            zout.writestr(name,data)
+            deterministic_entry(name,data,zout)
     return result.getvalue()
 
 def main():
@@ -94,7 +133,9 @@ def main():
         private(directory)
     directory=directory/str(int(a.fence))
     directory.mkdir(mode=0o700)
-    payload=json.loads(sys.stdin.buffer.read(70*1024*1024+1))
+    raw = sys.stdin.buffer.read(70*1024*1024+1)
+    require(len(raw) <= 70*1024*1024)
+    payload=json.loads(raw)
     m=payload["material"]
     require(m["schema"]=="finance.export.material.v1")
     source=bytes.fromhex(payload["template_hex"])
@@ -139,7 +180,7 @@ def main():
     names=sorted(x.name for x in directory.iterdir())
     with zipfile.ZipFile(directory/"bundle.zip","x",zipfile.ZIP_DEFLATED) as z:
         for filename in names:
-            z.write(directory/filename,filename)
+            deterministic_entry(filename,(directory/filename).read_bytes(),z)
     names.append("bundle.zip")
     artifacts=[]
     for filename in sorted(names):
@@ -153,5 +194,5 @@ if __name__=="__main__":
     os.umask(0o077)
     try:
         main()
-    except (ValueError,KeyError,TypeError,OSError,zipfile.BadZipFile,ET.ParseError,subprocess.SubprocessError):
+    except (ValueError,KeyError,TypeError,OSError,UnicodeError,zipfile.BadZipFile,ET.ParseError,subprocess.SubprocessError):
         sys.exit(65)
