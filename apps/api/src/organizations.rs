@@ -699,6 +699,9 @@ pub fn router(state: OrganizationState) -> Router {
         )
         .route("/v1/forms", get(forms::list).post(forms::create))
         .route("/v1/forms/{item_id}", get(forms::get))
+        .route("/__diagnostics/forms/designer-preview", axum::routing::post(forms::designer_preview))
+        .route("/__diagnostics/forms/{item_id}/versions/{version}", get(forms::exact_version))
+        .route("/__diagnostics/forms/{item_id}/migration-preview", axum::routing::post(forms::migration_preview))
         .route(
             "/v1/forms/{item_id}/revise",
             axum::routing::post(forms::revise),
