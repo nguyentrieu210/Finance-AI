@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { EvidenceViewer } from './EvidenceViewer';
 import { PolicyRecheck } from './PolicyRecheck';
 import { SnapshotHistory } from './SnapshotHistory';
+import { RevisionForm } from './RevisionForm';
 import type { components } from '../../generated/api';
 
 type Check = components['schemas']['CheckResult'];
@@ -89,6 +90,7 @@ export function Checks({ dossierId, version, token }: { dossierId: string; versi
 
   return <section aria-label="Kết quả kiểm tra hồ sơ">
     <h4>Kết quả kiểm tra hồ sơ</h4>
+    <RevisionForm key={'form:'+dossierId+':'+version} dossierId={dossierId} token={token}/>
     <SnapshotHistory key={dossierId+':'+version} dossierId={dossierId} token={token}/>
     <PolicyRecheck key={dossierId+':'+version} dossierId={dossierId} version={version} token={token}/>
     <p>Chỉ hiển thị chẩn đoán sandbox đã lưu, không phải phê duyệt tài chính.</p>
