@@ -358,3 +358,31 @@ pub(super) async fn decide_waiver(
         Err(e) => error(dossiers::status(e), correlation),
     }
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RevokeWaiver {
+    reason:String,
+    evidence_ids:Vec<Uuid>,
+}
+pub(super) async fn revoke_waiver(
+    State(state):State<Arc<OrganizationState>>,
+    headers:HeaderMap,
+    Path((dossier,waiver)):Path<(Uuid,Uuid)>,
+    body:Result<Json<RevokeWaiver>,JsonRejection>,
+)->Response {
+    let correlation=random_id();
+    let proof=match proof_version(&state,&headers,correlation,dossier).await{
+        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    };
+    let Some(key)=key(&headers) else {return error(StatusCode::BAD_REQUEST,correlation);};
+    let Ok(Json(body))=body else {return error(StatusCode::BAD_REQUEST,correlation);};
+    match repository::revoke_waiver(&state.runtime,&proof,&key,dossier,waiver,&body.reason,&body.evidence_ids).await{
+        Ok(row)=>{
+            let mut response=Json(row).into_response();
+            response.headers_mut().insert(header::CACHE_CONTROL,HeaderValue::from_static("no-store"));
+            response
+        },
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}
