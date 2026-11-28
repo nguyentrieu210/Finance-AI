@@ -96,3 +96,35 @@ pub fn verify(
         independently_verified: true,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use finance_shared::ids::{CompanyId,TenantId};
+    #[test]
+    fn callback_requires_signature_binding_and_freshness() {
+        let id=|n| Uuid::from_u128(n);
+        let expected=Expected {
+            scope:CompanyScope { tenant:TenantId::try_from(id(1)).unwrap(),company:CompanyId::try_from(id(2)).unwrap() },
+            handoff:ResourceId::try_from(id(3)).unwrap(),
+            revision:RevisionId::try_from(id(4)).unwrap(),
+            external_reference:ResourceId::try_from(id(5)).unwrap(),
+        };
+        let body=format!(r#"{{"tenant_id":"{}","company_id":"{}","handoff_id":"{}","revision_id":"{}","event_id":"{}","external_reference_id":"{}","sequence":1,"occurred_unix_s":1000,"status":"ACKNOWLEDGED"}}"#,id(1),id(2),id(3),id(4),id(6),id(5));
+        let key=[42;32];
+        let mut mac=Hmac::<Sha256>::new_from_slice(&key).unwrap();
+        mac.update(b"finance.bridge.callback/v1\0");
+        mac.update(id(1).as_bytes());
+        mac.update(id(2).as_bytes());
+        mac.update(body.as_bytes());
+        let sig=mac.finalize().into_bytes();
+        let event=verify(true,&key,&expected,1001,body.as_bytes(),&sig).unwrap();
+        assert_eq!(event.sequence,1);
+        assert_eq!(event.observation,Observation::ManualReceipt);
+        assert!(matches!(verify(false,&key,&expected,1001,body.as_bytes(),&sig),Err(Error::Disabled)));
+        assert!(matches!(verify(true,&key,&expected,1400,body.as_bytes(),&sig),Err(Error::Stale)));
+        assert!(matches!(verify(true,&key,&expected,1001,body.as_bytes(),&[0;32]),Err(Error::InvalidSignature)));
+        let changed=Expected { external_reference:ResourceId::try_from(id(7)).unwrap(),..expected };
+        assert!(matches!(verify(true,&key,&changed,1001,body.as_bytes(),&sig),Err(Error::WrongBinding)));
+    }
+}
