@@ -71,13 +71,13 @@ DECLARE ds finance.dossier%ROWTYPE; rev uuid; r finance.accounting_review%ROWTYP
  critical_count bigint; confirmed_count bigint; new_version bigint;
 BEGIN
  IF t IS NULL OR c IS NULL OR d IS NULL OR a IS NULL OR review_id IS NULL OR snap_id IS NULL
- OR cmd IS NULL OR corr IS NULL OR v IS NULL OR v<0 OR decision NOT IN ('ACCEPTED','RETURNED')
+ OR cmd IS NULL OR corr IS NULL OR v IS NULL OR v<0 OR decision IS NULL OR decision NOT IN ('ACCEPTED','RETURNED')
  OR confirmed IS NULL OR cardinality(confirmed)>256 OR reason IS NULL OR btrim(reason)='' OR octet_length(reason)>4096
  OR t IS DISTINCT FROM finance.scope_tenant() OR c IS DISTINCT FROM finance.scope_company()
  OR a IS DISTINCT FROM finance.scope_actor()
  THEN RAISE EXCEPTION 'invalid review decision' USING ERRCODE='23514'; END IF;
  SELECT COALESCE(array_agg(DISTINCT x ORDER BY x),ARRAY[]::uuid[]) INTO submitted FROM unnest(confirmed) x;
- IF cardinality(submitted)<>cardinality(confirmed) OR EXISTS(SELECT 1 FROM unnest(confirmed) x WHERE x IS NULL)
+ IF (decision='RETURNED' AND cardinality(submitted)>0) OR cardinality(submitted)<>cardinality(confirmed) OR EXISTS(SELECT 1 FROM unnest(confirmed) x WHERE x IS NULL)
  THEN RAISE EXCEPTION 'invalid confirmed fields' USING ERRCODE='23514'; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended('finance.dossier/v1/'||t::text||'/'||c::text||'/'||d::text,0));
  SELECT * INTO ds FROM finance.dossier WHERE tenant_id=t AND company_id=c AND id=d FOR UPDATE;
@@ -127,14 +127,13 @@ BEGIN
     JOIN finance.field_identity fi0 ON (fi0.tenant_id,fi0.company_id,fi0.run_id,fi0.field_path)=
       (ef.tenant_id,ef.company_id,ef.run_id,ef.field_path)
     JOIN LATERAL (
-     SELECT fd1.evidence_ids
+     SELECT fd1.evidence_ids,fd1.disposition
      FROM finance.field_decision fd1
      WHERE fd1.tenant_id=ef.tenant_id AND fd1.company_id=ef.company_id AND fd1.run_id=ef.run_id
       AND fd1.field_path=ef.field_path AND fd1.dossier_id=d AND fd1.revision_id=rev
-      AND fd1.actor_id=a AND fd1.disposition IN ('CONFIRMED_CANDIDATE','CORRECTED')
-      AND cardinality(fd1.evidence_ids)>0
+      AND fd1.actor_id=a AND fd1.dossier_version<=v
      ORDER BY fd1.dossier_version DESC,fd1.created_at DESC,fd1.id DESC LIMIT 1
-    ) fd0 ON true
+    ) fd0 ON fd0.disposition IN ('CONFIRMED_CANDIDATE','CORRECTED') AND cardinality(fd0.evidence_ids)>0
     WHERE dr.tenant_id=t AND dr.company_id=c AND dr.dossier_id=d AND dr.revision_id=rev
      AND ef.field_path=pc.field_path
      AND NOT EXISTS(SELECT 1 FROM finance.ocr_run newer WHERE newer.tenant_id=o.tenant_id
@@ -158,12 +157,12 @@ BEGIN
   JOIN finance.extracted_field ef ON (ef.tenant_id,ef.company_id,ef.run_id,ef.field_path)=
     (fi.tenant_id,fi.company_id,fi.run_id,fi.field_path)
   JOIN LATERAL (
-   SELECT x.evidence_ids FROM finance.field_decision x
+   SELECT x.evidence_ids,x.disposition FROM finance.field_decision x
    WHERE x.tenant_id=fi.tenant_id AND x.company_id=fi.company_id AND x.run_id=fi.run_id
     AND x.field_path=fi.field_path AND x.dossier_id=d AND x.revision_id=rev AND x.actor_id=a
-    AND x.disposition IN ('CONFIRMED_CANDIDATE','CORRECTED') AND cardinality(x.evidence_ids)>0
+    AND x.dossier_version<=v
    ORDER BY x.dossier_version DESC,x.created_at DESC,x.id DESC LIMIT 1
-  ) fd ON true
+  ) fd ON fd.disposition IN ('CONFIRMED_CANDIDATE','CORRECTED') AND cardinality(fd.evidence_ids)>0
   WHERE pc.tenant_id=t AND pc.company_id=c AND pc.policy_id=s.policy_id AND pc.field_path=ef.field_path
   ON CONFLICT DO NOTHING;
  END IF;
