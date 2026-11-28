@@ -94,5 +94,24 @@ FINANCE_PROTOTYPE_TEST_DATABASE_URL="$runtime_url" FINANCE_IDENTITY_TEST_DATABAS
 docker exec -i "$cid" psql -X -U finance_migrator -d finance_prototype -v ON_ERROR_STOP=1 -f - < tests/sql/wave5_capacity_fixture.sql
 FINANCE_PROTOTYPE_TEST_DATABASE_URL="$runtime_url" FINANCE_IDENTITY_TEST_DATABASE_URL="$identity_url" cargo test --locked -p finance-api --test wave5_capacity_db -- --ignored --exact synthetic_capacity_real_database --nocapture
 docker exec -i "$cid" psql -X -U finance_migrator -d finance_prototype -v ON_ERROR_STOP=1 -f - < tests/sql/wave5_capacity_assert.sql
+# Independent crash scenario after existing fixtures and count assertions.
+docker exec -i "$cid" psql -X -U finance_migrator -d finance_prototype -v ON_ERROR_STOP=1 <<'SQL'
+INSERT INTO finance.outbox(tenant_id,company_id,id,command_id,resource_id,event_type)
+VALUES('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-00000000000a',
+ '00000000-0000-0000-0000-000000005101','00000000-0000-0000-0000-000000005102',
+ '00000000-0000-0000-0000-000000005103','WAVE5_CRASH_TEST');
+SQL
+FINANCE_JOB_TEST_DATABASE_URL="$worker_url" cargo test --locked -p finance-core --test jobs_db -- --ignored --exact worker_process_crash_recovery --nocapture
+docker exec -i "$cid" psql -X -U finance_migrator -d finance_prototype -v ON_ERROR_STOP=1 <<'SQL'
+DO $
+DECLARE j uuid := '00000000-0000-0000-0000-000000005101';
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM finance.job WHERE id=j AND state='SUCCEEDED' AND fence=2 AND attempts=2)
+ OR (SELECT count(*) FROM finance.job_attempt WHERE job_id=j)<>2
+ OR NOT EXISTS(SELECT 1 FROM finance.job_attempt WHERE job_id=j AND fence=1 AND state='EXPIRED')
+ OR NOT EXISTS(SELECT 1 FROM finance.job_attempt WHERE job_id=j AND fence=2 AND state='SUCCEEDED')
+ THEN RAISE EXCEPTION 'worker process recovery invariant failed'; END IF;
+END $;
+SQL
 unset url runtime_url worker_url identity_url
 echo 'PASS: real PostgreSQL synthetic prototype atomic command, replay, RLS and scoped FK'
