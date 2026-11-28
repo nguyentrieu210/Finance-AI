@@ -1,8 +1,9 @@
 import {useEffect,useRef,useState} from 'react';
 type Attempt={event_type:string;finished_attempts:number;succeeded:number;unsuccessful:number;measured_attempts:number;elapsed_seconds:number};
+type Category={category:string;episodes:number;distinct_cases:number};
 type Report={definition:string;start:string;end_exclusive:string;attempts:Attempt[];ocr:{runs:number;pages:number};cost_status:string};
 export function ProcessingPeriod(){
- const [token,setToken]=useState(''),[start,setStart]=useState(''),[end,setEnd]=useState(''),[report,setReport]=useState<Report>(),[busy,setBusy]=useState(false),[status,setStatus]=useState('');
+ const [token,setToken]=useState(''),[start,setStart]=useState(''),[end,setEnd]=useState(''),[report,setReport]=useState<Report>(),[categories,setCategories]=useState<Category[]>([]),[busy,setBusy]=useState(false),[status,setStatus]=useState('');
  const active=useRef(false),abort=useRef<AbortController|null>(null);
  useEffect(()=>()=>abort.current?.abort(),[]);
  async function load(){
@@ -15,8 +16,12 @@ export function ProcessingPeriod(){
    const res=await fetch('/__diagnostics/dashboard/processing-period?'+q,{headers:{Authorization:'Bearer '+token.trim()},cache:'no-store',credentials:'omit',redirect:'error',signal:c.signal});
    if(!res.ok)throw new Error('HTTP '+res.status);
    const value=await res.json() as Report;
+   const reasonResponse=await fetch('/__diagnostics/dashboard/return-categories?'+q,{headers:{Authorization:'Bearer '+token.trim()},cache:'no-store',credentials:'omit',redirect:'error',signal:c.signal});
+   if(!reasonResponse.ok)throw new Error('Không đọc được nguyên nhân trả lại: '+reasonResponse.status);
+   const reasons=await reasonResponse.json() as Category[];
+   if(!Array.isArray(reasons))throw new Error('Danh mục không hợp lệ');
    if(value.definition!=='processing_observed_v1'||!Array.isArray(value.attempts)||!value.ocr)throw new Error('Báo cáo không hợp lệ');
-   if(!c.signal.aborted){setReport(value);setStatus('Đã tải số liệu ghi nhận theo kỳ.');}
+   if(!c.signal.aborted){setReport(value);setCategories(reasons);setStatus('Đã tải số liệu ghi nhận theo kỳ.');}
   }catch(e){if(!c.signal.aborted)setStatus(e instanceof Error?e.message:'Lỗi kết nối');}
   finally{active.current=false;if(!c.signal.aborted)setBusy(false);}
  }
@@ -28,6 +33,6 @@ export function ProcessingPeriod(){
  <button disabled={!token.trim()||!start||!end} onClick={()=>void load()}>Tải số liệu</button><button onClick={()=>{setToken('');setReport(undefined);setStatus('');}}>Xóa phiên</button></fieldset>
  <p role="status">{status}</p>
  {report&&<><p>{report.start} – {report.end_exclusive} (UTC)</p><p>OCR: {report.ocr.runs} lượt, {report.ocr.pages} trang. Chi phí: chưa có sổ chi phí xác minh.</p>
- <div className="table-wrap"><table><thead><tr><th>Loại việc</th><th>Attempt kết thúc</th><th>Thành công</th><th>Không thành công</th><th>Đo được</th><th>Giây trôi qua</th></tr></thead><tbody>{report.attempts.map(x=><tr key={x.event_type}><td>{x.event_type}</td><td>{x.finished_attempts}</td><td>{x.succeeded}</td><td>{x.unsuccessful}</td><td>{x.measured_attempts}</td><td>{x.measured_attempts?x.elapsed_seconds:'—'}</td></tr>)}</tbody></table></div></>}
+ <div className="table-wrap"><table><thead><tr><th>Loại việc</th><th>Attempt kết thúc</th><th>Thành công</th><th>Không thành công</th><th>Đo được</th><th>Giây trôi qua</th></tr></thead><tbody>{report.attempts.map(x=><tr key={x.event_type}><td>{x.event_type}</td><td>{x.finished_attempts}</td><td>{x.succeeded}</td><td>{x.unsuccessful}</td><td>{x.measured_attempts}</td><td>{x.measured_attempts?x.elapsed_seconds:'—'}</td></tr>)}</tbody></table></div><h4>Nguyên nhân trả hồ sơ đã ghi nhận</h4><p>UNKNOWN: chưa được phân loại. Một hồ sơ có thể thuộc nhiều nhóm nguyên nhân qua các lần trả.</p><table><thead><tr><th>Nhóm nguyên nhân</th><th>Lượt trả</th><th>Hồ sơ duy nhất</th></tr></thead><tbody>{categories.map(x=><tr key={x.category}><td>{x.category}</td><td>{x.episodes}</td><td>{x.distinct_cases}</td></tr>)}</tbody></table></>}
  </section>;
 }
