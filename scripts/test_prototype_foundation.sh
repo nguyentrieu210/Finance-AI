@@ -110,6 +110,8 @@ BEGIN
  OR (SELECT count(*) FROM finance.job_attempt WHERE job_id=j)<>2
  OR NOT EXISTS(SELECT 1 FROM finance.job_attempt WHERE job_id=j AND fence=1 AND state='EXPIRED')
  OR NOT EXISTS(SELECT 1 FROM finance.job_attempt WHERE job_id=j AND fence=2 AND state='SUCCEEDED')
+ OR (SELECT count(*) FROM finance.inbox WHERE event_id=j)<>1
+ OR NOT EXISTS(SELECT 1 FROM finance.inbox WHERE event_id=j AND fence=2)
  THEN RAISE EXCEPTION 'worker process recovery invariant failed'; END IF;
 END $;
 SQL
