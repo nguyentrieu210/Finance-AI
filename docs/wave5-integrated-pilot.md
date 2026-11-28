@@ -20,3 +20,10 @@ First increment: restore retains table/function owner and ACL rather than --no-o
 - Report nearest-rank p95 and compare with NFR-002 targets (500 ms read / 1 s mutation), without claiming staging acceptance. This excludes network/TLS and uses CI hardware and synthetic credentials.
 - Browser creation covers all three kinds; metadata upload remains one synthetic case. Full three-kind lifecycle and real provider/corpus acceptance remain open.
 - Capacity fixture runs after existing functional checks, so their expected counts are not polluted. Results pending same-HEAD Foundation execution.
+
+## Rule, OCR and worker recovery increment
+
+- Rule Engine: actual preflight compilation and evaluation of 100 synthetic rules per dossier, repeated 100 times; asserts deterministic outcomes, evidence on known outcomes, UNKNOWN on unverified or mismatched currency, and emits nearest-rank p95.
+- OCR: four concurrent synthetic workloads, twenty Vietnamese pages per workload, real Tesseract CPU inference and Rust candidate extraction. Checks the expected amount, evidence block indexes, and UNKNOWN for absent tax. Measures OCR plus extraction, excluding fixture generation and compilation. Four samples are diagnostic only, not representative NFR-003 or labeled corpus signoff.
+- Worker: independent test process claims a real persisted job, parent terminates it, replacement claims after expiry with fence 2 and completes. SQL verifies the expired attempt, successful attempt and exactly one inbox receipt. Existing stale lease regression also reconnects the pool and rejects stale failure reports. This covers durable queue recovery, not process-level testing of every production worker adapter.
+- All new checks are wired into Foundation. Same-HEAD execution and staging evidence are pending; no full three-kind lifecycle, G04 approval or live readiness claimed.
