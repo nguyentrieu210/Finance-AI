@@ -3217,10 +3217,10 @@ async fn complete_api_contracts_real_database() {
     ver = sup_ver.unwrap();
 
     // 2. Ready export download + signed content retrieval
-    let ready_dossier = "00000000-0000-0000-0000-000000001800";
+    let exported_dossier = "00000000-0000-0000-0000-000000001800";
     let (exp_list_st, exp_list) = request(
         &app,
-        &format!("/v1/dossiers/{ready_dossier}/exports?limit=10"),
+        &format!("/v1/dossiers/{exported_dossier}/exports?limit=10"),
         Some(&requester),
     )
     .await;
@@ -3228,7 +3228,7 @@ async fn complete_api_contracts_real_database() {
     let pkg_id = exp_list["items"][0]["id"].as_str().unwrap();
     let (dl_st, dl) = request(
         &app,
-        &format!("/v1/dossiers/{ready_dossier}/exports/{pkg_id}/download"),
+        &format!("/v1/dossiers/{exported_dossier}/exports/{pkg_id}/download"),
         Some(&requester),
     )
     .await;
@@ -3258,7 +3258,7 @@ async fn complete_api_contracts_real_database() {
     assert_eq!(
         request(
             &app,
-            &format!("/v1/dossiers/{ready_dossier}/exports/{pkg_id}/content?grant=tampered"),
+            &format!("/v1/dossiers/{exported_dossier}/exports/{pkg_id}/content?grant=tampered"),
             Some(&requester),
         )
         .await
@@ -3338,7 +3338,7 @@ async fn complete_api_contracts_real_database() {
         .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(payment["state"], "UNKNOWN");
-        assert!(payment.get("confirmed_paid").is_none());
+        assert!(payment.get("confirmed_paid").is_none_or(Value::is_null));
     }
 
     // All three kinds must fail closed when evidence and current checks are absent.

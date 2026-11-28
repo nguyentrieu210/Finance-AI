@@ -93,6 +93,8 @@ FINANCE_PROTOTYPE_TEST_DATABASE_URL="$runtime_url" FINANCE_IDENTITY_TEST_DATABAS
 docker exec -i "$cid" psql -X -U finance_migrator -d finance_prototype -v ON_ERROR_STOP=1 -f - < tests/sql/wave5_snapshot_assert.sql
 docker exec -i "$cid" psql -X -U finance_migrator -d finance_prototype -v ON_ERROR_STOP=1 -f - < tests/sql/wave5_settlement_lifecycle.sql
 docker exec -i "$cid" psql -X -U finance_migrator -d finance_prototype -v ON_ERROR_STOP=1 -f - < tests/sql/wave5_payment_advance_binding.sql
+FINANCE_JOB_TEST_DATABASE_URL="$worker_url" cargo test --locked -p finance-worker --test runtime_db -- --ignored --exact worker_binary_processes_wave5_preflights
+docker exec -i "$cid" psql -X -U finance_migrator -d finance_prototype -v ON_ERROR_STOP=1 -f - < tests/sql/wave5_preflight_ready_assert.sql
 # Capacity probe runs last so bulk synthetic rows cannot change earlier acceptance fixtures.
 docker exec -i "$cid" psql -X -U finance_migrator -d finance_prototype -v ON_ERROR_STOP=1 -f - < tests/sql/wave5_capacity_fixture.sql
 FINANCE_PROTOTYPE_TEST_DATABASE_URL="$runtime_url" FINANCE_IDENTITY_TEST_DATABASE_URL="$identity_url" cargo test --locked -p finance-api --test wave5_capacity_db -- --ignored --exact synthetic_capacity_real_database --nocapture

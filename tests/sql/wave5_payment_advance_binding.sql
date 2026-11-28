@@ -1,19 +1,23 @@
 -- PAYMENT and ADVANCE financial binding acceptance on a disposable migrated DB.
 -- A fixture supplies OCR/field review records; actual
 -- source import, independent approval, hold/release and rebind commands execute.
--- This is not an OCR-to-export end-to-end test. No production transactions.
+-- Isolated scope persists only in the disposable DB for real preflight worker claims.
 BEGIN;
+INSERT INTO finance.company(tenant_id,id,code,name)
+VALUES('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000022','W5FLOW','Synthetic linked lifecycle');
+INSERT INTO finance.worker_scope(login_name,tenant_id,company_id)
+VALUES('finance_job_test_login','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000022');
 DO $$
 DECLARE
- t uuid:='00000000-0000-0000-0000-000000000001'; c uuid:='00000000-0000-0000-0000-00000000000a';
+ t uuid:='00000000-0000-0000-0000-000000000001'; c uuid:='00000000-0000-0000-0000-000000000022';
  a uuid:='00000000-0000-0000-0000-0000000003e9';
  maker uuid:='00000000-0000-0000-0000-0000000003f0';
  approver uuid:='00000000-0000-0000-0000-0000000003f1';
- source_d uuid:='00000000-0000-0000-0000-000000001a00';
- source_rev uuid:='00000000-0000-0000-0000-000000001a01';
+ source_d uuid:=gen_random_uuid();
+ source_rev uuid:=gen_random_uuid();
  day date:=(clock_timestamp() AT TIME ZONE 'UTC')::date;
  at_time timestamptz:=clock_timestamp()-interval '1 minute';
- k text; prefix text; p uuid; d uuid; rev uuid; f uuid; tmpl uuid;
+ k text; prefix text; p uuid; d uuid; rev uuid; f uuid; tmpl uuid; cl uuid; rule uuid; run_id uuid; job_id uuid;
  doc uuid; j uuid; ocr uuid; ext uuid; ev uuid; payload bytea; doc_dossier uuid; doc_revision uuid; doc_owner uuid; doc_kind text;
  src_doc uuid; src_ev uuid; source_ref uuid; budget uuid; hold uuid;
  detail jsonb; records jsonb; gate jsonb; schema_def jsonb; facts jsonb; row_data record; receipt record; replay record;
@@ -21,14 +25,33 @@ DECLARE
 BEGIN
  PERFORM set_config('finance.tenant_id',t::text,true);
  PERFORM set_config('finance.company_id',c::text,true);
+ INSERT INTO finance.membership(tenant_id,company_id,actor_id,role) VALUES
+ (t,c,a,'REQUESTER'),(t,c,maker,'POLICY_ADMIN'),(t,c,approver,'FINANCE_APPROVER');
+ INSERT INTO finance.dossier(tenant_id,company_id,id,owner_id,code,kind)
+ VALUES(t,c,source_d,maker,'W5-SOURCE','PAYMENT');
+ INSERT INTO finance.dossier_revision(tenant_id,company_id,dossier_id,id,owner_id,number)
+ VALUES(t,c,source_d,source_rev,maker,0);
  FOREACH k IN ARRAY ARRAY['PAYMENT','ADVANCE'] LOOP
   prefix:=CASE WHEN k='PAYMENT' THEN 'payment_request' ELSE 'advance_request' END;
   budget_key:='W5-BUDGET-'||k;
-  p:=gen_random_uuid();d:=gen_random_uuid();rev:=gen_random_uuid();f:=gen_random_uuid();tmpl:=gen_random_uuid();
+  p:=gen_random_uuid();d:=gen_random_uuid();rev:=gen_random_uuid();f:=gen_random_uuid();tmpl:=gen_random_uuid();cl:=gen_random_uuid();rule:=gen_random_uuid();
   gate:=jsonb_build_object('clause_key','W5_CAP','amount_path',prefix||'.requested','currency_path',prefix||'.currency','resource_kinds',jsonb_build_array('BUDGET'),'resource_keys',jsonb_build_object('BUDGET',prefix||'.budget_key'));
   schema_def:=jsonb_build_object('version',1,'fields',jsonb_build_array(jsonb_build_object('key','amount','type','money','required',true,'required_when_visible',false,'source_path',prefix||'.requested')));
-  INSERT INTO finance.policy_version(tenant_id,company_id,id,dossier_kind,author_id,checker_id,state,effective_from,effective_until,source_digest,published_at,criticality_complete,finance_gate)
-  VALUES(t,c,p,k,maker,approver,'PUBLISHED',day,day+1,sha256(convert_to(k,'UTF8')),clock_timestamp(),true,gate);
+  INSERT INTO finance.policy_version(tenant_id,company_id,id,dossier_kind,author_id,effective_from,effective_until,source_digest,finance_gate)
+  VALUES(t,c,p,k,maker,day,day+1,sha256(convert_to(k,'UTF8')),gate);
+  INSERT INTO finance.policy_clause(tenant_id,company_id,policy_id,id,clause_key,excerpt,source_digest,source_page)
+  VALUES(t,c,p,cl,'W5_CAP','Verified request must not exceed verified budget',sha256(convert_to(k,'UTF8')),1);
+  INSERT INTO finance.policy_critical_field(tenant_id,company_id,policy_id,clause_id,field_path)
+  SELECT t,c,p,cl,x FROM unnest(ARRAY[prefix||'.requested',prefix||'.currency',prefix||'.budget_key']) x;
+  INSERT INTO finance.checklist_item(tenant_id,company_id,policy_id,id,clause_id,document_kind,mandatory)
+  VALUES(t,c,p,gen_random_uuid(),cl,upper(prefix),true);
+  INSERT INTO finance.rule_version(tenant_id,company_id,id,policy_id,clause_id,rule_key,version,severity,waivable,state,definition,author_id,checker_id,published_at)
+  VALUES(t,c,rule,p,cl,'w5_budget_cap',1,'BLOCK',false,'PUBLISHED',
+   jsonb_build_object('rule_id','w5_budget_cap','version',1,'severity','BLOCK','waivable',false,'clause_id',cl,
+   'condition',jsonb_build_object('op','lte','args',jsonb_build_array(jsonb_build_object('ref','finance.requested'),jsonb_build_object('ref','budget.remaining')))),
+   maker,approver,clock_timestamp());
+  UPDATE finance.policy_version SET state='IN_REVIEW' WHERE id=p;
+  UPDATE finance.policy_version SET state='PUBLISHED',checker_id=approver,published_at=clock_timestamp() WHERE id=p;
   INSERT INTO finance.form_version(tenant_id,company_id,id,form_id,policy_id,name,version,state,schema_json,author_id,checker_id,published_at)
   VALUES(t,c,f,f,p,'W5 form '||k,1,'PUBLISHED',schema_def,maker,approver,clock_timestamp());
   INSERT INTO finance.template_version(tenant_id,company_id,id,template_id,policy_id,name,version,state,format,source_digest,author_id,checker_id,published_at)
@@ -108,11 +131,11 @@ BEGIN
   v:=receipt.dossier_version;
   PERFORM set_config('finance.actor_id',a::text,true);
   facts:=finance.runtime_verified_financial_facts(t,c,d,rev,p,v);
-  -- Keep the fixture honest: status transition must be made by the real
-  -- preflight worker, so this test stops before READY. No fake state updates.
   IF finance.current_bound_reservation(t,c,d,rev,p,v) IS DISTINCT FROM hold
   THEN RAISE EXCEPTION 'current rebind unavailable'; END IF;
+  run_id:=gen_random_uuid();job_id:=gen_random_uuid();
+  PERFORM finance.runtime_request_preflight(t,c,a,d,v,p,run_id,job_id,gen_random_uuid(),'w5-preflight-'||k);
  END LOOP;
 END $$;
-ROLLBACK;
-SELECT 'PASS: PAYMENT and ADVANCE verified budget imports, hold replay, cancellation denial, release and rebind';
+COMMIT;
+SELECT 'Prepared two real durable preflight jobs in isolated company W5FLOW';
