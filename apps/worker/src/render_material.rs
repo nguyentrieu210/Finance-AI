@@ -48,6 +48,8 @@ struct Expected {
 pub(super) struct Material {
     pub payload: Vec<u8>,
     originals: Vec<Expected>,
+    manifests: Vec<Expected>,
+    format: String,
 }
 
 impl Material {
@@ -57,8 +59,10 @@ impl Material {
         let by_name: BTreeMap<_, _> = receipt.artifacts.iter().map(|a|(a.name.as_str(),a)).collect();
         if by_name.len()!=receipt.artifacts.len()
             || !["request.pdf","evidence-manifest.json","originals-index.json","bundle.zip"].iter().all(|n|by_name.contains_key(n))
+            || by_name.len()!=self.originals.len()+self.manifests.len()+2+usize::from(self.format!="PDF")
+            || (self.format!="PDF" && !by_name.contains_key(format!("request.{}",self.format.to_ascii_lowercase()).as_str()))
             || receipt.artifacts.iter().filter(|a|a.name.starts_with("original-")).count()!=self.originals.len()
-            || self.originals.iter().any(|e|by_name.get(e.name.as_str()).is_none_or(|a|
+            || self.originals.iter().chain(&self.manifests).any(|e|by_name.get(e.name.as_str()).is_none_or(|a|
                 a.expected_sha256!=e.sha256 || a.observed_sha256!=e.sha256 || a.bytes!=e.bytes))
         {
             return Err(RunFailure::Permanent);
@@ -145,6 +149,7 @@ pub(super) async fn load(pool:&PgPool,lease:Lease)->Result<Material,RunFailure>{
     let mut seen=BTreeSet::new();
     let mut originals=Vec::new();
     let mut packets=Vec::new();
+    let mut index=Vec::new();
     for blob in sources {
         let id=blob.document_id;
         let Some((size,digest,mime))=sealed.get(&id) else {return Err(RunFailure::Permanent);};
@@ -154,11 +159,22 @@ pub(super) async fn load(pool:&PgPool,lease:Lease)->Result<Material,RunFailure>{
         let name=format!("original-{id}.{}",extension(mime)?);
         let bytes=read_blob(scope,blob).await?;
         packets.push(json!({"id":id,"name":name,"sha256":digest,"bytes":size,"content_hex":hex(&bytes)}));
+        let doc=docs.iter().find(|doc|doc.get("id").and_then(Value::as_str)==Some(id.to_string().as_str())).ok_or(RunFailure::Permanent)?;
+        index.push(json!({"document_id":id,"name":name,"kind":doc.get("kind").ok_or(RunFailure::Permanent)?,
+            "mime":mime,"bytes":size,"sha256":digest}));
         originals.push(Expected{name,sha256:digest.clone(),bytes:*size as u64});
     }
+    index.sort_by(|a,b|a["document_id"].as_str().cmp(&b["document_id"].as_str()));
+    let index_value=json!({"schema":"finance.export.originals.v1","snapshot":row.material["snapshot"],"documents":index});
+    let mut manifests=Vec::new();
+    for (name,value) in [("evidence-manifest.json",&row.material),("originals-index.json",&index_value)] {
+        let bytes=serde_json::to_vec(value).map_err(|_|RunFailure::Permanent)?;
+        manifests.push(Expected{name:name.into(),sha256:format!("{:x}",Sha256::digest(&bytes)),bytes:bytes.len() as u64});
+    }
+    let format=row.format.clone();
     let payload=serde_json::to_vec(&json!({"material":row.material,"format":row.format,
         "template_hex":hex(&template),"template_sha256":template_digest,"originals":packets}))
         .map_err(|_|RunFailure::Permanent)?;
     if payload.len()>MAX_PAYLOAD{return Err(RunFailure::Permanent);}
-    Ok(Material{payload,originals})
+    Ok(Material{payload,originals,manifests,format})
 }
