@@ -620,6 +620,7 @@ async fn main() -> ExitCode {
     };
     let mut janitor=artifact_store::Janitor::default();
     if once {
+        if triage_bridge(&pool,config.scope).await.is_err(){eprintln!("finance-worker: bridge triage unavailable");}
         if let Some(root)=&config.artifact_root {
             if janitor.sweep(&pool,root,config.scope).await.is_err(){eprintln!("finance-worker: export janitor sweep unavailable");}
         }
@@ -635,6 +636,7 @@ async fn main() -> ExitCode {
     let mut next_sweep=time::Instant::now();
     loop {
         if time::Instant::now()>=next_sweep {
+            if triage_bridge(&pool,config.scope).await.is_err(){eprintln!("finance-worker: bridge triage unavailable");}
             if let Some(root)=&config.artifact_root {
                 if janitor.sweep(&pool,root,config.scope).await.is_err(){eprintln!("finance-worker: export janitor sweep unavailable");}
             }
@@ -655,6 +657,18 @@ async fn main() -> ExitCode {
             }
         }
     }
+}
+
+async fn triage_bridge(pool:&PgPool,scope:finance_shared::ids::CompanyScope)->Result<(),RunFailure>{
+    let (t,c):(Uuid,Uuid)=(scope.tenant.into(),scope.company.into());
+    let mut tx=pool.begin().await.map_err(preflight_error)?;
+    sqlx::query("SELECT set_config('finance.tenant_id',$1,true),set_config('finance.company_id',$2,true)")
+        .bind(t.to_string()).bind(c.to_string()).execute(&mut *tx).await.map_err(preflight_error)?;
+    let count:i32=sqlx::query_scalar("SELECT finance.runtime_triage_bridge_observations($1,$2,$3)")
+        .bind(t).bind(c).bind(32_i32).fetch_one(&mut *tx).await.map_err(preflight_error)?;
+    if !(0..=32).contains(&count){return Err(RunFailure::Permanent);}
+    tx.commit().await.map_err(preflight_error)?;
+    Ok(())
 }
 
 #[cfg(test)]
