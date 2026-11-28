@@ -701,6 +701,7 @@ pub fn router(state: OrganizationState) -> Router {
         .route("/v1/forms/{item_id}", get(forms::get))
         .route("/__diagnostics/forms/designer-preview", axum::routing::post(forms::designer_preview))
         .route("/__diagnostics/forms/{item_id}/versions/{version}", get(forms::exact_version))
+        .route("/__diagnostics/dossiers/{dossier_id}/snapshots/{snapshot_id}/form", get(forms::sealed_form))
         .route("/__diagnostics/forms/{item_id}/migration-preview", axum::routing::post(forms::migration_preview))
         .route(
             "/v1/forms/{item_id}/revise",
