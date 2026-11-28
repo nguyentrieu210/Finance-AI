@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
+import {EscalationQueue} from './EscalationQueue';
 import {RiskCases} from './RiskCases';
 import type {components} from '../../generated/api';
 type Risk=components['schemas']['Risk'];
@@ -76,7 +77,7 @@ export function RiskWorkbench(){
  function disconnect(){
    abort.current?.abort();credential.current='';active.current=false;pending.current=null;setBusy(false);setConnected(false);setUncertain(false);setRisks([]);setWaivers([]);setSelected(undefined);setReason('');setEvidence('');setStatus('Đã ngắt.');
  }
- return <section className="space-y-2"><h2>Risk & waiver</h2><RiskCases/>
+ return <section className="space-y-2"><h2>Risk & waiver</h2><RiskCases/><EscalationQueue/>
   <p>Ngoại lệ chỉ có hiệu lực với kết quả FAIL được cho phép. UNKNOWN, ERROR và rule không cho phép ngoại lệ vẫn chặn.</p>
   <label>Token sandbox<input type="password" value={token} disabled={connected||busy} onChange={e=>setToken(e.target.value)}/></label>
   <label>Hồ sơ UUID<input value={dossier} disabled={busy||uncertain} onChange={e=>{setDossier(e.target.value);setWaivers([]);setSelected(undefined);setVersion('');}}/></label>
