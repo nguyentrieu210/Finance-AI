@@ -200,6 +200,7 @@
       "tables": [
         "dossier",
         "dossier_revision",
+        "dossier_type_version",
         "dossier_snapshot",
         "snapshot_member",
         "workflow_version",

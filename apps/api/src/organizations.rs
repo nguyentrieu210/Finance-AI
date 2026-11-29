@@ -34,6 +34,7 @@ mod checks;
 mod dashboard;
 mod documents;
 mod dossiers;
+mod dossier_types;
 mod exports;
 mod fields;
 mod forms;
@@ -773,6 +774,7 @@ pub fn router(state: OrganizationState) -> Router {
             axum::routing::post(forms::table_preview),
         )
         .route("/product-api/forms", get(forms::list).post(forms::create))
+        .route("/product-api/dossier-types", get(dossier_types::list).post(dossier_types::save))
         .route("/product-api/policies", get(policies::list))
         .route(
             "/product-api/dossiers/{dossier_id}/documents",

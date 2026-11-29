@@ -1,0 +1,60 @@
+import {useEffect,useRef,useState} from 'react';
+import {Button} from './Controls';
+type Entry={id:string;code:string;version:number;name:string;description:string;kind:string;policy_id:string;archived:boolean};
+type Change=Omit<Entry,'id'|'version'>&{expected_version:number};
+type Policy={id:string;name:string;state:string};
+const blank=():Change=>({code:'',expected_version:0,name:'',description:'',kind:'PAYMENT',policy_id:'',archived:false});
+const kinds:Record<string,string>={PAYMENT:'Thanh toán',ADVANCE:'Tạm ứng',SETTLEMENT:'Quyết toán'};
+async function api<T>(path:string,signal:AbortSignal,init:RequestInit={}){
+ const r=await fetch(path,{...init,signal,credentials:'same-origin',cache:'no-store',redirect:'error'});
+ if(!r.ok)throw Error(r.status===403?'Cần quyền quản trị chính sách.':r.status===409?'Phiên bản hoặc chính sách nháp không còn hợp lệ.':'Lỗi yêu cầu ('+r.status+').');
+ return await r.json() as T;
+}
+export function DossierTypeAdmin(){
+ const [items,setItems]=useState<Entry[]>([]),[policies,setPolicies]=useState<Policy[]>([]),[draft,setDraft]=useState<Change>(blank);
+ const [cursor,setCursor]=useState(''),[policyCursor,setPolicyCursor]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
+ const active=useRef<AbortController|null>(null),pending=useRef<{body:string;key:string}|null>(null);
+ useEffect(()=>()=>active.current?.abort(),[]);
+ async function run(task:(signal:AbortSignal)=>Promise<void>){
+  if(active.current)return;const c=new AbortController();active.current=c;setBusy(true);setError('');
+  try{await task(c.signal)}catch(e){if(!c.signal.aborted)setError((e as Error).message)}
+  finally{if(active.current===c){active.current=null;if(!c.signal.aborted)setBusy(false)}}
+ }
+ async function list(signal:AbortSignal,after=''){
+  const p=await api<{items:Entry[];next_after?:string}>('/product-api/dossier-types?'+new URLSearchParams({limit:'50',after}),signal);
+  if(!signal.aborted){setItems(old=>after?[...old,...p.items]:p.items);setCursor(p.next_after??'')}
+ }
+ async function loadPolicies(signal:AbortSignal,after=''){
+  const q=new URLSearchParams({limit:'100'});if(after)q.set('cursor',after);
+  const p=await api<{items:Policy[];next_cursor?:string}>('/product-api/policies?'+q,signal);
+  if(!signal.aborted){setPolicies(old=>after?[...old,...p.items.filter(x=>x.state==='DRAFT')]:p.items.filter(x=>x.state==='DRAFT'));setPolicyCursor(p.next_cursor??'')}
+ }
+ function edit(e:Entry){const {id,version,...rest}=e;void id;setDraft({...rest,expected_version:version});setMessage('')}
+ function patch(p:Partial<Change>){setDraft(v=>({...v,...p}));setMessage('')}
+ function save(){void run(async signal=>{
+  const body=JSON.stringify(draft);
+  if(pending.current&&pending.current.body!==body)throw Error('Lệnh trước chưa rõ kết quả; thử lại đúng dữ liệu.');
+  if(!pending.current)pending.current={body,key:crypto.randomUUID()};
+  const receipt=await api<Entry>('/product-api/dossier-types',signal,{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':pending.current.key},body});
+  if(!signal.aborted){pending.current=null;edit(receipt);setMessage('Đã lưu phiên bản '+receipt.version+' của '+receipt.code);await list(signal)}
+ })}
+ const selectedPolicy=policies.some(p=>p.id===draft.policy_id);
+ return <section className="nv-card nv-panel space-y-3">
+  <p>Danh mục cấu hình nháp theo công ty. Chưa kích hoạt để lập hồ sơ.</p>
+  <div className="nv-row"><Button disabled={busy} onClick={()=>void run(async s=>{await list(s);await loadPolicies(s)})}>Tải lại</Button><Button disabled={busy||!!pending.current} onClick={()=>{setDraft(blank());setMessage('')}}>＋ Loại hồ sơ mới</Button></div>
+  {error&&<p role="alert" className="nv-org-error">{error}</p>}{message&&<p role="status">{message}</p>}
+  <div className="nv-table"><table><thead><tr>{['Mã','Tên nghiệp vụ','Giao dịch lõi','Phiên bản','Trạng thái',''].map((s,i)=><th key={i}>{s}</th>)}</tr></thead><tbody>{items.map(e=><tr key={e.id}><td>{e.code}</td><td>{e.name}</td><td>{kinds[e.kind]??e.kind}</td><td>{e.version}</td><td>{e.archived?'Lưu trữ':'Nháp'}</td><td><Button disabled={busy||!!pending.current} onClick={()=>edit(e)}>Sửa</Button></td></tr>)}{!items.length&&<tr><td colSpan={6}>Chưa có loại hồ sơ được cấu hình.</td></tr>}</tbody></table></div>
+  {cursor&&<Button disabled={busy} onClick={()=>void run(s=>list(s,cursor))}>Tải thêm loại hồ sơ</Button>}
+  <form onSubmit={e=>{e.preventDefault();save()}}>
+   <fieldset disabled={busy||!!pending.current} className="space-y-2">
+    <div className="nv-row flex-wrap"><label>Mã loại hồ sơ<input required maxLength={64} pattern="[A-Z][A-Z0-9._-]{0,63}" disabled={draft.expected_version>0} value={draft.code} onChange={e=>patch({code:e.target.value.toUpperCase()})}/></label><label>Tên nghiệp vụ<input required maxLength={100} value={draft.name} onChange={e=>patch({name:e.target.value})}/></label>
+    <label>Giao dịch lõi<select disabled={draft.expected_version>0} value={draft.kind} onChange={e=>patch({kind:e.target.value})}>{Object.entries(kinds).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label></div>
+    <label>Mô tả<input value={draft.description} maxLength={500} onChange={e=>patch({description:e.target.value})}/></label>
+    <div className="nv-row"><label>Chính sách nháp<select required value={draft.policy_id} onChange={e=>patch({policy_id:e.target.value})}><option value="">Chọn chính sách</option>{draft.policy_id&&!selectedPolicy&&<option value={draft.policy_id} disabled>Chính sách hiện tại không còn là nháp</option>}{policies.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>{policyCursor&&<Button onClick={()=>void run(s=>loadPolicies(s,policyCursor))}>Tải thêm chính sách</Button>}</div>
+    {draft.expected_version>0&&<label><input type="checkbox" checked={draft.archived} onChange={e=>patch({archived:e.target.checked})}/> Lưu trữ loại hồ sơ (giữ lịch sử)</label>}
+   </fieldset>
+   <Button type="submit" variant="primary" disabled={busy||(!pending.current&&(!draft.code||!draft.name.trim()||!selectedPolicy))}>{pending.current?'Thử lại lệnh lưu':'Lưu phiên bản nháp'}</Button>
+   {pending.current&&!busy&&<Button onClick={()=>{pending.current=null;setDraft(blank());void run(s=>list(s))}}>Bỏ lệnh chờ và kiểm tra danh mục</Button>}
+  </form>
+ </section>
+}

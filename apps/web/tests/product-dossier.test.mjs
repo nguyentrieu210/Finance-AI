@@ -60,3 +60,16 @@ test('saved table formulas are pinned and server outputs are displayed separatel
  assert.match(migration,/finance\.form_table_calculations_valid\(spec,x\)/);
  assert.match(migration,/scale\(result\)>8/);
 });
+
+test('administrative catalog uses immutable versions and scoped authenticated routes',async()=>{
+ const ui=await readFile(new URL('../src/product/DossierTypeAdmin.tsx',import.meta.url),'utf8');
+ const migration=await readFile(new URL('../../../migrations/20261128039000_dossier_type_catalog.sql',import.meta.url),'utf8');
+ const route=await readFile(new URL('../src/product/routes.ts',import.meta.url),'utf8');
+ assert.match(ui,/expected_version/);
+ assert.match(ui,/Idempotency-Key/);
+ assert.match(route,/path==='\/admin\/dossier-types'/);
+ assert.match(migration,/FORCE ROW LEVEL SECURITY/);
+ assert.match(migration,/BEFORE UPDATE OR DELETE/);
+ assert.match(migration,/p\.state='DRAFT'/);
+ assert.match(migration,/UNIQUE\(tenant_id,company_id,code,version\)/);
+});

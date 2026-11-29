@@ -1,0 +1,54 @@
+//! Same-origin administrative dossier type catalog.
+use super::{OrganizationState, dossiers, error, random_id};
+use axum::{Json, extract::{Query, State, rejection::{JsonRejection, QueryRejection}}, http::{HeaderMap, HeaderValue, StatusCode, header}, response::{IntoResponse, Response}};
+use finance_shared::http_contract::IdempotencyKey;
+use finance_workflow::dossier_type_repository::{self, Change};
+use serde::Deserialize;
+use std::sync::Arc;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct List {
+    after: Option<String>,
+    limit: Option<i64>,
+}
+fn private(response: impl IntoResponse) -> Response {
+    let mut response = response.into_response();
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+pub(super) async fn list(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    query: Result<Query<List>, QueryRejection>,
+) -> Response {
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await {
+        Ok(p)=>p, Err(s)=>return error(s,correlation),
+    };
+    let Ok(Query(q))=query else { return error(StatusCode::BAD_REQUEST,correlation); };
+    let limit=q.limit.unwrap_or(50);
+    match dossier_type_repository::list(&state.runtime,&proof,q.after.as_deref().unwrap_or(""),limit).await {
+        Ok(items)=>{
+            let next=if items.len()==limit as usize {items.last().map(|e|e.code.clone())}else{None};
+            private(Json(serde_json::json!({"items":items,"next_after":next})))
+        }
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}
+pub(super) async fn save(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    body: Result<Json<Change>, JsonRejection>,
+) -> Response {
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await {
+        Ok(p)=>p, Err(s)=>return error(s,correlation),
+    };
+    let Some(key)=headers.get("idempotency-key").and_then(|h|h.to_str().ok()).and_then(|s|IdempotencyKey::parse(s).ok()) else { return error(StatusCode::BAD_REQUEST,correlation); };
+    let Ok(Json(change))=body else { return error(StatusCode::BAD_REQUEST,correlation); };
+    match dossier_type_repository::save(&state.runtime,&proof,&key,random_id(),&change).await {
+        Ok(entry)=>private((StatusCode::CREATED,Json(entry))),
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}
