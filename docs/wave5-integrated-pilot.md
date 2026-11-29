@@ -34,3 +34,7 @@ First increment: restore retains table/function owner and ACL rather than --no-o
 - SETTLEMENT: linked previously exported fixture through actual handoff, independent accounting review, approved source ledger consumption and reversal; execution pending.
 - Fixed legacy READY fixture form pin and literal SQL delimiters. Removed legacy tests expecting a fabricated payment without a source-bound accepted dossier.
 - No changes to production policy, no automatic disbursement, no real finance transactions. All new financial SQL probes roll back. Same-HEAD CI and all original module acceptance IDs remain outstanding.
+
+## Linked lifecycle and CI repair
+
+PAYMENT and ADVANCE now have a disposable isolated company test from independently verified synthetic evidence and budget import through actual preflight worker, READY, scoped export SQL enqueue, real worker with synthetic adapter receipt, manual handoff and accounting acceptance. Missing critical confirmations must be denied. The sealed manifest and held funds must remain unchanged by acceptance. This is not a real OCR or real artifact storage end-to-end run; independent adapter/renderer checks remain required. Prior CI at e13646a0 reported six successful independent jobs and failures in Rust format/build/lint/test, PostgreSQL migration, OCR baseline, restore and aggregate gate. Fixed observed UUID-feature, hex lint and migration syntax defects; a full same-head run remains required. The near-risk migration repair is on an unmerged branch, not a production migration action.

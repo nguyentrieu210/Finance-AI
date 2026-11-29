@@ -12,6 +12,7 @@ DECLARE
  t uuid:='00000000-0000-0000-0000-000000000001'; c uuid:='00000000-0000-0000-0000-000000000022';
  a uuid:='00000000-0000-0000-0000-0000000003e9';
  maker uuid:='00000000-0000-0000-0000-0000000003f0';
+ accountant uuid:='00000000-0000-0000-0000-000000005001';
  approver uuid:='00000000-0000-0000-0000-0000000003f1';
  source_d uuid:=gen_random_uuid();
  source_rev uuid:=gen_random_uuid();
@@ -26,7 +27,7 @@ BEGIN
  PERFORM set_config('finance.tenant_id',t::text,true);
  PERFORM set_config('finance.company_id',c::text,true);
  INSERT INTO finance.membership(tenant_id,company_id,actor_id,role) VALUES
- (t,c,a,'REQUESTER'),(t,c,maker,'POLICY_ADMIN'),(t,c,approver,'FINANCE_APPROVER');
+ (t,c,a,'REQUESTER'),(t,c,maker,'POLICY_ADMIN'),(t,c,approver,'FINANCE_APPROVER'),(t,c,accountant,'ACCOUNTANT');
  INSERT INTO finance.dossier(tenant_id,company_id,id,owner_id,code,kind)
  VALUES(t,c,source_d,maker,'W5-SOURCE','PAYMENT');
  INSERT INTO finance.dossier_revision(tenant_id,company_id,dossier_id,id,owner_id,number)
@@ -60,6 +61,8 @@ BEGIN
   INSERT INTO finance.dossier(tenant_id,company_id,id,owner_id,code,kind) VALUES(t,c,d,a,'W5-LINK-'||k,k);
   INSERT INTO finance.dossier_revision(tenant_id,company_id,dossier_id,id,owner_id,number) VALUES(t,c,d,rev,a,0);
   PERFORM finance.ensure_revision_form_pin(t,c,d,rev,p,day,'FIRST_PREFLIGHT');
+  INSERT INTO finance.review_assignment(tenant_id,company_id,dossier_id,revision_id,accountant_id,assigned_by)
+  VALUES(t,c,d,rev,accountant,approver);
   FOR i IN 1..2 LOOP
    doc:=gen_random_uuid();j:=gen_random_uuid();ocr:=gen_random_uuid();ext:=gen_random_uuid();ev:=gen_random_uuid();
    IF i=1 THEN
@@ -93,7 +96,7 @@ BEGIN
      INSERT INTO finance.extracted_field(tenant_id,company_id,run_id,field_path,state,normalized_value,source_page,block_indexes)
      VALUES(t,c,ext,row_data.path,'CANDIDATE',row_data.value,1,ARRAY[0]);
      INSERT INTO finance.field_decision(tenant_id,company_id,id,run_id,field_path,dossier_id,revision_id,dossier_version,actor_id,disposition,normalized_value,reason,evidence_ids)
-     VALUES(t,c,gen_random_uuid(),ext,row_data.path,d,rev,0,approver,'CONFIRMED_CANDIDATE',row_data.value,'Synthetic independent fixture',ARRAY[ev]);
+     VALUES(t,c,gen_random_uuid(),ext,row_data.path,d,rev,0,accountant,'CONFIRMED_CANDIDATE',row_data.value,'Synthetic independent fixture',ARRAY[ev]);
     END LOOP;
    END IF;
   END LOOP;

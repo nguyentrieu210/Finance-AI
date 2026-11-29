@@ -19,6 +19,14 @@ fn worker_binary_processes_wave5_preflights() {
     }
 }
 
+#[test]
+#[ignore = "requires isolated W5FLOW fixtures with two queued exports"]
+fn worker_binary_processes_wave5_exports() {
+    for _ in 0..2 {
+        run_worker("00000000-0000-0000-0000-000000000022");
+    }
+}
+
 fn run_worker(company: &str) {
     let database = std::env::var("FINANCE_JOB_TEST_DATABASE_URL").unwrap();
     let nonce = SystemTime::now()
