@@ -32,6 +32,12 @@ image="finance-paddle-native-candidate:${GITHUB_RUN_ID:-local}"
 mirror=$(awk '$1=="URIs:" {for(i=2;i<=NF;i++) if ($i ~ /^http:\/\/([a-z0-9-]+\.)*archive\.ubuntu\.com\/ubuntu\/?$/) {print $i; exit}}' /etc/apt/sources.list.d/ubuntu.sources 2>/dev/null || true)
 mirror="${mirror:-http://archive.ubuntu.com/ubuntu}"
 docker build --network=host --build-arg "BASE_IMAGE=$FINANCE_PADDLE_BASE_IMAGE" --build-arg "UBUNTU_MIRROR=${mirror%/}" -f tests/ocr/paddle/Dockerfile.native -t "$image" "$work"
+# Report actual linked SDK identity in a restricted, input-free process.
+# Do not normalize, override or weaken the version check in the native probe.
+timeout --kill-after=5s 30s docker run --rm --network none --read-only \
+  --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 \
+  --cpus 1 --memory 512m --pids-limit 64 \
+  --entrypoint /usr/local/bin/finance-paddle-native "$image" --runtime-version
 for model in latin_PP-OCRv5_mobile_rec latin_PP-OCRv3_mobile_rec; do
   (
     ulimit -f 4096

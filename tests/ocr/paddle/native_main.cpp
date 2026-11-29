@@ -7,8 +7,15 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <string>
 
 int main(int argc, char **argv) {
+  if (argc == 2 && std::string(argv[1]) == "--runtime-version") {
+    const auto reported = paddle_infer::GetVersion();
+    if (reported.empty() || reported.size() > 256) return 66;
+    std::cout << nlohmann::json(reported).dump() << "\n";
+    return 0;
+  }
   if (argc != 6) return 65;
   const auto runtime = paddle_infer::GetVersion();
   if (runtime != "3.0.0") return 66;
