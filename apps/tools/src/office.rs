@@ -1677,7 +1677,7 @@ mod tests {
         let hash = digest(&bytes);
         let key = Uuid::from_u128(123).to_string();
         let doc = json!({"id":key,"kind":"INVOICE","mime":"application/pdf","bytes":bytes.len(),"sha256":hash});
-        let packet = json!({"id":key,"name":format!("original-{key}.pdf"),"bytes":bytes.len(),"sha256":hash,"content_hex":bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()});
+        let packet = json!({"id":key,"name":format!("original-{key}.pdf"),"bytes":bytes.len(),"sha256":hash,"content_hex":crate::audit_anchor::hex(&bytes)});
         (
             json!({"snapshot":Uuid::from_u128(456).to_string(),"documents":[doc]}),
             packet,

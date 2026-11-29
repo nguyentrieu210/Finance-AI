@@ -6,8 +6,10 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"; docker image rm "$image" >/dev/null 2>&1 || true' EXIT
 cargo build --locked -p finance-tools --bin finance-office-probe
 cp "target/debug/finance-office-probe" "$work/"
-cp /etc/ssl/certs/ca-certificates.crt "$work/runner-ca-certificates.crt"
-docker build --network=host -f tests/export/Dockerfile --tag "$image" "$work"
+# Use the runner's reachable, signed Ubuntu archive mirror (including security).
+mirror=$(awk '$1=="URIs:" {for(i=2;i<=NF;i++) if ($i ~ /^http:\/\/([a-z0-9-]+\.)*archive\.ubuntu\.com\/ubuntu\/?$/) {print $i; exit}}' /etc/apt/sources.list.d/ubuntu.sources 2>/dev/null || true)
+mirror="${mirror:-http://archive.ubuntu.com/ubuntu}"
+docker build --network=host --build-arg "UBUNTU_MIRROR=${mirror%/}" -f tests/export/Dockerfile --tag "$image" "$work"
 (
  ulimit -f 8192
  timeout --kill-after=5s 120s docker run --rm --network none --read-only \

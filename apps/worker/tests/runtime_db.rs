@@ -74,5 +74,8 @@ printf '{"schema":"finance.export.receipt.v1","job_id":"%s","fence":%s,"artifact
         .status()
         .unwrap();
     let _ = fs::remove_dir_all(&root);
-    assert!(status.success(), "runtime worker failed scoped job: {status}");
+    assert!(
+        status.success(),
+        "runtime worker failed scoped job: {status}"
+    );
 }

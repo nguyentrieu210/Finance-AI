@@ -1347,9 +1347,11 @@ mod tests {
             .as_array_mut()
             .unwrap()
             .extend([json!("upload_intent"), json!("upload_grant")]);
-        let mut sql = (1..=24)
-            .map(|i| format!("CREATE TABLE finance.table_{i} (id integer);\n"))
-            .collect::<String>();
+        use std::fmt::Write as _;
+        let mut sql = String::new();
+        for i in 1..=24 {
+            writeln!(sql, "CREATE TABLE finance.table_{i} (id integer);").expect("write to string");
+        }
         sql.push_str("CREATE TABLE finance.upload_intent (id integer);\nCREATE TABLE finance.upload_grant (id integer);\n");
         (
             json!({"status":"TECHNICAL_DRAFT", "groups":groups, "migration_baseline":"0001"}),
