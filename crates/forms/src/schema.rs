@@ -287,7 +287,11 @@ pub struct ValidationReport {
 impl Schema {
     /// Read-only designer feedback. Reports all invalid fields; does not certify evidence.
     pub fn inspect(&self, values: &BTreeMap<String, Value>) -> ValidationReport {
-        let unknown_fields: Vec<_> = values.keys().filter(|k| !self.fields.contains_key(*k)).cloned().collect();
+        let unknown_fields: Vec<_> = values
+            .keys()
+            .filter(|k| !self.fields.contains_key(*k))
+            .cloned()
+            .collect();
         let mut usable = BTreeSet::new();
         let mut fields = Vec::with_capacity(self.order.len());
         for key in &self.order {
@@ -305,10 +309,19 @@ impl Schema {
             if visible && issue.is_none() && values.contains_key(key) {
                 usable.insert(key.clone());
             }
-            fields.push(FieldStatus { key: key.clone(), visible, required, issue });
+            fields.push(FieldStatus {
+                key: key.clone(),
+                visible,
+                required,
+                issue,
+            });
         }
         let valid = unknown_fields.is_empty() && fields.iter().all(|f| f.issue.is_none());
-        ValidationReport { valid, fields, unknown_fields }
+        ValidationReport {
+            valid,
+            fields,
+            unknown_fields,
+        }
     }
 }
 
@@ -324,7 +337,11 @@ pub struct MigrationPreview {
 }
 
 /// Preview only. Carry forward unique matching source paths with identical type.
-pub fn preview_migration(old: &Schema, new: &Schema, values: &BTreeMap<String, Value>) -> Result<MigrationPreview, Error> {
+pub fn preview_migration(
+    old: &Schema,
+    new: &Schema,
+    values: &BTreeMap<String, Value>,
+) -> Result<MigrationPreview, Error> {
     if new.version <= old.version || !old.inspect(values).valid {
         return Err(Error::InvalidInput);
     }
@@ -335,24 +352,29 @@ pub fn preview_migration(old: &Schema, new: &Schema, values: &BTreeMap<String, V
     let mut used = BTreeMap::new();
     for key in &new.order {
         let target = &new.fields[key];
-        let mut matches = old.fields.values().filter(|source| {
-            match (&source.source_path, &target.source_path) {
-                (Some(a), Some(b)) => a == b,
-                (None, None) => source.key == target.key,
-                _ => false,
-            }
-        });
-        let Some(source) = matches.next() else { continue; };
+        let mut matches =
+            old.fields
+                .values()
+                .filter(|source| match (&source.source_path, &target.source_path) {
+                    (Some(a), Some(b)) => a == b,
+                    (None, None) => source.key == target.key,
+                    _ => false,
+                });
+        let Some(source) = matches.next() else {
+            continue;
+        };
         if matches.next().is_some() || used.contains_key(&source.key) {
             incompatible.push(key.clone());
             continue;
         }
-        let Some(value) = values.get(&source.key) else { continue; };
+        let Some(value) = values.get(&source.key) else {
+            continue;
+        };
         if source.ty != target.ty || !typed(target, value) {
             incompatible.push(key.clone());
             continue;
         }
-        used.insert(source.key.clone(),key.clone());
+        used.insert(source.key.clone(), key.clone());
         candidate.insert(key.clone(), value.clone());
     }
     for field in new.inspect(&candidate).fields {
@@ -363,13 +385,23 @@ pub fn preview_migration(old: &Schema, new: &Schema, values: &BTreeMap<String, V
     for key in values.keys() {
         match used.get(key) {
             Some(target) if candidate.contains_key(target) => {
-                if key != target { renamed.push((key.clone(),target.clone())); }
+                if key != target {
+                    renamed.push((key.clone(), target.clone()));
+                }
             }
             _ => dropped.push(key.clone()),
         }
     }
     let validation = new.inspect(&candidate);
-    Ok(MigrationPreview { from_version:old.version,to_version:new.version,renamed,dropped,incompatible,candidate_values:candidate,validation })
+    Ok(MigrationPreview {
+        from_version: old.version,
+        to_version: new.version,
+        renamed,
+        dropped,
+        incompatible,
+        candidate_values: candidate,
+        validation,
+    })
 }
 
 #[cfg(test)]
@@ -379,15 +411,33 @@ mod preview_tests {
     #[test]
     fn reports_hidden_and_missing_values() {
         let s=compile(br#"{"version":1,"fields":[{"key":"has","type":"boolean","required":true,"required_when_visible":false},{"key":"memo","type":"text","required":false,"required_when_visible":true,"visible_if":{"field":"has","equals":true}}]}"#).unwrap();
-        assert_eq!(s.inspect(&BTreeMap::from([("has".into(),json!(false)),("memo".into(),json!("hidden"))])).fields[1].issue,Some("HIDDEN_VALUE"));
-        assert_eq!(s.inspect(&BTreeMap::from([("has".into(),json!(true))])).fields[1].issue,Some("MISSING_REQUIRED"));
+        assert_eq!(
+            s.inspect(&BTreeMap::from([
+                ("has".into(), json!(false)),
+                ("memo".into(), json!("hidden"))
+            ]))
+            .fields[1]
+                .issue,
+            Some("HIDDEN_VALUE")
+        );
+        assert_eq!(
+            s.inspect(&BTreeMap::from([("has".into(), json!(true))]))
+                .fields[1]
+                .issue,
+            Some("MISSING_REQUIRED")
+        );
     }
     #[test]
     fn migration_uses_exact_compatible_source() {
         let old=compile(br#"{"version":1,"fields":[{"key":"a","type":"text","required":true,"required_when_visible":false,"source_path":"request.purpose"}]}"#).unwrap();
         let new=compile(br#"{"version":2,"fields":[{"key":"purpose","type":"text","required":true,"required_when_visible":false,"source_path":"request.purpose"},{"key":"day","type":"date","required":true,"required_when_visible":false}]}"#).unwrap();
-        let p=preview_migration(&old,&new,&BTreeMap::from([("a".into(),json!("Synthetic"))])).unwrap();
-        assert_eq!(p.renamed,vec![("a".to_owned(),"purpose".to_owned())]);
+        let p = preview_migration(
+            &old,
+            &new,
+            &BTreeMap::from([("a".into(), json!("Synthetic"))]),
+        )
+        .unwrap();
+        assert_eq!(p.renamed, vec![("a".to_owned(), "purpose".to_owned())]);
         assert!(!p.validation.valid);
     }
 }

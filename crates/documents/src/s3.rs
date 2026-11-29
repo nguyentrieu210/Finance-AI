@@ -159,21 +159,32 @@ pub struct VerifiedRead {
 }
 impl VerifiedRead {
     pub async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, Error> {
-        if self.finished { return Ok(None); }
-        match self.response.chunk().await.map_err(|_|Error::Transport)? {
+        if self.finished {
+            return Ok(None);
+        }
+        match self.response.chunk().await.map_err(|_| Error::Transport)? {
             Some(chunk) => {
-                self.read=self.read.checked_add(chunk.len() as u64).ok_or(Error::Integrity)?;
-                if self.read>self.size {return Err(Error::Integrity);}
-                let prefix_len=(8-self.prefix.len()).min(chunk.len());
+                self.read = self
+                    .read
+                    .checked_add(chunk.len() as u64)
+                    .ok_or(Error::Integrity)?;
+                if self.read > self.size {
+                    return Err(Error::Integrity);
+                }
+                let prefix_len = (8 - self.prefix.len()).min(chunk.len());
                 self.prefix.extend_from_slice(&chunk[..prefix_len]);
                 self.hash.update(&chunk);
                 Ok(Some(chunk.to_vec()))
             }
             None => {
-                let digest:[u8;32]=self.hash.clone().finalize().into();
-                if self.read!=self.size || digest!=self.expected.as_bytes()
-                    || check_signature(self.mime,&self.prefix).is_err() {return Err(Error::Integrity);}
-                self.finished=true;
+                let digest: [u8; 32] = self.hash.clone().finalize().into();
+                if self.read != self.size
+                    || digest != self.expected.as_bytes()
+                    || check_signature(self.mime, &self.prefix).is_err()
+                {
+                    return Err(Error::Integrity);
+                }
+                self.finished = true;
                 Ok(None)
             }
         }
@@ -475,16 +486,30 @@ impl S3 {
         {
             return Err(Error::Integrity);
         }
-        Ok(VerifiedRead { response, size: object.size, expected: object.digest,
-            mime: object.mime, read: 0, hash: Sha256::new(), prefix: Vec::with_capacity(8), finished: false })
+        Ok(VerifiedRead {
+            response,
+            size: object.size,
+            expected: object.digest,
+            mime: object.mime,
+            read: 0,
+            hash: Sha256::new(),
+            prefix: Vec::with_capacity(8),
+            finished: false,
+        })
     }
 
     pub async fn read_verified(
-        &self, object: &Object, phase: Phase, version_id: &str, now: DateTime<Utc>,
+        &self,
+        object: &Object,
+        phase: Phase,
+        version_id: &str,
+        now: DateTime<Utc>,
     ) -> Result<Vec<u8>, Error> {
-        let mut reader=self.open_verified(object,phase,version_id,now).await?;
-        let mut bytes=Vec::with_capacity(object.size as usize);
-        while let Some(chunk)=reader.next_chunk().await? { bytes.extend_from_slice(&chunk); }
+        let mut reader = self.open_verified(object, phase, version_id, now).await?;
+        let mut bytes = Vec::with_capacity(object.size as usize);
+        while let Some(chunk) = reader.next_chunk().await? {
+            bytes.extend_from_slice(&chunk);
+        }
         object.verify(&bytes)?;
         Ok(bytes)
     }

@@ -8,3 +8,6 @@
 *.key
 __pycache__/
 .venv/
+.port-worktrees/
+.port-cargo/
+.port-evidence/

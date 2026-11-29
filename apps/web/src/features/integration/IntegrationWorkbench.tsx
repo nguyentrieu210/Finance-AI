@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import {ErpStageReceipts} from './ErpStageReceipts';
 import type { components } from '../../generated/api';
 
 type Handoff = components['schemas']['Handoff'];
@@ -101,5 +102,6 @@ export function IntegrationWorkbench() {
     <button disabled={!connected || busy || (!uncertain && !valid)} onClick={() => void handoff()}>{uncertain ? 'Thử lại bàn giao' : 'Ghi nhận bàn giao MANUAL'}</button>
     <h3>Biên nhận bàn giao</h3><div className="table-wrap"><table><thead><tr><th>Kênh</th><th>Trạng thái</th><th>Mã bên ngoài</th></tr></thead><tbody>{handoffs.map(x => <tr key={x.id}><td>{x.channel}</td><td>{x.state}</td><td>{x.external_ref ?? ''}</td></tr>)}</tbody></table></div>
     <h3>Đối soát</h3><div className="table-wrap"><table><thead><tr><th>Kênh</th><th>Trạng thái</th><th>Lý do</th></tr></thead><tbody>{cases.map(x => <tr key={x.id}><td>{x.channel}</td><td>{x.state}</td><td>{x.reason}</td></tr>)}</tbody></table></div>
+    <ErpStageReceipts/>
   </section>;
 }

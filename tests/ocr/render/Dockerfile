@@ -1,8 +1,7 @@
-# Isolated synthetic PDF compatibility test image; not production worker.
-FROM debian:bookworm-slim
-RUN apt-get update -qq && apt-get install -y --no-install-recommends python3 poppler-utils && rm -rf /var/lib/apt/lists/*
+FROM ubuntu:24.04
+RUN apt-get update -qq && apt-get install -y --no-install-recommends poppler-utils util-linux coreutils && rm -rf /var/lib/apt/lists/*
+COPY --chmod=0555 finance-ocr /usr/local/bin/finance-ocr
 WORKDIR /app
-COPY renderer.py test_renderer.py /app/
 USER 65534:65534
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 LC_ALL=C.UTF-8
-CMD ["python3", "-B", "-m", "unittest", "discover", "-s", "/app", "-p", "test_*.py", "-v"]
+ENV LC_ALL=C.UTF-8
+CMD ["/usr/local/bin/finance-ocr", "render-self-test"]

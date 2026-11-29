@@ -203,7 +203,6 @@ pub async fn retrieve_with_policy(
     Ok(rows)
 }
 
-
 pub struct SemanticRetrieval<'a> {
     pub kind: &'a str,
     pub day: NaiveDate,

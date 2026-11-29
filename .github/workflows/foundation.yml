@@ -1,18 +1,22 @@
 name: Foundation
 on:
   pull_request:
+    branches: [main, completion/wave6-live-integration]
+    types: [ready_for_review]
   push:
     branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  CARGO_INCREMENTAL: '0'
 concurrency:
   group: foundation-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -20,62 +24,101 @@ jobs:
           node-version-file: apps/web/.nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - name: Spec validation
-        run: |
-          python3 -m venv .venv
-          .venv/bin/pip install -r scripts/spec-requirements.txt
-          .venv/bin/python -m unittest discover -s scripts -p 'test_openapi_parameters.py'
-          .venv/bin/python scripts/validate_spec.py
-          .venv/bin/openapi-spec-validator contracts/openapi.yaml
-          .venv/bin/python scripts/validate_http_contract.py
-          .venv/bin/python scripts/validate_table_registry.py
-          .venv/bin/python scripts/validate_system_gates.py
       - name: Rust toolchain
         run: |
-          rustup toolchain uninstall 1.85.1-x86_64-unknown-linux-gnu || true
           rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy
           rustup override set 1.85.1
           rustc --version
           cargo --version
           cargo fmt --version
           cargo clippy --version
-      - name: Rust checks
+      # Independently report every Rust gate, even when formatting fails.
+      # A failed step still fails the job; no acceptance gate is weakened.
+      - name: Restore Rust debug cache
+        id: rust-cache
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/debug
+          key: finance-rust-debug-${{ runner.os }}-${{ runner.arch }}-1.85.1-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}-${{ github.sha }}
+          restore-keys: |
+            finance-rust-debug-${{ runner.os }}-${{ runner.arch }}-1.85.1-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}-
+            finance-rust-debug-${{ runner.os }}-${{ runner.arch }}-1.85.1-
+      - name: Rust format
+        run: cargo fmt --all -- --check
+      - name: Rust compilation
+        id: rust-build
+        if: ${{ !cancelled() }}
+        run: cargo build --locked --workspace
+      - name: Native specification, HTTP, registry and system-gate validation
+        if: ${{ !cancelled() }}
         run: |
-          cargo fmt --all -- --check
-          cargo clippy --locked --workspace --all-targets -- -D warnings
-          cargo test --locked --workspace
-          cargo build --locked --workspace
+          target/debug/finance-validate-spec
+          target/debug/finance-validate-http-contract
+          target/debug/finance-validate-table-registry
+          target/debug/finance-validate-system-gates
+      - name: Independent audit anchor synthetic regression
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p finance-tools audit_anchor::tests
+      - name: Rust lint
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Rust unit and integration tests
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --workspace
+      - name: Rule engine capacity diagnostic
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p finance-rule-engine --test wave5_capacity -- --nocapture
       - name: Frontend checks
+        if: ${{ !cancelled() }}
         working-directory: apps/web
         run: |
           npm ci --include=dev
+          node tests/validate-openapi.mjs
           npm run check:api
           npm run typecheck
           npm test
           npm run build
           VITE_FINANCE_SYNTHETIC=1 npm run build
       - name: Install browser integration dependencies
-        run: |
-          .venv/bin/pip install playwright==1.51.0
-          .venv/bin/python -m playwright install --with-deps chromium
+        if: ${{ !cancelled() }}
+        working-directory: apps/web
+        run: npx --no-install playwright install --with-deps chromium
       - name: Compose validation
+        if: ${{ !cancelled() }}
         env:
           FINANCE_DEV_DB_PASSWORD: ci-config-only-not-a-secret
         run: docker compose -f infra/compose.yaml config --quiet
       - name: Real database baseline
+        if: ${{ !cancelled() }}
         run: bash scripts/test_migration_baseline.sh
       - name: Prototype database integration and browser
+        if: ${{ !cancelled() }}
         env:
-          FINANCE_BROWSER_PYTHON: ${{ github.workspace }}/.venv/bin/python
+          FINANCE_BROWSER_NODE: node
           FINANCE_BROWSER_DIST: ${{ github.workspace }}/apps/web/dist
-          FINANCE_BROWSER_SCRIPT: ${{ github.workspace }}/tests/browser/organization.py
+          FINANCE_BROWSER_SCRIPT: ${{ github.workspace }}/apps/web/tests/browser/organization.ts
         run: bash scripts/test_prototype_foundation.sh
       - name: Real ClamAV synthetic scanner probe
+        if: ${{ !cancelled() }}
         timeout-minutes: 5
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends clamav-daemon
           bash scripts/test_clamd_probe.sh
+      - name: Save Rust debug cache
+        if: ${{ !cancelled() && steps.rust-build.outcome == 'success' && steps.rust-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/debug
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
   s3-capability:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -83,8 +126,6 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Real S3 provider capability probe
         run: |
-          python3 -m venv .venv
-          .venv/bin/pip install -r scripts/s3-probe-requirements.txt
           bash scripts/test_s3_provider.sh
   ocr-vietnamese-baseline:
     runs-on: ubuntu-24.04
@@ -94,7 +135,7 @@ jobs:
       - name: Install synthetic OCR test dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-vie python3-pil fonts-dejavu-core
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-vie fonts-dejavu-core
       - name: Real Vietnamese OCR and Rust TSV parser
         run: bash scripts/test_ocr_vietnamese.sh
   pdf-renderer:
@@ -110,6 +151,8 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Real isolated PaddleOCR Vietnamese inference
+        env:
+          FINANCE_NATIVE_PADDLE_IMAGE: ${{ vars.FINANCE_NATIVE_PADDLE_IMAGE }}
         run: bash scripts/test_paddle_probe.sh
   ocr-quality:
     runs-on: ubuntu-24.04
@@ -132,6 +175,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Real alternate Latin recognition candidate, same Vietnamese acceptance
         env:
+          FINANCE_NATIVE_PADDLE_IMAGE: ${{ vars.FINANCE_NATIVE_PADDLE_IMAGE }}
           FINANCE_PADDLE_RECOGNIZER: latin_PP-OCRv3_mobile_rec
         run: bash scripts/test_paddle_probe.sh
 

@@ -81,9 +81,12 @@ async fn risk_read(
     tx: &mut Transaction<'_, Postgres>,
     proof: &AuthenticatedCommand,
 ) -> Result<(), Error> {
-    require_role(tx, proof.context(), Role::Requester)
-        .await
-        .map_err(grant)
+    let roles = lock_roles(tx, proof.context()).await.map_err(grant)?;
+    if roles.contains(&Role::Requester) || roles.contains(&Role::Accountant) {
+        Ok(())
+    } else {
+        Err(Error::Forbidden)
+    }
 }
 async fn waiver_read(
     tx: &mut Transaction<'_, Postgres>,
@@ -115,7 +118,7 @@ fn hash(parts: &[&[u8]]) -> Vec<u8> {
     }
     h.finalize().to_vec()
 }
-const SELECT_WAIVER: &str = "SELECT w.id,w.result_id,s.id AS snapshot_id,CASE WHEN z.waiver_id IS NOT NULL THEN 'REVOKED' WHEN w.state='APPROVED' AND w.expires_at<=clock_timestamp() THEN 'EXPIRED' ELSE w.state END AS state,COALESCE(z.reason,w.decision_reason,w.reason) AS reason,to_char(w.expires_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS expires_at,CASE WHEN z.waiver_id IS NOT NULL THEN z.evidence_ids WHEN cardinality(w.decision_evidence_ids)>0 THEN w.decision_evidence_ids ELSE w.evidence_ids END AS evidence_ids,encode(w.input_hash,'hex') AS input_hash,dr.number AS revision,w.dossier_id,d.version AS dossier_version FROM finance.waiver w JOIN finance.dossier d ON (d.tenant_id,d.company_id,d.id)=(w.tenant_id,w.company_id,w.dossier_id) JOIN finance.dossier_revision dr ON (dr.tenant_id,dr.company_id,dr.id)=(w.tenant_id,w.company_id,w.revision_id) LEFT JOIN LATERAL (SELECT ss.id FROM finance.dossier_snapshot ss WHERE (ss.tenant_id,ss.company_id,ss.dossier_id,ss.revision_id)=(w.tenant_id,w.company_id,w.dossier_id,w.revision_id) ORDER BY ss.sealed_at DESC,ss.id DESC LIMIT 1) s ON true LEFT JOIN finance.waiver_revocation z ON (z.tenant_id,z.company_id,z.waiver_id)=(w.tenant_id,w.company_id,w.id)";
+const SELECT_WAIVER: &str = "SELECT w.id,w.result_id,ctx.snapshot_id,CASE WHEN z.waiver_id IS NOT NULL THEN 'REVOKED' WHEN w.state='APPROVED' AND w.expires_at<=clock_timestamp() THEN 'EXPIRED' ELSE w.state END AS state,COALESCE(z.reason,w.decision_reason,w.reason) AS reason,to_char(w.expires_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS expires_at,CASE WHEN z.waiver_id IS NOT NULL THEN z.evidence_ids WHEN cardinality(w.decision_evidence_ids)>0 THEN w.decision_evidence_ids ELSE w.evidence_ids END AS evidence_ids,encode(w.input_hash,'hex') AS input_hash,ctx.revision,w.dossier_id,ctx.dossier_version FROM finance.waiver w JOIN LATERAL finance.runtime_waiver_context(w.tenant_id,w.company_id,w.id) ctx ON true LEFT JOIN finance.waiver_revocation z ON (z.tenant_id,z.company_id,z.waiver_id)=(w.tenant_id,w.company_id,w.id)";
 
 async fn verify_evidence(
     tx: &mut Transaction<'_, Postgres>,
@@ -233,6 +236,109 @@ pub async fn resolve_risk(
     .bind(&ev)
     .bind(command_id)
     .bind(correlation)
+    .fetch_one(&mut *tx)
+    .await;
+    match result {
+        Ok(1) => {}
+        Ok(_) => return Err(Error::Conflict),
+        Err(sqlx::Error::Database(db)) if db.code().as_deref() == Some("42501") => {
+            return Err(Error::Forbidden);
+        }
+        Err(sqlx::Error::Database(db)) if db.code().as_deref() == Some("22023") => {
+            return Err(Error::InvalidInput);
+        }
+        Err(sqlx::Error::Database(db)) if db.code().as_deref() == Some("23514") => {
+            return Err(Error::Conflict);
+        }
+        Err(error) => return Err(Error::Database(error)),
+    }
+    let row = sqlx::query_as::<_, Risk>(
+        "SELECT s.id,s.snapshot_id,s.code,s.severity,
+         CASE WHEN d.resolution='ESCALATED' THEN 'ESCALATED'
+              WHEN d.id IS NULL THEN 'OPEN' ELSE 'RESOLVED' END AS state,
+         s.evidence_ids,CASE WHEN d.id IS NULL THEN 0 ELSE 1 END::bigint AS version
+         FROM finance.risk_signal s
+         LEFT JOIN finance.risk_decision d
+          ON (d.tenant_id,d.company_id,d.signal_id)=(s.tenant_id,s.company_id,s.id)
+         WHERE s.tenant_id=$1 AND s.company_id=$2 AND s.id=$3",
+    )
+    .bind(t)
+    .bind(c)
+    .bind(risk)
+    .fetch_one(&mut *tx)
+    .await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    tx.commit().await?;
+    Ok(row)
+}
+
+pub async fn decide_risk(
+    pool: &sqlx::PgPool,
+    proof: &AuthenticatedCommand,
+    key: &IdempotencyKey,
+    command: RiskResolveCommand<'_>,
+    decision: &str,
+) -> Result<Risk, Error> {
+    let RiskResolveCommand {
+        risk,
+        reason,
+        evidence,
+    } = command;
+    let Some(expected) = proof.context().expected_version else {
+        return Err(Error::InvalidInput);
+    };
+    if !matches!(decision, "CONFIRMED" | "DISMISSED" | "ESCALATED")
+        || risk.is_nil()
+        || reason.trim().is_empty()
+        || reason.len() > 4096
+        || reason.chars().any(char::is_control)
+        || evidence.is_empty()
+        || evidence.len() > 64
+    {
+        return Err(Error::InvalidInput);
+    }
+    let (t, c, a) = binding(proof)?;
+    let mut ev = evidence.to_vec();
+    ev.sort();
+    ev.dedup();
+    if ev.len() != evidence.len() {
+        return Err(Error::InvalidInput);
+    }
+    let mut ev_bytes = Vec::with_capacity(ev.len() * 16);
+    for value in &ev {
+        ev_bytes.extend_from_slice(value.as_bytes());
+    }
+    let expected_bytes = i64::from(expected).to_be_bytes();
+    let digest = hash(&[
+        b"risk.decide",
+        decision.as_bytes(),
+        risk.as_bytes(),
+        &expected_bytes,
+        reason.as_bytes(),
+        &ev_bytes,
+    ]);
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    require_role(&mut tx, proof.context(), Role::Accountant)
+        .await
+        .map_err(grant)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let command_id: Uuid = proof.context().command.into();
+    let correlation: Uuid = proof.context().correlation.into();
+    let result = sqlx::query_scalar::<_, i64>(
+        "SELECT finance.runtime_decide_risk($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+    )
+    .bind(t)
+    .bind(c)
+    .bind(a)
+    .bind(risk)
+    .bind(i64::from(expected))
+    .bind(key.as_str())
+    .bind(digest)
+    .bind(reason)
+    .bind(&ev)
+    .bind(command_id)
+    .bind(correlation)
+    .bind(decision)
     .fetch_one(&mut *tx)
     .await;
     match result {
@@ -466,14 +572,17 @@ pub async fn decide_waiver(
         return Ok(row);
     }
     let effective_expiry = match (decision, expires) {
-        ("APPROVED", Some(x)) if x > now && x <= now + chrono::Duration::days(365) => x.to_rfc3339(),
+        ("APPROVED", Some(x)) if x > now && x <= now + chrono::Duration::days(365) => {
+            x.to_rfc3339()
+        }
         ("REJECTED", None) => now.to_rfc3339(),
         _ => return Err(Error::InvalidInput),
     };
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
         .bind(format!("finance.dossier/v1/{t}/{c}/{dossier}"))
-        .execute(&mut *tx).await?;
-    let binding:Option<(Uuid,Uuid)>=sqlx::query_as("SELECT w.revision_id,w.requester_id FROM finance.waiver w JOIN finance.dossier d ON (d.tenant_id,d.company_id,d.id)=(w.tenant_id,w.company_id,w.dossier_id) WHERE w.tenant_id=$1 AND w.company_id=$2 AND w.id=$3 AND w.dossier_id=$4 AND w.state='REQUESTED' AND d.version=$5 AND EXISTS(SELECT 1 FROM finance.dossier_revision dr WHERE (dr.tenant_id,dr.company_id,dr.id,dr.dossier_id,dr.number)=(w.tenant_id,w.company_id,w.revision_id,w.dossier_id,d.revision)) AND EXISTS(SELECT 1 FROM finance.check_run cr WHERE (cr.tenant_id,cr.company_id,cr.id,cr.input_hash,cr.dossier_version)=(w.tenant_id,w.company_id,w.run_id,w.input_hash,d.version) AND NOT EXISTS(SELECT 1 FROM finance.check_run newer WHERE (newer.tenant_id,newer.company_id,newer.dossier_id,newer.revision_id,newer.dossier_version)=(cr.tenant_id,cr.company_id,cr.dossier_id,cr.revision_id,cr.dossier_version) AND (newer.created_at,newer.id)>(cr.created_at,cr.id))) FOR UPDATE OF w")
+        .execute(&mut *tx)
+        .await?;
+    let binding:Option<(Uuid,Uuid)>=sqlx::query_as("SELECT w.revision_id,w.requester_id FROM finance.waiver w WHERE w.tenant_id=$1 AND w.company_id=$2 AND w.id=$3 AND w.dossier_id=$4 AND w.state='REQUESTED' AND EXISTS(SELECT 1 FROM finance.runtime_waiver_context(w.tenant_id,w.company_id,w.id) ctx WHERE ctx.dossier_version=$5 AND ctx.decision_current) FOR UPDATE OF w")
         .bind(t).bind(c).bind(waiver).bind(dossier).bind(expected).fetch_optional(&mut *tx).await?;
     let Some((revision, requester)) = binding else {
         return Err(Error::Conflict);
@@ -507,7 +616,7 @@ pub async fn decide_waiver(
     Ok(row)
 }
 
-#[derive(serde::Serialize,sqlx::FromRow)]
+#[derive(serde::Serialize, sqlx::FromRow)]
 pub struct Revocation {
     pub id: Uuid,
     pub waiver_id: Uuid,
@@ -519,24 +628,144 @@ pub struct Revocation {
     pub revoked_at: String,
 }
 
-pub async fn revoke_waiver(pool:&sqlx::PgPool,proof:&AuthenticatedCommand,key:&IdempotencyKey,dossier:Uuid,waiver:Uuid,reason:&str,evidence:&[Uuid])->Result<Revocation,Error>{
-    evidence_reason(reason,evidence)?;
-    if dossier.is_nil()||waiver.is_nil()||evidence.iter().any(Uuid::is_nil){return Err(Error::InvalidInput);}
-    let version=i64::from(proof.context().expected_version.ok_or(Error::InvalidInput)?);
-    let (t,c,a)=binding(proof)?;
-    let mut tx=scoped_transaction(pool,proof.context()).await?;
-    require_role(&mut tx,proof.context(),Role::FinanceApprover).await.map_err(grant)?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
-    let cmd:Uuid=proof.context().command.into();
-    let corr:Uuid=proof.context().correlation.into();
-    let id:Uuid=sqlx::query_scalar("SELECT finance.runtime_revoke_waiver($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)")
-        .bind(t).bind(c).bind(a).bind(dossier).bind(waiver).bind(version).bind(key.as_str()).bind(reason).bind(evidence).bind(cmd).bind(corr)
-        .fetch_one(&mut *tx).await.map_err(|e|match e.as_database_error().and_then(|db|db.code()).as_deref(){
-          Some("42501")=>Error::Forbidden,Some("22023")=>Error::InvalidInput,Some("23514"|"23505")=>Error::Conflict,_=>Error::Database(e),
-        })?;
+pub async fn revoke_waiver(
+    pool: &sqlx::PgPool,
+    proof: &AuthenticatedCommand,
+    key: &IdempotencyKey,
+    dossier: Uuid,
+    waiver: Uuid,
+    reason: &str,
+    evidence: &[Uuid],
+) -> Result<Revocation, Error> {
+    evidence_reason(reason, evidence)?;
+    if dossier.is_nil() || waiver.is_nil() || evidence.iter().any(Uuid::is_nil) {
+        return Err(Error::InvalidInput);
+    }
+    let version = i64::from(
+        proof
+            .context()
+            .expected_version
+            .ok_or(Error::InvalidInput)?,
+    );
+    let (t, c, a) = binding(proof)?;
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    require_role(&mut tx, proof.context(), Role::FinanceApprover)
+        .await
+        .map_err(grant)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let cmd: Uuid = proof.context().command.into();
+    let corr: Uuid = proof.context().correlation.into();
+    let id: Uuid = sqlx::query_scalar(
+        "SELECT finance.runtime_revoke_waiver($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+    )
+    .bind(t)
+    .bind(c)
+    .bind(a)
+    .bind(dossier)
+    .bind(waiver)
+    .bind(version)
+    .bind(key.as_str())
+    .bind(reason)
+    .bind(evidence)
+    .bind(cmd)
+    .bind(corr)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(
+        |e| match e.as_database_error().and_then(|db| db.code()).as_deref() {
+            Some("42501") => Error::Forbidden,
+            Some("22023") => Error::InvalidInput,
+            Some("23514" | "23505") => Error::Conflict,
+            _ => Error::Database(e),
+        },
+    )?;
     let row=sqlx::query_as::<_,Revocation>("SELECT id,waiver_id,dossier_id,actor_id,expected_version,reason,evidence_ids,to_char(revoked_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS revoked_at FROM finance.waiver_revocation WHERE (tenant_id,company_id,id,waiver_id,dossier_id,actor_id)=($1,$2,$3,$4,$5,$6)")
         .bind(t).bind(c).bind(id).bind(waiver).bind(dossier).bind(a).fetch_one(&mut *tx).await?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
     tx.commit().await?;
     Ok(row)
+}
+
+pub async fn review_escalation(
+    pool: &sqlx::PgPool,
+    proof: &AuthenticatedCommand,
+    key: &IdempotencyKey,
+    risk: Uuid,
+    reason: &str,
+    evidence: &[Uuid],
+) -> Result<Uuid, Error> {
+    evidence_reason(reason, evidence)?;
+    if risk.is_nil() || evidence.is_empty() || evidence.iter().any(Uuid::is_nil) {
+        return Err(Error::InvalidInput);
+    }
+    let (t, c, a) = binding(proof)?;
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    require_role(&mut tx, proof.context(), Role::FinanceApprover)
+        .await
+        .map_err(grant)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let cmd: Uuid = proof.context().command.into();
+    let corr: Uuid = proof.context().correlation.into();
+    let id: Uuid =
+        sqlx::query_scalar("SELECT finance.runtime_review_escalation($1,$2,$3,$4,$5,$6,$7,$8,$9)")
+            .bind(t)
+            .bind(c)
+            .bind(a)
+            .bind(risk)
+            .bind(key.as_str())
+            .bind(reason)
+            .bind(evidence)
+            .bind(cmd)
+            .bind(corr)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(
+                |e| match e.as_database_error().and_then(|db| db.code()).as_deref() {
+                    Some("42501") => Error::Forbidden,
+                    Some("22023") => Error::InvalidInput,
+                    Some("23514" | "23505") => Error::Conflict,
+                    _ => Error::Database(e),
+                },
+            )?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+#[derive(serde::Serialize, sqlx::FromRow)]
+pub struct EscalationItem {
+    pub id: Uuid,
+    pub code: String,
+    pub severity: String,
+    pub evidence_ids: Vec<Uuid>,
+    pub reviewed: bool,
+}
+pub async fn escalation_queue(
+    pool: &sqlx::PgPool,
+    proof: &AuthenticatedCommand,
+    after: Option<Uuid>,
+    limit: i32,
+) -> Result<Vec<EscalationItem>, Error> {
+    if !(1..=100).contains(&limit) {
+        return Err(Error::InvalidInput);
+    }
+    let (t, c, a) = binding(proof)?;
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    require_role(&mut tx, proof.context(), Role::FinanceApprover)
+        .await
+        .map_err(grant)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let rows = sqlx::query_as::<_, EscalationItem>(
+        "SELECT * FROM finance.runtime_escalation_queue($1,$2,$3,$4,$5)",
+    )
+    .bind(t)
+    .bind(c)
+    .bind(a)
+    .bind(after)
+    .bind(limit)
+    .fetch_all(&mut *tx)
+    .await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    tx.commit().await?;
+    Ok(rows)
 }

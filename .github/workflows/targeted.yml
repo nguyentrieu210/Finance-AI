@@ -1,0 +1,141 @@
+name: Targeted development checks
+on:
+  pull_request:
+    branches: [main, completion/wave6-live-integration, completion/release-artifacts-vps1]
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'apps/**'
+      - 'crates/**'
+      - 'migrations/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - 'contracts/**'
+      - 'infra/**'
+      - '.github/workflows/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: '0'
+concurrency:
+  group: finance-targeted-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      backend: ${{ steps.scope.outputs.backend }}
+      frontend: ${{ steps.scope.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify latest changes conservatively
+        id: scope
+        env:
+          BEFORE: ${{ github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          backend=true; frontend=true
+          paths="$(mktemp)"
+          trap 'rm -f "$paths"' EXIT
+          if [[ "$BEFORE" =~ ^[0-9a-f]{40}$ && "$HEAD" =~ ^[0-9a-f]{40}$ ]] && git diff --name-only --no-renames -z "$BEFORE" "$HEAD" > "$paths" && [[ -s "$paths" ]]; then
+            web=true; rust=true
+            while IFS= read -r -d '' path; do
+              case "$path" in
+                # Browser smoke exercises React, HTTP and PostgreSQL together.
+                apps/web/tests/browser/*|apps/web/src/features/workflow/*|apps/web/src/main.tsx) web=false ;;
+                apps/web/*) ;;
+                *) web=false ;;
+              esac
+              case "$path" in apps/api/*|apps/worker/*|apps/migrate/*|apps/tools/*|crates/*|migrations/*|Cargo.toml|Cargo.lock) ;; *) rust=false ;; esac
+            done < "$paths"
+            if [[ "$web" == true ]]; then backend=false; elif [[ "$rust" == true ]]; then frontend=false; fi
+          fi
+          printf 'backend=%s\nfrontend=%s\n' "$backend" "$frontend" >> "$GITHUB_OUTPUT"
+  backend-smoke:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install 1.85.1 --profile minimal --component rustfmt
+          rustup override set 1.85.1
+      - name: Restore Rust debug cache
+        id: rust-cache
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/debug
+          key: finance-rust-debug-${{ runner.os }}-${{ runner.arch }}-1.85.1-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}-${{ github.sha }}
+          restore-keys: |
+            finance-rust-debug-${{ runner.os }}-${{ runner.arch }}-1.85.1-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}-
+            finance-rust-debug-${{ runner.os }}-${{ runner.arch }}-1.85.1-
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Rust-native tools regression
+        run: cargo test --locked -p finance-tools
+      - name: Build database and API binaries
+        id: rust-build
+        run: cargo build --locked -p finance-migrate -p finance-api -p finance-worker
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: apps/web/.nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Build synthetic browser fixture
+        working-directory: apps/web
+        run: |
+          npm ci --include=dev
+          VITE_FINANCE_SYNTHETIC=1 npm run build
+      - name: Install browser integration dependencies
+        working-directory: apps/web
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Targeted real DB, HTTP and Chromium boundary smoke
+        env:
+          FINANCE_BROWSER_NODE: node
+          FINANCE_BROWSER_DIST: ${{ github.workspace }}/apps/web/dist
+          FINANCE_BROWSER_SCRIPT: ${{ github.workspace }}/apps/web/tests/browser/organization.ts
+        run: bash scripts/test_prototype_foundation.sh --api-smoke
+      - name: Save Rust debug cache
+        if: ${{ !cancelled() && steps.rust-build.outcome == 'success' && steps.rust-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/debug
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
+  frontend-smoke:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: apps/web/.nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Frontend contract and unit checks
+        working-directory: apps/web
+        run: |
+          npm ci --include=dev
+          npm run check:api
+          npm run typecheck
+          npm test
