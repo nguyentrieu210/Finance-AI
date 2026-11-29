@@ -87,3 +87,35 @@ pub(super) async fn approval_directory(
         Err(e)=>error(dossiers::status(e),correlation),
     }
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RuntimeQuery { checker:Option<bool> }
+
+pub(super) async fn runtime_catalog(
+    State(state):State<Arc<OrganizationState>>,headers:HeaderMap,
+    query:Result<Query<RuntimeQuery>,QueryRejection>,
+)->Response{
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await{
+        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    };
+    let Ok(Query(q))=query else{return error(StatusCode::BAD_REQUEST,correlation);};
+    match dossier_type_repository::runtime_catalog(&state.runtime,&proof,q.checker.unwrap_or(false)).await{
+        Ok(items)=>private(Json(serde_json::json!({"items":items}))),
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}
+pub(super) async fn activate(
+    State(state):State<Arc<OrganizationState>>,headers:HeaderMap,
+    axum::extract::Path(id):axum::extract::Path<uuid::Uuid>,
+)->Response{
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await{
+        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    };
+    match dossier_type_repository::activate(&state.runtime,&proof,id).await{
+        Ok(id)=>private(Json(serde_json::json!({"id":id,"activated":true}))),
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}

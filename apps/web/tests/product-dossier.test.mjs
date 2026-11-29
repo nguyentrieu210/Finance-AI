@@ -144,3 +144,19 @@ test('approval chain configuration uses scoped directory and preserves independe
  assert.match(engine,/receipt.binding!=binding/);
  assert.match(engine,/candidate.scoped_approval_grant/);
 });
+
+test('runtime dossier type requires independent activation and exact immutable pins',async()=>{
+ const migration=await readFile(new URL('../../../migrations/20261128039500_runtime_dossier_type.sql',import.meta.url),'utf8');
+ const ui=await readFile(new URL('../src/product/DossierTypeActivation.tsx',import.meta.url),'utf8');
+ const create=await readFile(new URL('../src/product/DossierWorkspace.tsx',import.meta.url),'utf8');
+ const draft=await readFile(new URL('../../../crates/workflow/src/draft.rs',import.meta.url),'utf8');
+ assert.match(migration,/x.author_id=a/);
+ assert.match(migration,/p.checker_id/);
+ assert.match(migration,/x.document_rules='\[\]'::jsonb AND x.approval_stages='\[\]'::jsonb/);
+ assert.match(migration,/immutable dossier type pin/);
+ assert.match(migration,/snapshot differs from pinned dossier type/);
+ assert.match(migration,/BEFORE INSERT ON finance.preflight_request/);
+ assert.match(ui,/!confirmed/);
+ assert.match(create,/t.active&&t.compatible/);
+ assert.match(draft,/finance.createDossier\/type\/v1/);
+});

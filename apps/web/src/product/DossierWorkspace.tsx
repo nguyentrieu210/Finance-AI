@@ -4,6 +4,7 @@ import {Button} from './Controls';
 import {RevisionForm} from '../features/workflow/RevisionForm';
 type D=components['schemas']['Dossier'];
 type Kind=D['kind'];
+type RuntimeType={id:string;code:string;name:string;kind:Kind;version:number;active:boolean;compatible:boolean};
 type Page={items:D[];next_cursor?:string};
 type Metric={name:string;value:string;unit:string;as_of:string};
 const kinds:Record<Kind,string>={PAYMENT:'Thanh toán',ADVANCE:'Tạm ứng',SETTLEMENT:'Quyết toán tạm ứng'};
@@ -33,14 +34,17 @@ export function DossierList({initialKind='',compact=false}:{initialKind?:string;
 }
 export function DossierCreate({initialKind}:{initialKind:string}){
  const [kind,setKind]=useState<Kind>(valid(initialKind)?initialKind:'PAYMENT'),[busy,setBusy]=useState(false),[error,setError]=useState('');
- const pending=useRef<{kind:Kind;key:string}|null>(null),running=useRef(false),mounted=useRef(true);
+ const [typeId,setTypeId]=useState('');
+ const catalog=useRead<{items:RuntimeType[]}>('/product-api/dossier-types/runtime');
+ const choices=(catalog.data?.items??[]).filter(t=>t.kind===kind&&t.active&&t.compatible);
+ const pending=useRef<{kind:Kind;key:string;type_id?:string}|null>(null),running=useRef(false),mounted=useRef(true);
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[]);
  async function save(){if(running.current)return;running.current=true;setBusy(true);setError('');
- const cmd=pending.current??(pending.current={kind,key:crypto.randomUUID()});
- try{const d=await api<D>('/product-api/dossiers',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':cmd.key},body:JSON.stringify({kind:cmd.kind})});if(!/^[0-9a-f-]{36}$/i.test(d.id))throw Error('Phản hồi không hợp lệ.');pending.current=null;if(mounted.current)go('/dossiers/'+d.id)}
+ const cmd=pending.current??(pending.current={kind,key:crypto.randomUUID(),type_id:typeId||undefined});
+ try{const d=await api<D>('/product-api/dossiers',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':cmd.key},body:JSON.stringify({kind:cmd.kind,type_id:cmd.type_id})});if(!/^[0-9a-f-]{36}$/i.test(d.id))throw Error('Phản hồi không hợp lệ.');pending.current=null;if(mounted.current)go('/dossiers/'+d.id)}
  catch(e){if(mounted.current)setError((e as Error).message+' Thử lại cùng yêu cầu; nếu rời trang, kiểm tra danh sách trước khi tạo mới.')}
  finally{running.current=false;if(mounted.current)setBusy(false)}}
- return <section className="nv-card nv-panel"><form onSubmit={e=>{e.preventDefault();void save()}}><fieldset disabled={busy||!!pending.current}><legend>Loại hồ sơ</legend><div className="nv-kinds">{Object.entries(kinds).map(([k,v])=><button key={k} type="button" className={'nv-choice '+(k===kind?'chosen':'')} aria-pressed={k===kind} onClick={()=>{if(valid(k))setKind(k)}}>{v}</button>)}</div></fieldset><p>Hồ sơ thuộc công ty của phiên đăng nhập. Tạo bản nháp không phát sinh thanh toán.</p>{error&&<p role="alert" className="nv-org-error">{error}</p>}<div className="nv-row"><Button disabled={busy} onClick={()=>go('/dossiers')}>Quay lại</Button><Button type="submit" variant="primary" disabled={busy}>{busy?'Đang lưu…':pending.current?'Thử lại cùng yêu cầu':'Tạo bản nháp'}</Button></div></form></section>
+ return <section className="nv-card nv-panel"><form onSubmit={e=>{e.preventDefault();void save()}}><fieldset disabled={busy||!!pending.current}><legend>Loại hồ sơ</legend><div className="nv-kinds">{Object.entries(kinds).map(([k,v])=><button key={k} type="button" className={'nv-choice '+(k===kind?'chosen':'')} aria-pressed={k===kind} onClick={()=>{if(valid(k)){setKind(k);setTypeId('')}}}>{v}</button>)}</div><label>Loại nghiệp vụ<select value={typeId} onChange={e=>setTypeId(e.target.value)}><option value="">Loại giao dịch chuẩn</option>{choices.map(t=><option key={t.id} value={t.id}>{t.code} · {t.name} (v{t.version})</option>)}</select></label><Notice error={catalog.error} busy={catalog.busy}/></fieldset><p>Hồ sơ thuộc công ty của phiên đăng nhập. Tạo bản nháp không phát sinh thanh toán.</p>{error&&<p role="alert" className="nv-org-error">{error}</p>}<div className="nv-row"><Button disabled={busy} onClick={()=>go('/dossiers')}>Quay lại</Button><Button type="submit" variant="primary" disabled={busy||(!pending.current&&!!typeId&&!choices.some(t=>t.id===typeId))}>{busy?'Đang lưu…':pending.current?'Thử lại cùng yêu cầu':'Tạo bản nháp'}</Button></div></form></section>
 }
 export function DossierDetail({id}:{id:string}){
  const r=useRead<D>('/v1/dossiers/'+encodeURIComponent(id));const d=r.data;

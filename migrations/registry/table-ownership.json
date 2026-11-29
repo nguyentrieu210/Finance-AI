@@ -201,6 +201,7 @@
         "dossier",
         "dossier_revision",
         "dossier_type_version",
+        "dossier_type_activation",
         "dossier_snapshot",
         "snapshot_member",
         "workflow_version",

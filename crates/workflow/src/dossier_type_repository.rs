@@ -249,3 +249,35 @@ pub async fn approval_directory(pool:&PgPool,proof:&AuthenticatedCommand)->Resul
     tx.commit().await?;
     Ok(rows)
 }
+
+#[derive(Debug,Serialize,sqlx::FromRow)]
+pub struct RuntimeType {
+    pub id:Uuid, pub code:String, pub name:String, pub kind:String,
+    pub version:i64, pub active:bool, pub compatible:bool, pub configuration:Option<serde_json::Value>,
+}
+pub async fn runtime_catalog(pool:&PgPool,proof:&AuthenticatedCommand,checker:bool)->Result<Vec<RuntimeType>,Error>{
+    let (t,c,a)=binding(proof)?;
+    let mut tx=scoped_transaction(pool,proof.context()).await?;
+    require_role(&mut tx,proof.context(),if checker{Role::FinanceApprover}else{Role::Requester}).await.map_err(grant)?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    let rows=sqlx::query_as::<_,RuntimeType>("SELECT * FROM finance.runtime_dossier_type_catalog($1,$2,$3,$4)")
+        .bind(t).bind(c).bind(a).bind(checker).fetch_all(&mut *tx).await?;
+    if rows.len()>1000{return Err(Error::Conflict)}
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    tx.commit().await?;
+    Ok(rows)
+}
+pub async fn activate(pool:&PgPool,proof:&AuthenticatedCommand,id:Uuid)->Result<Uuid,Error>{
+    if id.is_nil(){return Err(Error::InvalidInput)}
+    let (t,c,a)=binding(proof)?;
+    let mut tx=scoped_transaction(pool,proof.context()).await?;
+    require_role(&mut tx,proof.context(),Role::FinanceApprover).await.map_err(grant)?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    let cmd:Uuid=proof.context().command.into();
+    let corr:Uuid=proof.context().correlation.into();
+    let result=sqlx::query_scalar("SELECT finance.runtime_activate_dossier_type($1,$2,$3,$4,$5,$6)")
+        .bind(t).bind(c).bind(a).bind(id).bind(cmd).bind(corr).fetch_one(&mut *tx).await?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    tx.commit().await?;
+    Ok(result)
+}
