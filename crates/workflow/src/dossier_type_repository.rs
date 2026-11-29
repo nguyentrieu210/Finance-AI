@@ -364,3 +364,17 @@ pub async fn financial_preview(pool:&PgPool,proof:&AuthenticatedCommand,input:&f
     tx.commit().await?;
     Ok(result)
 }
+
+/// The latest stored calculation is a historical check result, not live funds.
+pub async fn dossier_calculation(pool:&PgPool,proof:&AuthenticatedCommand,dossier:Uuid)->Result<serde_json::Value,Error>{
+    if dossier.is_nil(){return Err(Error::InvalidInput)}
+    let (t,c,a)=binding(proof)?;
+    let mut tx=scoped_transaction(pool,proof.context()).await?;
+    require_role(&mut tx,proof.context(),Role::Requester).await.map_err(grant)?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    let view=sqlx::query_scalar("SELECT finance.runtime_dossier_calculation($1,$2,$3,$4)")
+        .bind(t).bind(c).bind(a).bind(dossier).fetch_one(&mut *tx).await.map_err(approval_error)?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    tx.commit().await?;
+    Ok(view)
+}

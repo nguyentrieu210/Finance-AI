@@ -214,3 +214,21 @@ test('financial calculation preview is authenticated and separated from ledger e
  assert.ok(re.test('/product-api/financial/preview'));
  assert.ok(!re.test('/product-api/financial/pay'));
 });
+
+test('verified financial calculation binds preflight and snapshot, with separate settlement approval basis',async()=>{
+ const migration=await readFile(new URL('../../../migrations/20261128039800_verified_calculation_material.sql',import.meta.url),'utf8');
+ const ui=await readFile(new URL('../src/product/DossierWorkspace.tsx',import.meta.url),'utf8');
+ const approval=await readFile(new URL('../src/product/ApprovalQueue.tsx',import.meta.url),'utf8');
+ const gateway=await readFile(new URL('../../../deploy/finance-pilot/organization-gateway.conf',import.meta.url),'utf8');
+ assert.match(migration,/total_amount<>amount\+extra_amount/);
+ assert.match(migration,/hold.binding_material_hash/);
+ assert.match(migration,/calculation IS DISTINCT FROM cr.calculation_material/);
+ assert.match(migration,/approval_amount<\(stage->'minimum'->>'amount'\)::numeric/);
+ assert.match(migration,/'refund_due',NULL/);
+ assert.match(migration,/'ledger_effect',false/);
+ assert.match(migration,/invalid sealed calculation/);
+ assert.match(ui,/Kết quả lịch sử, không phải số dư hiện tại/);
+ assert.match(approval,/selected.held_amount/);
+ const re=new RegExp(gateway.match(/^location ~ (.+) \{$/m)[1]);
+ assert.ok(re.test('/product-api/dossiers/00000000-0000-0000-0000-000000000001/calculation'));
+});

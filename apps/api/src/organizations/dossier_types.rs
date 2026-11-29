@@ -202,3 +202,17 @@ pub(super) async fn financial_preview(
         Err(e)=>error(dossiers::status(e),correlation),
     }
 }
+
+pub(super) async fn dossier_calculation(
+    State(state):State<Arc<OrganizationState>>,headers:HeaderMap,
+    axum::extract::Path(id):axum::extract::Path<uuid::Uuid>,
+)->Response{
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await{
+        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    };
+    match dossier_type_repository::dossier_calculation(&state.runtime,&proof,id).await{
+        Ok(view)=>private(Json(view)),
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}
