@@ -33,14 +33,18 @@ pub(super) async fn get(
         let mut tx = scoped_transaction(&state.runtime, proof.context())
             .await
             .map_err(dossiers::status)?;
-        let roles = lock_roles(&mut tx, proof.context()).await.map_err(|e| match e {
-            finance_permissions::GrantError::Forbidden => StatusCode::FORBIDDEN,
-            finance_permissions::GrantError::Database(_) => StatusCode::SERVICE_UNAVAILABLE,
-        })?;
+        let roles = lock_roles(&mut tx, proof.context())
+            .await
+            .map_err(|e| match e {
+                finance_permissions::GrantError::Forbidden => StatusCode::FORBIDDEN,
+                finance_permissions::GrantError::Database(_) => StatusCode::SERVICE_UNAVAILABLE,
+            })?;
         if roles.is_empty() {
             return Err(StatusCode::FORBIDDEN);
         }
-        recheck_authenticated(&mut tx, Some(&proof)).await.map_err(dossiers::status)?;
+        recheck_authenticated(&mut tx, Some(&proof))
+            .await
+            .map_err(dossiers::status)?;
         let company_id = Uuid::from(state.scope.company);
         let company_name = sqlx::query_scalar::<_, String>(
             "SELECT name FROM finance.company WHERE tenant_id=$1 AND id=$2 AND active",
@@ -51,19 +55,36 @@ pub(super) async fn get(
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
         .ok_or(StatusCode::FORBIDDEN)?;
-        recheck_authenticated(&mut tx, Some(&proof)).await.map_err(dossiers::status)?;
-        tx.commit().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        recheck_authenticated(&mut tx, Some(&proof))
+            .await
+            .map_err(dossiers::status)?;
+        tx.commit()
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
         Ok(SessionScope {
             company_id,
             company_name,
             can_create_dossier: roles.contains(&Role::Requester),
-            roles: [(Role::OrgAdmin,"ORG_ADMIN"),(Role::Requester,"REQUESTER"),(Role::Accountant,"ACCOUNTANT"),(Role::Auditor,"AUDITOR"),(Role::FinanceApprover,"FINANCE_APPROVER"),(Role::PolicyAdmin,"POLICY_ADMIN")].into_iter().filter_map(|(role,name)|roles.contains(&role).then_some(name)).collect(),
+            roles: [
+                (Role::OrgAdmin, "ORG_ADMIN"),
+                (Role::Requester, "REQUESTER"),
+                (Role::Accountant, "ACCOUNTANT"),
+                (Role::Auditor, "AUDITOR"),
+                (Role::FinanceApprover, "FINANCE_APPROVER"),
+                (Role::PolicyAdmin, "POLICY_ADMIN"),
+            ]
+            .into_iter()
+            .filter_map(|(role, name)| roles.contains(&role).then_some(name))
+            .collect(),
         })
-    }.await;
+    }
+    .await;
     match result {
         Ok(scope) => {
             let mut response = Json(scope).into_response();
-            response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
             response
         }
         Err(status) => error(status, correlation),

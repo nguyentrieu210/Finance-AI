@@ -537,7 +537,7 @@ pub async fn definition(
     if workflow.is_nil() || version < 1 {
         return Err(Error::InvalidInput);
     }
-    let (t,c,_) = binding(proof)?;
+    let (t, c, _) = binding(proof)?;
     let mut tx = scoped_transaction(pool, proof.context()).await?;
     allowed_read(&mut tx, proof).await?;
     recheck_authenticated(&mut tx, Some(proof)).await?;

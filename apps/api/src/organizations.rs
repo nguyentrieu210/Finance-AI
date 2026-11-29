@@ -53,9 +53,9 @@ mod risks;
 mod rules;
 mod session;
 mod staff;
-mod workspace;
 mod templates;
 mod workflows;
+mod workspace;
 
 type Hmac256 = Hmac<Sha256>;
 
@@ -644,7 +644,10 @@ pub fn router(state: OrganizationState) -> Router {
         )
         .route("/v1/jobs", get(workspace::jobs))
         .route("/v1/workspace/dossiers", get(workspace::contexts))
-        .route("/v1/workspace/dossiers/{dossier_id}", get(workspace::context))
+        .route(
+            "/v1/workspace/dossiers/{dossier_id}",
+            get(workspace::context),
+        )
         .route("/v1/jobs/{job_id}", get(jobs::get))
         .route("/v1/audit", get(audit::list))
         .route("/__diagnostics/audit/export", get(audit::export))
@@ -756,15 +759,24 @@ pub fn router(state: OrganizationState) -> Router {
             get(workflows::list).post(workflows::create),
         )
         .route("/v1/workflows/{item_id}", get(workflows::get))
-        .route("/v1/workflows/{item_id}/versions/{version}", get(workflows::definition))
+        .route(
+            "/v1/workflows/{item_id}/versions/{version}",
+            get(workflows::definition),
+        )
         .route(
             "/v1/workflows/{item_id}/revise",
             axum::routing::post(workflows::revise),
         )
         .route("/v1/forms", get(forms::list).post(forms::create))
         .route("/v1/forms/{item_id}", get(forms::get))
-        .route("/v1/forms/designer-preview", axum::routing::post(forms::designer_preview))
-        .route("/v1/forms/{item_id}/versions/{version}", get(forms::exact_version))
+        .route(
+            "/v1/forms/designer-preview",
+            axum::routing::post(forms::designer_preview),
+        )
+        .route(
+            "/v1/forms/{item_id}/versions/{version}",
+            get(forms::exact_version),
+        )
         .route(
             "/__diagnostics/forms/designer-preview",
             axum::routing::post(forms::designer_preview),

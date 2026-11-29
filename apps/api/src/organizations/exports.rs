@@ -280,7 +280,9 @@ pub(super) async fn content(
                         if let Some(socket) = socket {
                             #[cfg(unix)]
                             return finance_templates::artifact_reader::read_remote(
-                                std::path::Path::new(&socket), scope, &bundle,
+                                std::path::Path::new(&socket),
+                                scope,
+                                &bundle,
                             );
                             #[cfg(not(unix))]
                             return None;

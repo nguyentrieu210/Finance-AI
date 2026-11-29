@@ -21,7 +21,10 @@ fn valid(bundle: &Bundle) -> bool {
         && bundle.artifact_fence > 0
         && (1..=MAX_BYTES).contains(&bundle.byte_count)
         && bundle.sha256.len() == 64
-        && bundle.sha256.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        && bundle
+            .sha256
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 fn request(scope: CompanyScope, bundle: &Bundle) -> Option<[u8; REQUEST_BYTES]> {
@@ -89,8 +92,7 @@ pub fn read_remote(socket: &Path, scope: CompanyScope, bundle: &Bundle) -> Optio
     }
     let mut bytes = vec![0; size as usize];
     stream.read_exact(&mut bytes).ok()?;
-    if !bytes.starts_with(b"PK\x03\x04")
-        || format!("{:x}", Sha256::digest(&bytes)) != bundle.sha256
+    if !bytes.starts_with(b"PK\x03\x04") || format!("{:x}", Sha256::digest(&bytes)) != bundle.sha256
     {
         return None;
     }
@@ -101,7 +103,11 @@ pub fn read_remote(socket: &Path, scope: CompanyScope, bundle: &Bundle) -> Optio
 mod tests {
     use super::*;
     use finance_shared::ids::{CompanyId, TenantId};
-    use std::{fs, os::unix::{fs::PermissionsExt, net::UnixListener}, thread};
+    use std::{
+        fs,
+        os::unix::{fs::PermissionsExt, net::UnixListener},
+        thread,
+    };
 
     fn scope(company: u128) -> CompanyScope {
         CompanyScope {
@@ -112,13 +118,25 @@ mod tests {
 
     #[test]
     fn private_socket_roundtrip_and_denials() {
-        let root = std::env::temp_dir().join(format!("finance-reader-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let root = std::env::temp_dir().join(format!(
+            "finance-reader-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
         fs::create_dir(&root).unwrap();
         fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
         let s = scope(2);
         let job = Uuid::from_u128(3);
         let mut dir = root.clone();
-        for name in [Uuid::from(s.tenant).to_string(), Uuid::from(s.company).to_string(), job.to_string(), "1".into()] {
+        for name in [
+            Uuid::from(s.tenant).to_string(),
+            Uuid::from(s.company).to_string(),
+            job.to_string(),
+            "1".into(),
+        ] {
             dir.push(name);
             fs::create_dir(&dir).unwrap();
             fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
@@ -136,12 +154,23 @@ mod tests {
                 serve(stream, &server_root, s).unwrap();
             }
         });
-        let bundle = Bundle { job_id: job, artifact_fence: 1, sha256: format!("{:x}", Sha256::digest(bytes)), byte_count: bytes.len() as i64 };
+        let bundle = Bundle {
+            job_id: job,
+            artifact_fence: 1,
+            sha256: format!("{:x}", Sha256::digest(bytes)),
+            byte_count: bytes.len() as i64,
+        };
         assert_eq!(read_remote(&socket, s, &bundle).unwrap(), bytes);
         assert!(read_remote(&socket, scope(4), &bundle).is_none());
-        let wrong = Bundle { sha256: "0".repeat(64), ..bundle };
+        let wrong = Bundle {
+            sha256: "0".repeat(64),
+            ..bundle
+        };
         assert!(read_remote(&socket, s, &wrong).is_none());
-        let bundle = Bundle { sha256: format!("{:x}", Sha256::digest(bytes)), ..wrong };
+        let bundle = Bundle {
+            sha256: format!("{:x}", Sha256::digest(bytes)),
+            ..wrong
+        };
         fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
         assert!(read_remote(&socket, s, &bundle).is_none());
         fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
