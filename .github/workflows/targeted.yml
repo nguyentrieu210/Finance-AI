@@ -45,7 +45,12 @@ jobs:
           if [[ "$BEFORE" =~ ^[0-9a-f]{40}$ && "$HEAD" =~ ^[0-9a-f]{40}$ ]] && git diff --name-only --no-renames -z "$BEFORE" "$HEAD" > "$paths" && [[ -s "$paths" ]]; then
             web=true; rust=true
             while IFS= read -r -d '' path; do
-              case "$path" in apps/web/*) ;; *) web=false ;; esac
+              case "$path" in
+                # Browser smoke exercises React, HTTP and PostgreSQL together.
+                apps/web/tests/browser/*|apps/web/src/features/workflow/*|apps/web/src/main.tsx) web=false ;;
+                apps/web/*) ;;
+                *) web=false ;;
+              esac
               case "$path" in apps/api/*|apps/worker/*|apps/migrate/*|apps/tools/*|crates/*|migrations/*|Cargo.toml|Cargo.lock) ;; *) rust=false ;; esac
             done < "$paths"
             if [[ "$web" == true ]]; then backend=false; elif [[ "$rust" == true ]]; then frontend=false; fi
