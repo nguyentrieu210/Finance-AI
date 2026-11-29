@@ -229,7 +229,16 @@ pub async fn create_manual_handoff(
     .bind(command)
     .bind(correlation)
     .fetch_one(&mut *tx)
-    .await?;
+    .await
+    .map_err(|error| match &error {
+        sqlx::Error::Database(db) => match db.code().as_deref() {
+            Some("23514" | "23505") => Error::Conflict,
+            Some("42501") => Error::Forbidden,
+            Some("22023") => Error::InvalidInput,
+            _ => Error::Database(error),
+        },
+        _ => Error::Database(error),
+    })?;
     sqlx::query(
         "INSERT INTO finance.idempotency_record(tenant_id,company_id,actor_id,operation_id,key,request_hash,result_id) VALUES($1,$2,$3,'handoff.manual',$4,$5,$6)",
     )
