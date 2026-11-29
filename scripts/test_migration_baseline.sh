@@ -6,7 +6,7 @@ migrator="${FINANCE_MIGRATOR_BIN:-target/debug/finance-migrate}"
 test -x "$migrator"
 # Disposable local-only database, randomly assigned loopback port and password.
 # No host data volume, existing database, or production credential.
-password="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
+password="$(openssl rand -hex 24)"
 cid="$(docker run -d --rm --cpus 1 --memory 512m --shm-size 128m --tmpfs /var/lib/postgresql/data:rw,size=384m -p 127.0.0.1::5432 -e POSTGRES_USER=finance_migrator -e POSTGRES_DB=finance_baseline -e POSTGRES_PASSWORD="$password" "$image")"
 trap 'docker stop --time 5 "$cid" >/dev/null 2>&1 || true' EXIT
 for attempt in $(seq 1 60); do
@@ -68,6 +68,7 @@ BEGIN
 END $$;
 SELECT current_setting('server_version') AS postgres_version;
 SQL
+docker exec -i "$cid" psql -X -U finance_migrator -d finance_baseline -v ON_ERROR_STOP=1 -f - < tests/sql/wave4_privilege_boundaries.sql
 for fixture in tests/sql/staff_administration.sql tests/sql/staff_onboarding.sql scripts/typed_finance_reference_assert.sql; do
   docker exec -i "$cid" psql -X -U finance_migrator -d finance_baseline -v ON_ERROR_STOP=1 -f - < "$fixture"
 done

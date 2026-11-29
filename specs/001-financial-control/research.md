@@ -37,4 +37,4 @@ Until D01–D07 resolved, synthetic testing and draft policy only; do not presen
 Versions/licenses/API details to verify during G00/G01; links are implementation references, not evidence of executed tests.
 
 ## V2 amendments
-See architecture and module specs for authoritative v2 boundaries. Audit/authorization/transaction primitives are foundation, not later retrofit. PostgreSQL queue + outbox (no second job platform initially). Contracts are draft until G01; all externally dependent functions disabled by default. Run scripts/validate_spec.py before handoff. No tests or deploy implied by this document.
+See architecture and module specs for authoritative v2 boundaries. Audit/authorization/transaction primitives are foundation, not later retrofit. PostgreSQL queue + outbox (no second job platform initially). Contracts are draft until G01; all externally dependent functions disabled by default. Run `cargo run --locked -p finance-tools --bin finance-validate-spec` before handoff. No tests or deploy implied by this document.

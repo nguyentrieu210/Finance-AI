@@ -235,24 +235,31 @@ pub(super) async fn queue(
 }
 
 pub(super) async fn readiness(
-    State(state):State<Arc<OrganizationState>>,
-    headers:HeaderMap,
-    Path(dossier):Path<Uuid>,
-)->Response {
-    let correlation=random_id();
-    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await {
-        Ok(proof)=>proof,Err(status)=>return error(status,correlation),
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    Path(dossier): Path<Uuid>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(proof) => proof,
+        Err(status) => return error(status, correlation),
     };
-    match review::readiness(&state.runtime,&proof,dossier).await {
-        Ok(Some(row))=>versioned(dossier,row.dossier_version,StatusCode::OK,row),
-        Ok(None)=>error(StatusCode::NOT_FOUND,correlation),
-        Err(e)=>error(dossiers::status(e),correlation),
+    match review::readiness(&state.runtime, &proof, dossier).await {
+        Ok(Some(row)) => versioned(dossier, row.dossier_version, StatusCode::OK, row),
+        Ok(None) => error(StatusCode::NOT_FOUND, correlation),
+        Err(e) => error(dossiers::status(e), correlation),
     }
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct ClassifiedDecision{snapshot_id:Uuid,decision:String,confirmed_field_ids:Vec<Uuid>,reason:String,category:String}
+pub(super) struct ClassifiedDecision {
+    snapshot_id: Uuid,
+    decision: String,
+    confirmed_field_ids: Vec<Uuid>,
+    reason: String,
+    category: String,
+}
 pub(super) async fn decide_classified(
     State(state): State<Arc<OrganizationState>>,
     headers: HeaderMap,
@@ -274,7 +281,9 @@ pub(super) async fn decide_classified(
     let Ok(Json(body)) = body else {
         return error(StatusCode::BAD_REQUEST, correlation);
     };
-    if body.decision != "RETURNED" {return error(StatusCode::BAD_REQUEST,correlation);}
+    if body.decision != "RETURNED" {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    }
     match review::decide_with_category(
         &state.runtime,
         &proof,
@@ -297,20 +306,40 @@ pub(super) async fn decide_classified(
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct ReviewWorkBody{session_id:Uuid,operation:String}
+pub(super) struct ReviewWorkBody {
+    session_id: Uuid,
+    operation: String,
+}
 pub(super) async fn work_session(
-    State(state):State<Arc<OrganizationState>>,headers:HeaderMap,Path(review):Path<Uuid>,
-    body:Result<Json<ReviewWorkBody>,JsonRejection>,
-)->Response{
-    let correlation=random_id();
-    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await{Ok(p)=>p,Err(s)=>return error(s,correlation)};
-    let Ok(Json(body))=body else{return error(StatusCode::BAD_REQUEST,correlation);};
-    match finance_workflow::analytics::review_work(&state.runtime,&proof,review,body.session_id,&body.operation).await{
-        Ok(receipt)=>{
-            let mut response=Json(receipt).into_response();
-            response.headers_mut().insert(header::CACHE_CONTROL,HeaderValue::from_static("no-store"));
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    Path(review): Path<Uuid>,
+    body: Result<Json<ReviewWorkBody>, JsonRejection>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(p) => p,
+        Err(s) => return error(s, correlation),
+    };
+    let Ok(Json(body)) = body else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    match finance_workflow::analytics::review_work(
+        &state.runtime,
+        &proof,
+        review,
+        body.session_id,
+        &body.operation,
+    )
+    .await
+    {
+        Ok(receipt) => {
+            let mut response = Json(receipt).into_response();
             response
-        },
-        Err(e)=>error(dossiers::status(e),correlation),
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            response
+        }
+        Err(e) => error(dossiers::status(e), correlation),
     }
 }

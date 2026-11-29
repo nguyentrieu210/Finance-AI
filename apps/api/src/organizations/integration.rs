@@ -405,24 +405,41 @@ pub(super) async fn record_payment_observation(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ErpReceiptQuery {
-    after:Option<i64>,limit:Option<i32>,
+    after: Option<i64>,
+    limit: Option<i32>,
 }
-pub(super) async fn erp_stage_receipts(State(state):State<Arc<OrganizationState>>,headers:HeaderMap,query:Result<Query<ErpReceiptQuery>,QueryRejection>)->Response{
-    let correlation=random_id();
-    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await{
-        Ok(p)=>p,Err(s)=>return error(s,correlation),
+pub(super) async fn erp_stage_receipts(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    query: Result<Query<ErpReceiptQuery>, QueryRejection>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(p) => p,
+        Err(s) => return error(s, correlation),
     };
-    let Ok(Query(q))=query else{return error(StatusCode::BAD_REQUEST,correlation);};
-    let limit=q.limit.unwrap_or(30);
-    match repository::erp_stage_receipts(&state.runtime,&proof,q.after,limit).await{
-        Ok(items)=>{
+    let Ok(Query(q)) = query else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    let limit = q.limit.unwrap_or(30);
+    match repository::erp_stage_receipts(&state.runtime, &proof, q.after, limit).await {
+        Ok(items) => {
             #[derive(serde::Serialize)]
-            struct Page{items:Vec<repository::ErpStageReceipt>,next_after:Option<i64>}
-            let next_after=if items.len()==limit as usize{items.last().map(|x|x.as_of_unix_s)}else{None};
-            let mut response=Json(Page{items,next_after}).into_response();
-            response.headers_mut().insert(header::CACHE_CONTROL,HeaderValue::from_static("no-store"));
+            struct Page {
+                items: Vec<repository::ErpStageReceipt>,
+                next_after: Option<i64>,
+            }
+            let next_after = if items.len() == limit as usize {
+                items.last().map(|x| x.as_of_unix_s)
+            } else {
+                None
+            };
+            let mut response = Json(Page { items, next_after }).into_response();
             response
-        },
-        Err(e)=>error(dossiers::status(e),correlation),
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            response
+        }
+        Err(e) => error(dossiers::status(e), correlation),
     }
 }

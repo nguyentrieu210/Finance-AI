@@ -432,77 +432,135 @@ pub(super) async fn decide_waiver(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct RevokeWaiver {
-    reason:String,
-    evidence_ids:Vec<Uuid>,
+    reason: String,
+    evidence_ids: Vec<Uuid>,
 }
 pub(super) async fn revoke_waiver(
-    State(state):State<Arc<OrganizationState>>,
-    headers:HeaderMap,
-    Path((dossier,waiver)):Path<(Uuid,Uuid)>,
-    body:Result<Json<RevokeWaiver>,JsonRejection>,
-)->Response {
-    let correlation=random_id();
-    let proof=match proof_version(&state,&headers,correlation,dossier).await{
-        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    Path((dossier, waiver)): Path<(Uuid, Uuid)>,
+    body: Result<Json<RevokeWaiver>, JsonRejection>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match proof_version(&state, &headers, correlation, dossier).await {
+        Ok(p) => p,
+        Err(s) => return error(s, correlation),
     };
-    let Some(key)=key(&headers) else {return error(StatusCode::BAD_REQUEST,correlation);};
-    let Ok(Json(body))=body else {return error(StatusCode::BAD_REQUEST,correlation);};
-    match repository::revoke_waiver(&state.runtime,&proof,&key,dossier,waiver,&body.reason,&body.evidence_ids).await{
-        Ok(row)=>{
-            let mut response=Json(row).into_response();
-            response.headers_mut().insert(header::CACHE_CONTROL,HeaderValue::from_static("no-store"));
+    let Some(key) = key(&headers) else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    let Ok(Json(body)) = body else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    match repository::revoke_waiver(
+        &state.runtime,
+        &proof,
+        &key,
+        dossier,
+        waiver,
+        &body.reason,
+        &body.evidence_ids,
+    )
+    .await
+    {
+        Ok(row) => {
+            let mut response = Json(row).into_response();
             response
-        },
-        Err(e)=>error(dossiers::status(e),correlation),
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            response
+        }
+        Err(e) => error(dossiers::status(e), correlation),
     }
 }
 
 pub(super) async fn review_escalation(
-    State(state):State<Arc<OrganizationState>>,
-    headers:HeaderMap,
-    Path(risk):Path<Uuid>,
-    body:Result<Json<ResolveRisk>,JsonRejection>,
-)->Response{
-    let correlation=random_id();
-    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await{
-        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    Path(risk): Path<Uuid>,
+    body: Result<Json<ResolveRisk>, JsonRejection>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(p) => p,
+        Err(s) => return error(s, correlation),
     };
-    let Some(key)=key(&headers) else{return error(StatusCode::BAD_REQUEST,correlation);};
-    let Ok(Json(b))=body else{return error(StatusCode::BAD_REQUEST,correlation);};
-    match repository::review_escalation(&state.runtime,&proof,&key,risk,&b.reason,&b.evidence_ids).await{
-        Ok(id)=>{
+    let Some(key) = key(&headers) else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    let Ok(Json(b)) = body else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    match repository::review_escalation(
+        &state.runtime,
+        &proof,
+        &key,
+        risk,
+        &b.reason,
+        &b.evidence_ids,
+    )
+    .await
+    {
+        Ok(id) => {
             #[derive(serde::Serialize)]
-            struct Receipt{id:Uuid,risk_id:Uuid,status:&'static str}
-            let mut response=Json(Receipt{id,risk_id:risk,status:"ESCALATION_REVIEW_RECORDED"}).into_response();
-            response.headers_mut().insert(header::CACHE_CONTROL,HeaderValue::from_static("no-store"));
+            struct Receipt {
+                id: Uuid,
+                risk_id: Uuid,
+                status: &'static str,
+            }
+            let mut response = Json(Receipt {
+                id,
+                risk_id: risk,
+                status: "ESCALATION_REVIEW_RECORDED",
+            })
+            .into_response();
             response
-        },
-        Err(e)=>error(dossiers::status(e),correlation),
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            response
+        }
+        Err(e) => error(dossiers::status(e), correlation),
     }
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct EscalationQuery{after:Option<Uuid>,limit:Option<i32>}
+pub(super) struct EscalationQuery {
+    after: Option<Uuid>,
+    limit: Option<i32>,
+}
 pub(super) async fn escalation_queue(
-    State(state):State<Arc<OrganizationState>>,headers:HeaderMap,
-    query:Result<Query<EscalationQuery>,QueryRejection>,
-)->Response{
-    let correlation=random_id();
-    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await{
-        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    query: Result<Query<EscalationQuery>, QueryRejection>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(p) => p,
+        Err(s) => return error(s, correlation),
     };
-    let Ok(Query(q))=query else{return error(StatusCode::BAD_REQUEST,correlation);};
-    let n=q.limit.unwrap_or(30);
-    match repository::escalation_queue(&state.runtime,&proof,q.after,n).await{
-        Ok(items)=>{
+    let Ok(Query(q)) = query else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    let n = q.limit.unwrap_or(30);
+    match repository::escalation_queue(&state.runtime, &proof, q.after, n).await {
+        Ok(items) => {
             #[derive(serde::Serialize)]
-            struct Page{items:Vec<repository::EscalationItem>,next_after:Option<Uuid>}
-            let next_after=if items.len()==n as usize{items.last().map(|x|x.id)}else{None};
-            let mut response=Json(Page{items,next_after}).into_response();
-            response.headers_mut().insert(header::CACHE_CONTROL,HeaderValue::from_static("no-store"));
+            struct Page {
+                items: Vec<repository::EscalationItem>,
+                next_after: Option<Uuid>,
+            }
+            let next_after = if items.len() == n as usize {
+                items.last().map(|x| x.id)
+            } else {
+                None
+            };
+            let mut response = Json(Page { items, next_after }).into_response();
             response
-        },
-        Err(e)=>error(dossiers::status(e),correlation),
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            response
+        }
+        Err(e) => error(dossiers::status(e), correlation),
     }
 }

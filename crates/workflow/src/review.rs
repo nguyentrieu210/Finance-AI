@@ -246,9 +246,18 @@ pub async fn decide_with_category(
     {
         return Err(Error::InvalidInput);
     }
-    if category.is_some_and(|c| decision != "RETURNED" || !matches!(c,
-        "MISSING_DOCUMENT" | "DATA_MISMATCH" | "POLICY_REQUIREMENT" |
-        "FINANCIAL_CONTROL" | "EXTERNAL_RECONCILIATION" | "OTHER")) {
+    if category.is_some_and(|c| {
+        decision != "RETURNED"
+            || !matches!(
+                c,
+                "MISSING_DOCUMENT"
+                    | "DATA_MISMATCH"
+                    | "POLICY_REQUIREMENT"
+                    | "FINANCIAL_CONTROL"
+                    | "EXTERNAL_RECONCILIATION"
+                    | "OTHER"
+            )
+    }) {
         return Err(Error::InvalidInput);
     }
     let confirmed = canonical_ids(confirmed, 256)?;
@@ -268,7 +277,9 @@ pub async fn decide_with_category(
     ]);
     let hash = if let Some(category) = category {
         digest(&[b"decide.classified/v1", &hash, category.as_bytes()])
-    } else { hash };
+    } else {
+        hash
+    };
     let (t, c, a) = binding(proof)?;
     let mut tx = scoped_transaction(pool, proof.context()).await?;
     require_role(&mut tx, proof.context(), Role::Accountant)
@@ -339,9 +350,18 @@ pub async fn decide_with_category(
     .execute(&mut *tx)
     .await?;
     if let Some(category) = category {
-        let _: Uuid = sqlx::query_scalar("SELECT finance.runtime_classify_review_return($1,$2,$3,$4,$5,$6,$7)")
-            .bind(t).bind(c).bind(a).bind(current.id).bind(category).bind(Uuid::new_v4()).bind(correlation)
-            .fetch_one(&mut *tx).await.map_err(map_guard)?;
+        let _: Uuid = sqlx::query_scalar(
+            "SELECT finance.runtime_classify_review_return($1,$2,$3,$4,$5,gen_random_uuid(),$6)",
+        )
+        .bind(t)
+        .bind(c)
+        .bind(a)
+        .bind(current.id)
+        .bind(category)
+        .bind(correlation)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_guard)?;
     }
     let mut row = review_by_dossier(&mut tx, t, c, dossier, a)
         .await?
@@ -431,15 +451,30 @@ pub struct Readiness {
     pub form_assertions_present: bool,
 }
 
-pub async fn readiness(pool: &sqlx::PgPool, proof: &AuthenticatedCommand, dossier: Uuid) -> Result<Option<Readiness>, Error> {
-    if dossier.is_nil() { return Err(Error::InvalidInput); }
-    let (t,c,a)=binding(proof)?;
-    let mut tx=scoped_transaction(pool,proof.context()).await?;
-    require_role(&mut tx,proof.context(),Role::Accountant).await.map_err(grant)?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
-    let row=sqlx::query_as::<_,Readiness>("SELECT * FROM finance.runtime_accounting_readiness($1,$2,$3,$4)")
-        .bind(t).bind(c).bind(a).bind(dossier).fetch_optional(&mut *tx).await?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
+pub async fn readiness(
+    pool: &sqlx::PgPool,
+    proof: &AuthenticatedCommand,
+    dossier: Uuid,
+) -> Result<Option<Readiness>, Error> {
+    if dossier.is_nil() {
+        return Err(Error::InvalidInput);
+    }
+    let (t, c, a) = binding(proof)?;
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    require_role(&mut tx, proof.context(), Role::Accountant)
+        .await
+        .map_err(grant)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let row = sqlx::query_as::<_, Readiness>(
+        "SELECT * FROM finance.runtime_accounting_readiness($1,$2,$3,$4)",
+    )
+    .bind(t)
+    .bind(c)
+    .bind(a)
+    .bind(dossier)
+    .fetch_optional(&mut *tx)
+    .await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
     tx.commit().await?;
     Ok(row)
 }

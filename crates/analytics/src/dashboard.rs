@@ -131,23 +131,59 @@ mod history_tests {
     }
 }
 
-pub fn from_operational_counts(counts: finance_workflow::analytics::OperationalCounts) -> Vec<Metric> {
+pub fn from_operational_counts(
+    counts: finance_workflow::analytics::OperationalCounts,
+) -> Vec<Metric> {
     let mut items: Vec<_> = [
         ("queue.pending_cases", counts.pending_cases, "case", None),
-        ("queue.current_check_cases", counts.current_check_cases, "case", Some(counts.pending_cases)),
-        ("queue.missing_current_check_cases", counts.missing_current_check_cases, "case", Some(counts.pending_cases)),
+        (
+            "queue.current_check_cases",
+            counts.current_check_cases,
+            "case",
+            Some(counts.pending_cases),
+        ),
+        (
+            "queue.missing_current_check_cases",
+            counts.missing_current_check_cases,
+            "case",
+            Some(counts.pending_cases),
+        ),
         ("rules.applicable", counts.applicable_rules, "rule", None),
-        ("rules.evidenced_decisive", counts.evidenced_decisive_rules, "rule", Some(counts.applicable_rules)),
-        ("rules.unknown_error_or_missing_evidence", counts.unknown_or_error_rules, "rule", Some(counts.applicable_rules)),
-        ("rules.not_applicable", counts.not_applicable_rules, "rule", None),
-    ].into_iter().map(|(name,value,unit,denominator)| Metric {
-        name:name.into(), value:value.to_string(), unit:unit.into(),
-        denominator, as_of:counts.as_of.clone(),
-    }).collect();
-    if let Some(age)=counts.oldest_pending_update_seconds {
+        (
+            "rules.evidenced_decisive",
+            counts.evidenced_decisive_rules,
+            "rule",
+            Some(counts.applicable_rules),
+        ),
+        (
+            "rules.unknown_error_or_missing_evidence",
+            counts.unknown_or_error_rules,
+            "rule",
+            Some(counts.applicable_rules),
+        ),
+        (
+            "rules.not_applicable",
+            counts.not_applicable_rules,
+            "rule",
+            None,
+        ),
+    ]
+    .into_iter()
+    .map(|(name, value, unit, denominator)| Metric {
+        name: name.into(),
+        value: value.to_string(),
+        unit: unit.into(),
+        denominator,
+        as_of: counts.as_of.clone(),
+    })
+    .collect();
+    if let Some(age) = counts.oldest_pending_update_seconds {
         items.push(Metric {
-            name:"queue.oldest_since_update".into(),value:age.to_string(),unit:"second".into(),
-            denominator:None,as_of:counts.as_of,
+            name: "queue.oldest_since_update".into(),
+            value: age.to_string(),
+            unit: "second".into(),
+            denominator: None,
+            as_of: counts.as_of,
         });
     }
     items

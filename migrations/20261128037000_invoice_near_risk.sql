@@ -18,13 +18,13 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
  ), grouped AS (
  SELECT doc,max(val) FILTER(WHERE path='invoice.supplier') supplier,
  max(val) FILTER(WHERE path='invoice.number') num,max(val) FILTER(WHERE path='invoice.total') total,
- max(val) FILTER(WHERE path='invoice.currency') cur,max(val) FILTER(WHERE path='invoice.date') day
+ max(val) FILTER(WHERE path='invoice.currency') cur,max(val) FILTER(WHERE path='invoice.date') AS invoice_day
  FROM source GROUP BY doc HAVING count(*)=5 AND count(DISTINCT path)=5 AND
  bool_and(verified AND COALESCE(octet_length(val) BETWEEN 1 AND 512,false) AND
  CASE WHEN jsonb_typeof(ev)='array' THEN jsonb_array_length(ev) BETWEEN 1 AND 64 ELSE false END)
  ), typed AS (
  SELECT *,CASE WHEN total ~ '^[0-9]{1,20}([.][0-9]{1,8})?$' THEN total::numeric END AS money,
- finance.risk_iso_date(day) AS date_value FROM grouped
+ finance.risk_iso_date(invoice_day) AS date_value FROM grouped
  )
  SELECT g.doc,sha256(convert_to(g.supplier,'UTF8')),sha256(convert_to(g.num,'UTF8')),g.money,g.cur,g.date_value,
  (SELECT jsonb_agg(DISTINCT x ORDER BY x) FROM source s CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(s.ev)='array' THEN s.ev ELSE '[]'::jsonb END) x WHERE s.doc=g.doc)
