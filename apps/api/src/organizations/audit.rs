@@ -163,3 +163,97 @@ pub(super) async fn list(
         Err(e) => error(dossiers::status(e), correlation),
     }
 }
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ExportQuery {
+    after: i64,
+    through: i64,
+}
+
+pub(super) async fn export(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    query: Result<Query<ExportQuery>, QueryRejection>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(p) => p,
+        Err(s) => return error(s, correlation),
+    };
+    let Ok(Query(q)) = query else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    match finance_audit::export::export(&state.runtime, &proof, q.after, q.through).await {
+        Ok(file) => {
+            let mut out = file.csv.into_response();
+            let h = out.headers_mut();
+            h.insert(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("text/csv; charset=utf-8"),
+            );
+            h.insert(
+                header::CONTENT_DISPOSITION,
+                HeaderValue::from_static("attachment; filename=finance-audit.csv"),
+            );
+            h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            h.insert(
+                "x-finance-export-receipt",
+                HeaderValue::from_str(&file.receipt.to_string()).expect("UUID"),
+            );
+            h.insert(
+                "x-finance-export-sha256",
+                HeaderValue::from_str(&file.digest).expect("hex"),
+            );
+            out
+        }
+        Err(e) => error(dossiers::status(e), correlation),
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PreservationBody {
+    reason: String,
+}
+
+pub(super) async fn request_preservation(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    body: Result<Json<PreservationBody>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(p) => p,
+        Err(s) => return error(s, correlation),
+    };
+    let Some(key) = headers
+        .get("idempotency-key")
+        .and_then(|h| h.to_str().ok())
+        .and_then(|s| finance_shared::http_contract::IdempotencyKey::parse(s).ok())
+    else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    let Ok(Json(body)) = body else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    match finance_audit::preservation::request(&state.runtime, &proof, &key, &body.reason).await {
+        Ok(receipt) => {
+            #[derive(Serialize)]
+            struct Receipt {
+                id: Uuid,
+                status: &'static str,
+            }
+            let mut response = Json(Receipt {
+                id: receipt.id,
+                status: "PRESERVATION_REQUESTED",
+            })
+            .into_response();
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            response
+        }
+        Err(e) => error(dossiers::status(e), correlation),
+    }
+}

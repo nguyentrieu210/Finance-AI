@@ -200,3 +200,242 @@ pub(super) async fn list(
         Err(e) => error(dossiers::status(e), correlation),
     }
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PreviewBody {
+    fields: Vec<DraftField>,
+    values: std::collections::BTreeMap<String, serde_json::Value>,
+}
+
+fn private_json<T: Serialize>(result: T) -> Response {
+    let mut response = Json(result).into_response();
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+pub(super) async fn designer_preview(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    body: Result<Json<PreviewBody>, JsonRejection>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(p) => p,
+        Err(s) => return error(s, correlation),
+    };
+    let Ok(Json(body)) = body else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    match repository::preview_draft(&state.runtime, &proof, &body.fields, &body.values).await {
+        Ok(result) => private_json(result),
+        Err(e) => error(dossiers::status(e), correlation),
+    }
+}
+
+pub(super) async fn exact_version(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    Path((id, version)): Path<(Uuid, i64)>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(p) => p,
+        Err(s) => return error(s, correlation),
+    };
+    match repository::exact_version(&state.runtime, &proof, id, version).await {
+        Ok(Some(result)) => private_json(result),
+        Ok(None) => error(StatusCode::NOT_FOUND, correlation),
+        Err(e) => error(dossiers::status(e), correlation),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct MigrationBody {
+    from_version: i64,
+    to_version: i64,
+    values: std::collections::BTreeMap<String, serde_json::Value>,
+}
+
+pub(super) async fn migration_preview(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    body: Result<Json<MigrationBody>, JsonRejection>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(p) => p,
+        Err(s) => return error(s, correlation),
+    };
+    let Ok(Json(body)) = body else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    match repository::migration_preview(
+        &state.runtime,
+        &proof,
+        id,
+        body.from_version,
+        body.to_version,
+        &body.values,
+    )
+    .await
+    {
+        Ok(result) => private_json(result),
+        Err(e) => error(dossiers::status(e), correlation),
+    }
+}
+
+pub(super) async fn sealed_form(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    Path((dossier, snapshot)): Path<(Uuid, Uuid)>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(p) => p,
+        Err(s) => return error(s, correlation),
+    };
+    match repository::sealed_form(&state.runtime, &proof, dossier, snapshot).await {
+        Ok(Some(result)) => private_json(result),
+        Ok(None) => error(StatusCode::NOT_FOUND, correlation),
+        Err(e) => error(dossiers::status(e), correlation),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RevisionQuery {
+    revision: Option<i64>,
+}
+
+pub(super) async fn revision_form(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    Path(dossier): Path<Uuid>,
+    query: Result<Query<RevisionQuery>, QueryRejection>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(p) => p,
+        Err(s) => return error(s, correlation),
+    };
+    let Ok(Query(query)) = query else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    match repository::revision_form(&state.runtime, &proof, dossier, query.revision).await {
+        Ok(result) => private_json(result),
+        Err(e) => error(dossiers::status(e), correlation),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RevisionValidation {
+    revision_id: Uuid,
+    schema_hash: String,
+    values: std::collections::BTreeMap<String, serde_json::Value>,
+}
+
+pub(super) async fn validate_revision_form(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    Path(dossier): Path<Uuid>,
+    body: Result<Json<RevisionValidation>, JsonRejection>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(p) => p,
+        Err(s) => return error(s, correlation),
+    };
+    let Ok(Json(body)) = body else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    if body.values.len() > 256
+        || serde_json::to_vec(&body.values).map_or(true, |v| v.len() > 262144)
+    {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    }
+    let pin = match repository::revision_form(&state.runtime, &proof, dossier, None).await {
+        Ok(Some(pin)) => pin,
+        Ok(None) => return error(StatusCode::CONFLICT, correlation),
+        Err(e) => return error(dossiers::status(e), correlation),
+    };
+    if pin.revision_id != body.revision_id
+        || pin.schema_hash != body.schema_hash
+        || !pin.policy_current
+    {
+        return error(StatusCode::CONFLICT, correlation);
+    }
+    let Ok(bytes) = serde_json::to_vec(&pin.schema) else {
+        return error(StatusCode::CONFLICT, correlation);
+    };
+    let Ok(compiled) = finance_forms::schema::compile(&bytes) else {
+        return error(StatusCode::CONFLICT, correlation);
+    };
+    private_json(
+        serde_json::json!({"revision_id":pin.revision_id,"schema_hash":pin.schema_hash,
+      "preview_only":true,"validation":compiled.inspect(&body.values)}),
+    )
+}
+
+pub(super) async fn save_revision_values(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    Path(dossier): Path<Uuid>,
+    body: Result<Json<RevisionValidation>, JsonRejection>,
+) -> Response {
+    let correlation = random_id();
+    let Some(token) = headers
+        .get("if-finance-version")
+        .and_then(|h| h.to_str().ok())
+        .and_then(|s| VersionToken::parse(s).ok())
+    else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    if token.target != VersionTarget::Dossier || Uuid::from(token.resource_id) != dossier {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    }
+    let proof =
+        match dossiers::authenticate_version(&state, &headers, correlation, Some(token.version))
+            .await
+        {
+            Ok(p) => p,
+            Err(s) => return error(s, correlation),
+        };
+    let Some(key) = key(&headers) else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    let Ok(Json(body)) = body else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    let input = repository::SaveValues {
+        dossier,
+        revision: body.revision_id,
+        schema_hash: &body.schema_hash,
+        values: &body.values,
+    };
+    match repository::save_values(&state.runtime, &proof, &key, input).await {
+        Ok(saved) => private_json(saved),
+        Err(e) => error(dossiers::status(e), correlation),
+    }
+}
+
+pub(super) async fn read_revision_values(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    Path((dossier, revision)): Path<(Uuid, Uuid)>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(p) => p,
+        Err(s) => return error(s, correlation),
+    };
+    match repository::read_values(&state.runtime, &proof, dossier, revision).await {
+        Ok(saved) => private_json(saved),
+        Err(e) => error(dossiers::status(e), correlation),
+    }
+}

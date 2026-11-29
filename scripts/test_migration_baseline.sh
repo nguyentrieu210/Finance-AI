@@ -6,7 +6,7 @@ migrator="${FINANCE_MIGRATOR_BIN:-target/debug/finance-migrate}"
 test -x "$migrator"
 # Disposable local-only database, randomly assigned loopback port and password.
 # No host data volume, existing database, or production credential.
-password="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
+password="$(openssl rand -hex 24)"
 cid="$(docker run -d --rm --cpus 1 --memory 512m --shm-size 128m --tmpfs /var/lib/postgresql/data:rw,size=384m -p 127.0.0.1::5432 -e POSTGRES_USER=finance_migrator -e POSTGRES_DB=finance_baseline -e POSTGRES_PASSWORD="$password" "$image")"
 trap 'docker stop --time 5 "$cid" >/dev/null 2>&1 || true' EXIT
 for attempt in $(seq 1 60); do
@@ -27,11 +27,30 @@ if ! FINANCE_MIGRATION_DATABASE_URL="$url" "$migrator" --apply; then
   exit 1
 fi
 FINANCE_MIGRATION_DATABASE_URL="$url" "$migrator" --apply
+# Compare the full migration filename inventory to the successfully applied ledger.
+# Use a process-substitution comparison so no persistent temporary inventory is needed.
+diff -u <(find migrations -maxdepth 1 -type f -name '*.sql' -printf '%f\n' | sed 's/_.*//' | sort) \
+ <(docker exec "$cid" psql -X -A -t -U finance_migrator -d finance_baseline -c 'SELECT version FROM public._sqlx_migrations WHERE success ORDER BY version')
 docker exec -i "$cid" psql -X -U finance_migrator -d finance_baseline -v ON_ERROR_STOP=1 <<'SQL'
 CREATE ROLE finance_probe NOLOGIN;
+-- New endpoints remain SECURITY DEFINER with scoped, non-login owners.
+DO $$ DECLARE sig text; fn oid; BEGIN
+ FOREACH sig IN ARRAY ARRAY['finance.runtime_reservation_ledger(uuid,uuid,uuid,uuid,uuid,integer)',
+ 'finance.runtime_reference_import_material(uuid,uuid,uuid,uuid)',
+ 'finance.runtime_reservable_resources(uuid,uuid,uuid,uuid,integer)',
+ 'finance.runtime_policy_configuration(uuid,uuid,uuid,uuid)'] LOOP
+ fn:=to_regprocedure(sig);
+ IF fn IS NULL OR NOT (SELECT prosecdef FROM pg_proc WHERE oid=fn) OR has_function_privilege('finance_probe',fn,'EXECUTE')
+ OR NOT has_function_privilege('finance_runtime',fn,'EXECUTE')
+ THEN RAISE EXCEPTION 'missing or insecure finance read adapter %',sig; END IF;
+ END LOOP;
+ IF has_function_privilege('finance_runtime','finance.runtime_create_reference(uuid,uuid,uuid,uuid,text,timestamptz,text,text,uuid,uuid,uuid)','EXECUTE')
+ THEN RAISE EXCEPTION 'legacy fabricated reference API still executable'; END IF;
+END $$;
+
 DO $$
 BEGIN
-  IF (SELECT count(*) FROM public._sqlx_migrations) <> 68 OR NOT EXISTS (
+  IF EXISTS(SELECT 1 FROM public._sqlx_migrations WHERE NOT success) OR NOT EXISTS (
     SELECT 1 FROM public._sqlx_migrations WHERE version = 20261127000100 AND success AND octet_length(checksum) = 48
   ) THEN RAISE EXCEPTION 'migration ledger mismatch'; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'vector' AND n.nspname = 'finance' AND e.extversion = '0.8.0') THEN
@@ -43,13 +62,14 @@ BEGIN
   IF (SELECT rolcanlogin OR rolsuper OR rolbypassrls FROM pg_roles WHERE rolname='finance_invite_dispatcher') THEN
     RAISE EXCEPTION 'invitation dispatcher role has excessive privileges';
   END IF;
-  IF (SELECT count(*) FROM pg_tables WHERE schemaname = 'finance') <> 84 THEN
+  IF (SELECT count(*) FROM pg_tables WHERE schemaname = 'finance') < 87 OR EXISTS (SELECT 1 FROM unnest(ARRAY['revision_form_pin','revision_form_value','check_waiver_binding','waiver_revocation']) AS required(name) WHERE NOT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname='finance' AND tablename=required.name)) THEN
     RAISE EXCEPTION 'unexpected prototype table inventory';
   END IF;
 END $$;
 SELECT current_setting('server_version') AS postgres_version;
 SQL
-for fixture in tests/sql/staff_administration.sql tests/sql/staff_onboarding.sql; do
+docker exec -i "$cid" psql -X -U finance_migrator -d finance_baseline -v ON_ERROR_STOP=1 -f - < tests/sql/wave4_privilege_boundaries.sql
+for fixture in tests/sql/staff_administration.sql tests/sql/staff_onboarding.sql scripts/typed_finance_reference_assert.sql; do
   docker exec -i "$cid" psql -X -U finance_migrator -d finance_baseline -v ON_ERROR_STOP=1 -f - < "$fixture"
 done
 docker exec -i "$cid" psql -X -U finance_migrator -d finance_baseline -v ON_ERROR_STOP=1 <<'SQL'

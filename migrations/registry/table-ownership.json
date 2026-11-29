@@ -104,7 +104,8 @@
       "default_scope": "company",
       "tables": [
         "match_result",
-        "match_decision"
+        "match_decision",
+        "line_reconciliation"
       ],
       "invariants": "Revision-pinned operands and evidence; fuzzy not authoritative."
     },
@@ -126,6 +127,7 @@
         "vendor_ref",
         "contract_ref",
         "contract_line",
+        "acceptance_claim",
         "invoice_ref",
         "invoice_line"
       ],
@@ -136,7 +138,8 @@
       "default_scope": "company",
       "tables": [
         "advance_ref",
-        "settlement_link"
+        "settlement_link",
+        "settlement_extra_claim"
       ],
       "invariants": "Independent verified issue/refund and disjoint consumption."
     },
@@ -169,7 +172,11 @@
         "policy_version",
         "policy_clause",
         "checklist_item",
-        "policy_critical_field"
+        "policy_critical_field",
+        "policy_recheck_event",
+        "policy_recheck_item",
+        "policy_recheck_assessment",
+        "policy_rule_preview"
       ],
       "invariants": "Immutable published versions, maker-checker, effective range."
     },
@@ -177,7 +184,13 @@
       "owner": "A17",
       "default_scope": "company",
       "tables": [
-        "knowledge_chunk"
+        "knowledge_chunk",
+        "policy_lexical_chunk",
+        "policy_change_proposal",
+        "policy_change_review",
+        "knowledge_model_approval",
+        "policy_semantic_chunk",
+        "policy_proposal_provenance"
       ],
       "invariants": "Approved source/version only; embedding provenance."
     },
@@ -193,7 +206,8 @@
         "review_decision",
         "review_assignment",
         "critical_confirmation",
-        "accounting_review"
+        "accounting_review",
+        "check_waiver_binding"
       ],
       "invariants": "Scoped aggregate lock, immutable seal, state guards, SoD."
     },
@@ -201,7 +215,9 @@
       "owner": "A19",
       "default_scope": "company",
       "tables": [
-        "form_version"
+        "form_version",
+        "revision_form_pin",
+        "revision_form_value"
       ],
       "invariants": "Typed versioned schema and publish approval."
     },
@@ -220,7 +236,10 @@
       "tables": [
         "waiver",
         "risk_signal",
-        "risk_decision"
+        "risk_decision",
+        "waiver_revocation",
+        "risk_escalation_review",
+        "risk_signal_finding"
       ],
       "invariants": "Exception scoped to result/revision/hash; separate approver and expiry."
     },
@@ -230,7 +249,9 @@
       "tables": [
         "audit_event",
         "audit_checkpoint",
-        "audit_chain_head"
+        "audit_chain_head",
+        "audit_export_receipt",
+        "audit_preservation_request"
       ],
       "invariants": "Append-only chain; tenant sequence; company scope for company records; external anchor."
     },
@@ -244,14 +265,22 @@
         "handoff",
         "external_status",
         "external_attempt",
-        "reconciliation_case"
+        "reconciliation_case",
+        "bridge_observation_triage",
+        "erp_stage_snapshot"
       ],
       "invariants": "Verified source coverage; ordered independent observations; dedupe and unknown reconciliation."
     },
     {
       "owner": "A24",
       "default_scope": "company",
-      "tables": [],
+      "tables": [
+        "kpi_export_receipt",
+        "review_kpi_attribution",
+        "review_return_category",
+        "review_work_interval",
+        "review_work_stop"
+      ],
       "invariants": "Read-only derived views, no source of truth or independent business writes."
     }
   ]

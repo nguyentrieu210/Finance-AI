@@ -15,6 +15,82 @@ SQLx root: `migrations/`. A00 allocates globally unique monotonically increasing
 
 | 20261128030900 | A02/A03 | Tenant-scoped staff invitation outbox, Resend dispatch claims, retries and delivery status | 20261128030800 | Apply after database backup; forward recovery after shared deployment |
 
+| 20261128032900 | A00/A11 | Qualify resource-kind column in bound finance material; preserve existing migration hashes | 20261128032800 | Transaction rollback; forward recovery only |
+
+| 20261128033000 | A00/A16 | Scope-bound policy impact inventory | 20261128032900 | Transaction rollback; forward recovery only |
+| 20261128033100 | A00/A16/A17 | Fenced policy event processing, local text index | 20261128033000 | Transaction rollback; forward recovery only |
+| 20261128033200 | A00/A16 | Revision-pinned recheck work items | 20261128033100 | Transaction rollback; forward recovery only |
+| 20261128033300 | A00/A17 | Source-bound advisory proposal and independent review | 20261128033200 | Transaction rollback; forward recovery only |
+
+| 20261128033400 | A00/A17 | Local lexical vector v1 (256 dimensions), no model egress | 20261128033300 | Transaction rollback; forward recovery only |
+
+| 20261128033500 | A00/A16 | Owner-scoped actionable recheck projection | 20261128033400 | Transaction rollback; forward recovery only |
+
+| 20261128033600 | A00/A16 | Worker automatic structural policy reassessment and owner evidence | 20261128033500 | Transaction rollback; forward recovery only |
+| 20261128033700 | A00/A17 | Bounded resumable published source index backfill | 20261128033600 | Transaction rollback; forward recovery only |
+
+| 20261128033800 | A00/A16/A15 | Automatic read-only verified-fact rule preview | 20261128033700 | Transaction rollback; forward recovery only |
+| 20261128033900 | A00/A16 | Owner-scoped historical rule preview | 20261128033800 | Transaction rollback; forward recovery only |
+| 20261128034000 | A00/A17 | Model approval gate, immutable precomputed semantic vector import | 20261128033900 | Transaction rollback; forward recovery only |
+
+| 20261128034100 | A00/A17 | Bounded offline corpus batch and vector import | 20261128034000 | Transaction rollback; forward recovery only |
+| 20261128034200 | A00/A17 | Explicit RAG draft submission with all citation provenance | 20261128034100 | Transaction rollback; forward recovery only |
+| 20261128034300 | A00/A17 | Independent acceptance gate and citation read | 20261128034200 | Transaction rollback; forward recovery only |
+
+| 20261128034400 | A00/A17 | Scoped published knowledge access for existing governance roles | 20261128034300 | Transaction rollback; forward recovery only |
+| 20261128034500 | A00/A16 | Persist deterministic rule preview error without workflow mutation | 20261128034400 | Transaction rollback; forward recovery only |
+
+| 20261128034600 | A00/A18/A19 | Immutable revision form pin and snapshot guard | 20261128034500 | Transaction rollback; forward recovery only |
+| 20261128034700 | A00/A20 | Lease-fenced sealed original document projection | 20261128034600 | Transaction rollback; forward recovery only |
+
+| 20261128034800 | A00/A19 | Immutable version-bound form assertions and typed save command | 20261128034700 | Transaction rollback; forward recovery only |
+| 20261128034900 | A00/A18/A19 | Bind saved form assertions in canonical READY manifest | 20261128034800 | Transaction rollback; forward recovery only |
+
+| 20261128035000 | A00/A18/A19 | Blocking preflight form assertion result | 20261128034900 | Transaction rollback; forward recovery only |
+| 20261128035100 | A00/A18 | Assigned accountant review readiness | 20261128035000 | Transaction rollback; forward recovery only |
+| 20261128035200 | A00/A18 | Reconciliation and latest critical confirmation guards | 20261128035100 | Transaction rollback; forward recovery only |
+
+| 20261128035300 | A00/A20 | Failed export fence cleanup authorization | 20261128035200 | Transaction rollback; forward recovery only |
+
+| 20261128035400 | A00/A18/A21 | Exact-finding waiver approval binding | 20261128035300 | Transaction rollback; forward recovery only |
+| 20261128035500 | A00/A18/A19/A21 | Effective waiver consumption and sealed audit binding | 20261128035400 | Transaction rollback; forward recovery only |
+| 20261128035600 | A00/A18 | Receipt-bound state transitions and expiry guards | 20261128035500 | Transaction rollback; forward recovery only |
+| 20261128035700 | A00/A20 | Scoped export janitor keyset scan | 20261128035600 | Transaction rollback; forward recovery only |
+
+| 20261128035800 | A00/A18/A21 | Append-only waiver revocation command and immediate validity exclusion | 20261128035700 | Transaction rollback; forward recovery only |
+
+| 20261128035900 | A00/A21 | Sealed document advisory risk detection | 20261128035800 | Transaction rollback; forward recovery only |
+| 20261128036000 | A00/A21 | Evidence-bound explicit case decisions | 20261128035900 | Transaction rollback; forward recovery only |
+| 20261128036100 | A00/A23 | Scoped durable bridge observation inbox | 20261128036000 | Transaction rollback; forward recovery only |
+
+| 20261128036200 | A00/A22 | Redacted audit CSV export receipt | 20261128036100 | Transaction rollback; forward recovery only |
+| 20261128036300 | A00/A22 | Immutable preservation request | 20261128036200 | Transaction rollback; forward recovery only |
+| 20261128036400 | A00/A18/A24 | Company review-period aggregate | 20261128036300 | Transaction rollback; forward recovery only |
+
+| 20261128036500 | A00/A18/A21 | Pre-READY invoice byte reuse warning | 20261128036400 | Transaction rollback; forward recovery only |
+| 20261128036600 | A00/A23 | Durable bridge observation triage | 20261128036500 | Transaction rollback; forward recovery only |
+| 20261128036700 | A00/A21 | Independent escalation review receipt | 20261128036600 | Transaction rollback; forward recovery only |
+
+| 20261128036800 | A00/A18/A21 | Confirmed invoice identity and overdue advance advisory findings | 20261128036700 | Transaction rollback; forward recovery only |
+| 20261128036900 | A00/A21 | Independent finance escalation queue | 20261128036800 | Transaction rollback; forward recovery only |
+
+| 20261128037000 | A00/A18/A21 | Confirmed exact-money near-invoice projection | 20261128036900 | Transaction rollback; forward recovery only |
+| 20261128037100 | A00/A18/A21 | READY risk evidence recheck | 20261128037000 | Transaction rollback; forward recovery only |
+| 20261128037200 | A00/A21 | Persist risk cases bound to immutable findings | 20261128037100 | Transaction rollback; forward recovery only |
+
+| 20261128037300 | A00/A23 | Immutable ERP staging snapshot | 20261128037200 | Transaction rollback; forward recovery only |
+| 20261128037400 | A00/A23 | Auditor metadata-only ERP staging receipts | 20261128037300 | Transaction rollback; forward recovery only |
+
+| 20261128037500 | A00/A18/A24 | Company operational metrics and alarms | 20261128037400 | Transaction rollback; forward recovery only |
+| 20261128037600 | A00/A22/A24 | Immutable KPI export receipt | 20261128037500 | Transaction rollback; forward recovery only |
+
+| 20261128037700 | A00/A18/A24 | Historical review department attribution | 20261128037600 | Transaction rollback; forward recovery only |
+| 20261128037800 | A00/A01/A24 | Observed Worker/OCR period metrics | 20261128037700 | Transaction rollback; forward recovery only |
+| 20261128037900 | A00/A18/A22/A24 | Explicit return reason classification | 20261128037800 | Transaction rollback; forward recovery only |
+
+| 20261128038000 | A00/A18/A22/A24 | Explicit review work interval receipts | 20261128037900 | Transaction rollback; forward recovery only |
+| 20261128038100 | A00/A18/A24 | Observed rule outcomes and work period | 20261128038000 | Transaction rollback; forward recovery only |
+
 A synthetic-only G02 prototype adds restricted runtime role, company-scoped RLS and eight initial tables. Production login provisioning, full financial/job schema and audit chain remain unimplemented. Run only against a new test database until engineering and security review. Application roles must not own schema/tables, inherit admin, or possess BYPASSRLS. The separate finance-migrate binary embeds SQLx migrations and requires explicit --apply plus FINANCE_MIGRATION_DATABASE_URL. Never run it automatically from API/worker. The isolated integration script verifies SQLx ledger replay and checksum drift rejection. G02 is partial; see docs/g02-prototype.md.
 
 Planned entity ownership and invariants: table-ownership.json; validated against the logical data model. Only the explicitly authorized synthetic prototype migration below is allocated; production schema remains subject to owner review. Decision register: architecture/g01-decisions.md.

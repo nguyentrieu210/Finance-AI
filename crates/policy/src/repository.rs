@@ -259,6 +259,9 @@ pub struct CreateDraft<'a> {
     pub checklist_keys: &'a [String],
     pub document_kinds: &'a [String],
     pub mandatory: &'a [bool],
+    pub critical_keys: &'a [String],
+    pub critical_paths: &'a [String],
+    pub finance_gate: Option<&'a str>,
 }
 
 pub async fn create(
@@ -286,6 +289,8 @@ pub async fn create(
         || input.checklist_keys.len() != input.document_kinds.len()
         || input.checklist_keys.len() != input.mandatory.len()
         || !input.mandatory.iter().any(|value| *value)
+        || input.critical_paths.len() > 200
+        || input.critical_keys.len() != input.critical_paths.len()
     {
         return Err(AppError::InvalidInput);
     }
@@ -297,7 +302,7 @@ pub async fn create(
     let command: Uuid = proof.context().command.into();
     let correlation: Uuid = proof.context().correlation.into();
     let row = sqlx::query_as::<_, PublishedPolicy>(
-        "SELECT * FROM finance.runtime_policy_create($1,$2,$3,$4,$5,$6,$7,$8::text::date,$9::text::date,$10,$11,$12,$13,$14,$15,$16,$17)",
+        "SELECT * FROM finance.runtime_policy_create_configured($1,$2,$3,$4,$5,$6,$7,$8::text::date,$9::text::date,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20::text::jsonb)",
     )
     .bind(t)
     .bind(c)
@@ -316,6 +321,9 @@ pub async fn create(
     .bind(input.mandatory)
     .bind(command)
     .bind(correlation)
+    .bind(input.critical_keys)
+    .bind(input.critical_paths)
+    .bind(input.finance_gate)
     .fetch_one(&mut *tx)
     .await
     .map_err(
@@ -326,6 +334,285 @@ pub async fn create(
             _ => AppError::Database(e),
         },
     )?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    tx.commit().await?;
+    Ok(row)
+}
+
+pub async fn configuration(
+    pool: &PgPool,
+    proof: &AuthenticatedCommand,
+    id: Uuid,
+) -> Result<Option<String>, AppError> {
+    if id.is_nil() {
+        return Err(AppError::InvalidInput);
+    }
+    let (t, c, a) = binding(proof)?;
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    lock_roles(&mut tx, proof.context()).await.map_err(grant)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let row = sqlx::query_scalar::<_, Option<String>>(
+        "SELECT finance.runtime_policy_configuration($1,$2,$3,$4)::text",
+    )
+    .bind(t)
+    .bind(c)
+    .bind(a)
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    tx.commit().await?;
+    Ok(row)
+}
+
+#[derive(sqlx::FromRow)]
+struct ImpactRow {
+    dossier_id: Uuid,
+    revision_id: Uuid,
+    dossier_version: i64,
+    dossier_state: String,
+    binding: String,
+}
+
+#[derive(Serialize)]
+pub struct ImpactItem {
+    pub dossier_id: Uuid,
+    pub revision_id: Uuid,
+    pub dossier_version: i64,
+    pub dossier_state: String,
+    pub binding: String,
+    pub action: crate::impact::Action,
+}
+
+#[derive(Serialize)]
+pub struct ImpactPage {
+    pub items: Vec<ImpactItem>,
+    pub next_after: Option<Uuid>,
+}
+
+pub async fn impact(
+    pool: &PgPool,
+    proof: &AuthenticatedCommand,
+    policy: Uuid,
+    after: Uuid,
+    limit: i64,
+) -> Result<Option<ImpactPage>, AppError> {
+    if policy.is_nil() || !(1..=100).contains(&limit) {
+        return Err(AppError::InvalidInput);
+    }
+    let (t, c, a) = binding(proof)?;
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    require_role(&mut tx, proof.context(), Role::FinanceApprover)
+        .await
+        .map_err(grant)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM finance.policy_version WHERE tenant_id=$1 AND company_id=$2 AND id=$3)",
+    )
+    .bind(t)
+    .bind(c)
+    .bind(policy)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !exists {
+        recheck_authenticated(&mut tx, Some(proof)).await?;
+        tx.commit().await?;
+        return Ok(None);
+    }
+    let rows = sqlx::query_as::<_, ImpactRow>(
+        "SELECT * FROM finance.runtime_policy_impact($1,$2,$3,$4,$5,$6)",
+    )
+    .bind(t)
+    .bind(c)
+    .bind(a)
+    .bind(policy)
+    .bind(after)
+    .bind(i32::try_from(limit + 1).map_err(|_| AppError::InvalidInput)?)
+    .fetch_all(&mut *tx)
+    .await?;
+    let more = rows.len() > limit as usize;
+    let mut items = Vec::new();
+    for row in rows.into_iter().take(limit as usize) {
+        let state = crate::impact::State::parse(&row.dossier_state).ok_or(AppError::Conflict)?;
+        if !matches!(row.binding.as_str(), "SEALED" | "CHECKED" | "UNBOUND_KIND") {
+            return Err(AppError::Conflict);
+        }
+        items.push(ImpactItem {
+            dossier_id: row.dossier_id,
+            revision_id: row.revision_id,
+            dossier_version: row.dossier_version,
+            dossier_state: row.dossier_state,
+            binding: row.binding,
+            action: crate::impact::action_for(state),
+        });
+    }
+    let next_after = if more {
+        items.last().map(|item| item.dossier_id)
+    } else {
+        None
+    };
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    tx.commit().await?;
+    Ok(Some(ImpactPage { items, next_after }))
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct RecheckItem {
+    pub event_id: Uuid,
+    pub dossier_id: Uuid,
+    pub revision_id: Uuid,
+    pub dossier_version: i64,
+    pub dossier_state: String,
+    pub action: String,
+    pub event_type: String,
+    pub recorded_at: String,
+}
+
+pub async fn recheck_queue(
+    pool: &PgPool,
+    proof: &AuthenticatedCommand,
+    policy: Uuid,
+) -> Result<Vec<RecheckItem>, AppError> {
+    if policy.is_nil() {
+        return Err(AppError::InvalidInput);
+    }
+    let (t, c, a) = binding(proof)?;
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    require_role(&mut tx, proof.context(), Role::FinanceApprover)
+        .await
+        .map_err(grant)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let items = sqlx::query_as::<_, RecheckItem>(
+        "SELECT * FROM finance.runtime_policy_recheck_queue($1,$2,$3,$4,100)",
+    )
+    .bind(t)
+    .bind(c)
+    .bind(a)
+    .bind(policy)
+    .fetch_all(&mut *tx)
+    .await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    tx.commit().await?;
+    Ok(items)
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct OwnerRecheck {
+    pub event_id: Uuid,
+    pub revision_id: Uuid,
+    pub dossier_version: i64,
+    pub action: String,
+    pub current_state: String,
+    pub effective_policy: Option<Uuid>,
+    pub can_run: bool,
+}
+
+pub async fn owner_recheck(
+    pool: &PgPool,
+    proof: &AuthenticatedCommand,
+    dossier: Uuid,
+) -> Result<Option<OwnerRecheck>, AppError> {
+    if dossier.is_nil() {
+        return Err(AppError::InvalidInput);
+    }
+    let (t, c, a) = binding(proof)?;
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    require_role(&mut tx, proof.context(), Role::Requester)
+        .await
+        .map_err(grant)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let notice = sqlx::query_as::<_, OwnerRecheck>(
+        "SELECT * FROM finance.runtime_owner_policy_recheck($1,$2,$3,$4)",
+    )
+    .bind(t)
+    .bind(c)
+    .bind(a)
+    .bind(dossier)
+    .fetch_optional(&mut *tx)
+    .await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    tx.commit().await?;
+    Ok(notice)
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct RecheckAssessment {
+    pub event_id: Uuid,
+    pub revision_id: Uuid,
+    pub dossier_version: i64,
+    pub effective_policy: Option<Uuid>,
+    pub policy_version: Option<i64>,
+    pub business_day: String,
+    pub outcome: String,
+    pub missing_documents: Vec<String>,
+    pub assessed_at: String,
+    pub still_current: bool,
+}
+
+pub async fn owner_assessment(
+    pool: &PgPool,
+    proof: &AuthenticatedCommand,
+    dossier: Uuid,
+) -> Result<Option<RecheckAssessment>, AppError> {
+    if dossier.is_nil() {
+        return Err(AppError::InvalidInput);
+    }
+    let (t, c, a) = binding(proof)?;
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    require_role(&mut tx, proof.context(), Role::Requester)
+        .await
+        .map_err(grant)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let row = sqlx::query_as::<_, RecheckAssessment>(
+        "SELECT * FROM finance.runtime_policy_assessment($1,$2,$3,$4)",
+    )
+    .bind(t)
+    .bind(c)
+    .bind(a)
+    .bind(dossier)
+    .fetch_optional(&mut *tx)
+    .await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    tx.commit().await?;
+    Ok(row)
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct RulePreview {
+    pub event_id: Uuid,
+    pub revision_id: Uuid,
+    pub dossier_version: i64,
+    pub policy_id: Option<Uuid>,
+    pub policy_version: Option<i64>,
+    pub status: String,
+    pub results: sqlx::types::JsonValue,
+    pub evaluated_at: String,
+    pub revision_matches: bool,
+}
+
+pub async fn owner_rule_preview(
+    pool: &PgPool,
+    proof: &AuthenticatedCommand,
+    dossier: Uuid,
+) -> Result<Option<RulePreview>, AppError> {
+    if dossier.is_nil() {
+        return Err(AppError::InvalidInput);
+    }
+    let (t, c, a) = binding(proof)?;
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    require_role(&mut tx, proof.context(), Role::Requester)
+        .await
+        .map_err(grant)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let row = sqlx::query_as::<_, RulePreview>(
+        "SELECT * FROM finance.runtime_policy_rule_preview($1,$2,$3,$4)",
+    )
+    .bind(t)
+    .bind(c)
+    .bind(a)
+    .bind(dossier)
+    .fetch_optional(&mut *tx)
+    .await?;
     recheck_authenticated(&mut tx, Some(proof)).await?;
     tx.commit().await?;
     Ok(row)

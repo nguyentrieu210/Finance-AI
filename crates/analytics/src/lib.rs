@@ -3,9 +3,11 @@
 use finance_shared::ids::{CompanyScope, DossierId};
 use std::collections::BTreeMap;
 
+pub mod cost;
 pub mod coverage;
 pub mod dashboard;
 pub mod handling;
+pub mod review_history;
 
 pub struct Case {
     pub scope: CompanyScope,
