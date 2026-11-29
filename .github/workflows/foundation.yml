@@ -1,11 +1,15 @@
 name: Foundation
 on:
   pull_request:
+    branches: [main, completion/wave6-live-integration]
+    types: [ready_for_review]
   push:
     branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  CARGO_INCREMENTAL: '0'
 concurrency:
   group: foundation-${{ github.ref }}
   cancel-in-progress: true
@@ -35,7 +39,6 @@ jobs:
         run: python3 scripts/test_audit_anchor.py
       - name: Rust toolchain
         run: |
-          rustup toolchain uninstall 1.85.1-x86_64-unknown-linux-gnu || true
           rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy
           rustup override set 1.85.1
           rustc --version
@@ -44,9 +47,23 @@ jobs:
           cargo clippy --version
       # Independently report every Rust gate, even when formatting fails.
       # A failed step still fails the job; no acceptance gate is weakened.
+      - name: Restore Rust debug cache
+        id: rust-cache
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/debug
+          key: finance-rust-debug-${{ runner.os }}-${{ runner.arch }}-1.85.1-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}-${{ github.sha }}
+          restore-keys: |
+            finance-rust-debug-${{ runner.os }}-${{ runner.arch }}-1.85.1-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}-
+            finance-rust-debug-${{ runner.os }}-${{ runner.arch }}-1.85.1-
       - name: Rust format
         run: cargo fmt --all -- --check
       - name: Rust compilation
+        id: rust-build
         if: ${{ !cancelled() }}
         run: cargo build --locked --workspace
       - name: Rust lint
@@ -95,6 +112,16 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends clamav-daemon
           bash scripts/test_clamd_probe.sh
+      - name: Save Rust debug cache
+        if: ${{ !cancelled() && steps.rust-build.outcome == 'success' && steps.rust-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/debug
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
   s3-capability:
     runs-on: ubuntu-24.04
     timeout-minutes: 25

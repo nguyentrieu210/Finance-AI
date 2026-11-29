@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
+mode="${1:---full}"
+if [[ "$#" -gt 1 || ( "$mode" != "--full" && "$mode" != "--api-smoke" ) ]]; then
+  echo "Usage: $0 [--full|--api-smoke]" >&2
+  exit 64
+fi
 cd "$(dirname "$0")/.."
 image='pgvector/pgvector:0.8.0-pg17@sha256:40b404964359299eefdd5f8518facf1886c562848cf4de13b6eaf91cb70c2b87'
 migrator="${FINANCE_MIGRATOR_BIN:-target/debug/finance-migrate}"
@@ -77,6 +82,10 @@ bash scripts/test_financial_reservation.sh "$cid"
 docker exec -i "$cid" psql -X -U finance_migrator -d finance_prototype -v ON_ERROR_STOP=1 -f - < scripts/financial_lifecycle_assert.sql
 docker exec -i "$cid" psql -X -U finance_migrator -d finance_prototype -v ON_ERROR_STOP=1 -f - < scripts/dossier_fixture.sql
 FINANCE_PROTOTYPE_TEST_DATABASE_URL="$runtime_url" FINANCE_IDENTITY_TEST_DATABASE_URL="$identity_url" cargo test --locked -p finance-api --test organizations_db -- --ignored --exact scoped_organization_http_real_database
+if [[ "$mode" == "--api-smoke" ]]; then
+  echo 'PASS: targeted real database/API smoke only; NOT a full technical gate'
+  exit 0
+fi
 FINANCE_JOB_TEST_DATABASE_URL="$worker_url" cargo test --locked -p finance-worker --test runtime_db -- --ignored --exact worker_binary_processes_export_with_fenced_adapter_receipt
 docker exec -i "$cid" psql -X -U finance_migrator -d finance_prototype -v ON_ERROR_STOP=1 -f - < scripts/dossier_assert.sql
 docker exec -i "$cid" psql -X -U finance_migrator -d finance_prototype -v ON_ERROR_STOP=1 -f - < scripts/form_lifecycle_assert.sql
