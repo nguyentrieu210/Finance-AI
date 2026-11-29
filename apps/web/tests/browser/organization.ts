@@ -64,6 +64,8 @@ try {
     assert(typeof receipt.code === 'string' && receipt.code.length > 0);
     created.add(receipt.id);
     await expect(draft.getByRole('heading', { name: 'Chi tiết hồ sơ', exact: true })).toBeVisible();
+    await expect(draft.getByRole('region', { name: 'Metadata chứng từ', exact: true })).toHaveCount(1);
+    await expect(draft.locator('#synthetic-document')).toHaveCount(1);
     await expect(draft.locator('.draft-detail > dl').getByText(receipt.code, { exact: true })).toBeVisible();
     await expect(status).toContainText('hồ sơ từ API.');
     await expect(create).toBeEnabled();
