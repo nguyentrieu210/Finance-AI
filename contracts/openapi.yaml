@@ -3957,6 +3957,29 @@ paths:
               - channel
               - evidence_ids
       description: Reauthorize before replay; idempotency receipt is immutable and scoped.
+  /v1/dossiers/{dossier_id}/review-readiness:
+    get:
+      operationId: getReviewReadiness
+      summary: Read readiness of an assigned accountant's dossier
+      x-release-gate: pilot
+      parameters:
+      - name: dossier_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Scoped review readiness
+          headers:
+            Finance-Version:
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {"type":"object","required":["dossier_id","dossier_version","revision_id","snapshot_id","status","review_id","assigned","independent","handoff_acknowledged","reconciliation_open","policy_published","blocking_checks","critical_count","confirmed_count","form_assertions_present"],"properties":{"dossier_id":{"type":"string","format":"uuid"},"dossier_version":{"type":"integer"},"revision_id":{"type":"string","format":"uuid"},"snapshot_id":{"type":"string","format":"uuid"},"status":{"type":"string"},"review_id":{"type":["string","null"],"format":"uuid"},"assigned":{"type":"boolean"},"independent":{"type":"boolean"},"handoff_acknowledged":{"type":"boolean"},"reconciliation_open":{"type":"boolean"},"policy_published":{"type":"boolean"},"blocking_checks":{"type":"boolean"},"critical_count":{"type":"integer"},"confirmed_count":{"type":"integer"},"form_assertions_present":{"type":"boolean"}}}
+        '401': {description: Unauthenticated}
+        '403': {description: Forbidden}
+        '404': {description: Dossier unavailable}
+        '503': {description: Dependency unavailable}
   /v1/dossiers/{dossier_id}/review:
     get:
       operationId: getReview

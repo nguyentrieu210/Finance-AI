@@ -630,6 +630,10 @@ pub fn router(state: OrganizationState) -> Router {
         )
         .route("/v1/review/queue", get(reviews::queue))
         .route(
+            "/v1/dossiers/{dossier_id}/review-readiness",
+            get(reviews::readiness),
+        )
+        .route(
             "/__diagnostics/dossiers/{dossier_id}/review-readiness",
             get(reviews::readiness),
         )

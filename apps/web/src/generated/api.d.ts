@@ -579,6 +579,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/dossiers/{dossier_id}/review-readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read readiness of an assigned accountant's dossier */
+        get: operations["getReviewReadiness"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/dossiers/{dossier_id}/review": {
         parameters: {
             query?: never;
@@ -6316,6 +6333,77 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Error"];
                 };
+            };
+        };
+    };
+    getReviewReadiness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dossier_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Scoped review readiness */
+            200: {
+                headers: {
+                    "Finance-Version"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        dossier_id: string;
+                        dossier_version: number;
+                        /** Format: uuid */
+                        revision_id: string;
+                        /** Format: uuid */
+                        snapshot_id: string;
+                        status: string;
+                        /** Format: uuid */
+                        review_id: string | null;
+                        assigned: boolean;
+                        independent: boolean;
+                        handoff_acknowledged: boolean;
+                        reconciliation_open: boolean;
+                        policy_published: boolean;
+                        blocking_checks: boolean;
+                        critical_count: number;
+                        confirmed_count: number;
+                        form_assertions_present: boolean;
+                    };
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Dossier unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Dependency unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
