@@ -333,3 +333,67 @@ pub(super) async fn snapshot_history(
         Err(e) => error(dossiers::status(e), correlation),
     }
 }
+
+// Current check receipt restricted to the requesting owner and revision.
+#[derive(Serialize, sqlx::FromRow)]
+struct CurrentRun {
+    id: Uuid,
+    dossier_version: i64,
+    policy_id: Option<Uuid>,
+    blocked: bool,
+    input_hash: String,
+}
+
+pub(super) async fn current_run(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    Path(dossier): Path<Uuid>,
+) -> Response {
+    use finance_core::prototype::{recheck_authenticated, scoped_transaction};
+    use finance_permissions::{GrantError, Role, require_role};
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(proof) => proof,
+        Err(status) => return error(status, correlation),
+    };
+    let Principal::User(actor) = proof.context().actor else {
+        return error(StatusCode::FORBIDDEN, correlation);
+    };
+    let result: Result<Option<CurrentRun>, StatusCode> = async {
+        let mut tx = scoped_transaction(&state.runtime, proof.context())
+            .await
+            .map_err(dossiers::status)?;
+        require_role(&mut tx, proof.context(), Role::Requester)
+            .await
+            .map_err(|e| match e {
+                GrantError::Forbidden => StatusCode::FORBIDDEN,
+                GrantError::Database(_) => StatusCode::SERVICE_UNAVAILABLE,
+            })?;
+        recheck_authenticated(&mut tx, Some(&proof)).await.map_err(dossiers::status)?;
+        let t = Uuid::from(state.scope.tenant);
+        let c = Uuid::from(state.scope.company);
+        let a = Uuid::from(actor);
+        let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM finance.dossier WHERE tenant_id=$1 AND company_id=$2 AND owner_id=$3 AND id=$4)")
+            .bind(t).bind(c).bind(a).bind(dossier).fetch_one(&mut *tx).await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        if !exists {
+            return Err(StatusCode::NOT_FOUND);
+        }
+        let row = sqlx::query_as::<_, CurrentRun>("SELECT r.id,r.dossier_version,r.policy_id,r.blocked,encode(r.input_hash,'hex') AS input_hash FROM finance.check_run r JOIN finance.dossier d ON (d.tenant_id,d.company_id,d.id,d.version)=(r.tenant_id,r.company_id,r.dossier_id,r.dossier_version) JOIN finance.dossier_revision dr ON (dr.tenant_id,dr.company_id,dr.dossier_id,dr.number,dr.id)=(d.tenant_id,d.company_id,d.id,d.revision,r.revision_id) WHERE r.tenant_id=$1 AND r.company_id=$2 AND r.actor_id=$3 AND r.dossier_id=$4 AND d.owner_id=$3 ORDER BY r.created_at DESC,r.id DESC LIMIT 1")
+            .bind(t).bind(c).bind(a).bind(dossier).fetch_optional(&mut *tx).await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        recheck_authenticated(&mut tx, Some(&proof)).await.map_err(dossiers::status)?;
+        tx.commit().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        Ok(row)
+    }.await;
+    match result {
+        Ok(row) => {
+            let mut response = Json(row).into_response();
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            response
+        }
+        Err(status) => error(status, correlation),
+    }
+}

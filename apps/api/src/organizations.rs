@@ -51,9 +51,11 @@ mod reservations;
 mod reviews;
 mod risks;
 mod rules;
+mod session;
 mod staff;
 mod templates;
 mod workflows;
+mod workspace;
 
 type Hmac256 = Hmac<Sha256>;
 
@@ -513,6 +515,7 @@ pub fn router(state: OrganizationState) -> Router {
             "/v1/memberships/{item_id}/revoke",
             axum::routing::post(memberships::revoke),
         )
+        .route("/v1/session/scope", get(session::get))
         .route("/v1/dossiers", get(dossiers::list).post(dossiers::create))
         .route("/v1/dossiers/{dossier_id}", get(dossiers::get))
         .route(
@@ -567,6 +570,10 @@ pub fn router(state: OrganizationState) -> Router {
         .route(
             "/v1/evidence/{evidence_id}/rendered",
             get(documents::rendered_evidence),
+        )
+        .route(
+            "/v1/dossiers/{dossier_id}/check-run",
+            get(checks::current_run),
         )
         .route(
             "/v1/dossiers/{dossier_id}/checks",
@@ -628,8 +635,18 @@ pub fn router(state: OrganizationState) -> Router {
         )
         .route("/v1/review/queue", get(reviews::queue))
         .route(
+            "/v1/dossiers/{dossier_id}/review-readiness",
+            get(reviews::readiness),
+        )
+        .route(
             "/__diagnostics/dossiers/{dossier_id}/review-readiness",
             get(reviews::readiness),
+        )
+        .route("/v1/jobs", get(workspace::jobs))
+        .route("/v1/workspace/dossiers", get(workspace::contexts))
+        .route(
+            "/v1/workspace/dossiers/{dossier_id}",
+            get(workspace::context),
         )
         .route("/v1/jobs/{job_id}", get(jobs::get))
         .route("/v1/audit", get(audit::list))
@@ -743,11 +760,23 @@ pub fn router(state: OrganizationState) -> Router {
         )
         .route("/v1/workflows/{item_id}", get(workflows::get))
         .route(
+            "/v1/workflows/{item_id}/versions/{version}",
+            get(workflows::definition),
+        )
+        .route(
             "/v1/workflows/{item_id}/revise",
             axum::routing::post(workflows::revise),
         )
         .route("/v1/forms", get(forms::list).post(forms::create))
         .route("/v1/forms/{item_id}", get(forms::get))
+        .route(
+            "/v1/forms/designer-preview",
+            axum::routing::post(forms::designer_preview),
+        )
+        .route(
+            "/v1/forms/{item_id}/versions/{version}",
+            get(forms::exact_version),
+        )
         .route(
             "/__diagnostics/forms/designer-preview",
             axum::routing::post(forms::designer_preview),
@@ -763,6 +792,22 @@ pub fn router(state: OrganizationState) -> Router {
         .route(
             "/__diagnostics/dossiers/{dossier_id}/snapshots",
             get(checks::snapshot_history),
+        )
+        .route(
+            "/v1/dossiers/{dossier_id}/revision-form",
+            get(forms::revision_form),
+        )
+        .route(
+            "/v1/dossiers/{dossier_id}/revision-form/validate",
+            axum::routing::post(forms::validate_revision_form),
+        )
+        .route(
+            "/v1/dossiers/{dossier_id}/revision-form/values",
+            axum::routing::post(forms::save_revision_values),
+        )
+        .route(
+            "/v1/dossiers/{dossier_id}/revision-form/values/{revision_id}",
+            get(forms::read_revision_values),
         )
         .route(
             "/__diagnostics/dossiers/{dossier_id}/revision-form",

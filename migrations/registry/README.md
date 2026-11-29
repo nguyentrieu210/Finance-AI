@@ -94,3 +94,7 @@ SQLx root: `migrations/`. A00 allocates globally unique monotonically increasing
 A synthetic-only G02 prototype adds restricted runtime role, company-scoped RLS and eight initial tables. Production login provisioning, full financial/job schema and audit chain remain unimplemented. Run only against a new test database until engineering and security review. Application roles must not own schema/tables, inherit admin, or possess BYPASSRLS. The separate finance-migrate binary embeds SQLx migrations and requires explicit --apply plus FINANCE_MIGRATION_DATABASE_URL. Never run it automatically from API/worker. The isolated integration script verifies SQLx ledger replay and checksum drift rejection. G02 is partial; see docs/g02-prototype.md.
 
 Planned entity ownership and invariants: table-ownership.json; validated against the logical data model. Only the explicitly authorized synthetic prototype migration below is allocated; production schema remains subject to owner review. Decision register: architecture/g01-decisions.md.
+
+| 20261129038800 | A00/A01/A11/A18 | Minimal scoped workspace context and actor-owned job list | 20261128038700 | Transaction rollback; forward recovery only |
+
+| 20261130038900 | A00/A05 | Correct S3 version validation and fenced processing-version receipts | 20261129038800 | Transaction rollback; forward recovery only |

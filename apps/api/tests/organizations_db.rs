@@ -3450,3 +3450,223 @@ async fn complete_api_contracts_real_database() {
         assert_eq!(cancelled["version"], 2);
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires disposable PostgreSQL with prototype_fixture.sql"]
+async fn workspace_authenticated_three_kinds() {
+    let runtime = PgPoolOptions::new()
+        .max_connections(3)
+        .after_connect(|conn, _| {
+            Box::pin(async move {
+                sqlx::query("SET ROLE finance_runtime")
+                    .execute(conn)
+                    .await?;
+                Ok(())
+            })
+        })
+        .connect(&std::env::var("FINANCE_PROTOTYPE_TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    let lookup = PgPoolOptions::new()
+        .max_connections(2)
+        .after_connect(|conn, _| {
+            Box::pin(async move {
+                sqlx::query("SET ROLE finance_identity_lookup")
+                    .execute(conn)
+                    .await?;
+                Ok(())
+            })
+        })
+        .connect(&std::env::var("FINANCE_IDENTITY_TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    let key = RsaPrivateKey::new(&mut rand::rngs::OsRng, 2048).unwrap();
+    let jwks = json!({"keys":[{"kty":"RSA","kid":"workspace-test","alg":"RS256","n":URL_SAFE_NO_PAD.encode(key.n().to_bytes_be()),"e":URL_SAFE_NO_PAD.encode(key.e().to_bytes_be())}]}).to_string();
+    let verifier = VerifierStore::new(
+        Verifier::from_trusted_snapshot(
+            "https://synthetic.invalid",
+            "finance-api",
+            &jwks,
+            now(),
+            600,
+        )
+        .unwrap(),
+    );
+    let signer = EncodingKey::from_rsa_der(key.to_pkcs1_der().unwrap().as_bytes());
+    let mint = |sub: &str| {
+        let mut hdr = Header::new(Algorithm::RS256);
+        hdr.typ = Some("at+jwt".into());
+        hdr.kid = Some("workspace-test".into());
+        let time = now();
+        encode(&hdr,&json!({"iss":"https://synthetic.invalid","sub":sub,"aud":"finance-api","iat":time,"exp":time+300,"role":"ORG_ADMIN"}),&signer).unwrap()
+    };
+    let requester = mint("requester");
+    let approver = mint("form-checker");
+    let auditor = mint("auditor");
+    let policy_admin = mint("policy-admin");
+    let scope = CompanyScope {
+        tenant: TenantId::try_from(id(1)).unwrap(),
+        company: CompanyId::try_from(id(10)).unwrap(),
+    };
+    let app = router(OrganizationState::synthetic(
+        runtime, lookup, verifier, scope, [91; 32],
+    ));
+    for path in [
+        "/v1/session/scope",
+        "/v1/workspace/dossiers",
+        "/v1/jobs",
+        "/v1/dashboard",
+        "/v1/policies",
+        "/v1/audit",
+    ] {
+        assert_eq!(
+            request(&app, path, None).await.0,
+            StatusCode::UNAUTHORIZED,
+            "{}",
+            path
+        );
+    }
+    let (status, session) = request(&app, "/v1/session/scope", Some(&requester)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(session["roles"], json!(["REQUESTER"]));
+    let mut created = Vec::new();
+    for kind in ["PAYMENT", "ADVANCE", "SETTLEMENT"] {
+        let k = format!("workspace-e2e-{kind}");
+        let (status, dossier) = create_dossier(&app, &requester, &k, kind).await;
+        assert_eq!(status, StatusCode::CREATED);
+        let id = dossier["id"].as_str().unwrap().to_owned();
+        let (status, replay) = create_dossier(&app, &requester, &k, kind).await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(replay["id"], dossier["id"]);
+        let path = format!("/v1/workspace/dossiers/{id}");
+        let (status, owner) = request(&app, &path, Some(&requester)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(owner["can_request"], true);
+        assert_eq!(owner["can_approve"], false);
+        assert_eq!(owner["kind"], kind);
+        assert_eq!(owner["version"], 0);
+        let (status, independent) = request(&app, &path, Some(&approver)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(independent["can_request"], false);
+        assert_eq!(independent["can_approve"], true);
+        assert_eq!(
+            request(&app, &path, Some(&auditor)).await.0,
+            StatusCode::NOT_FOUND
+        );
+        assert_ne!(
+            request(&app, &format!("/v1/dossiers/{id}"), Some(&approver))
+                .await
+                .0,
+            StatusCode::OK
+        );
+        created.push(id);
+    }
+    let (status, rows) = request(&app, "/v1/workspace/dossiers?limit=100", Some(&requester)).await;
+    assert_eq!(status, StatusCode::OK);
+    for id in created {
+        assert!(
+            rows["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|x| x["id"] == id)
+        );
+    }
+    let (status, jobs) = request(&app, "/v1/jobs?limit=100", Some(&requester)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(jobs["items"].as_array().unwrap().len() >= 3);
+    let (status, jobs) = request(&app, "/v1/jobs?limit=100", Some(&approver)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(jobs["items"].as_array().unwrap().is_empty());
+    let (status, metrics) = request(&app, "/v1/dashboard?limit=100", Some(&requester)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        metrics["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x["name"] == "dossiers.total")
+    );
+    let (status, audit) = request(&app, "/v1/audit?limit=50", Some(&auditor)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(audit["items"].as_array().is_some());
+    let (status, forms) = request(&app, "/v1/forms?limit=50", Some(&policy_admin)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(forms["items"].as_array().is_some());
+    // Test-only loopback cookie-to-Bearer bridge. Production uses the existing
+    // authenticated Nginx/OIDC gateway; this never enters the service binary.
+    if let Ok(node) = std::env::var("FINANCE_WORKSPACE_BROWSER_NODE") {
+        let root = PathBuf::from(std::env::var("FINANCE_WORKSPACE_BROWSER_DIST").unwrap());
+        let static_router = Router::new()
+            .route("/", get(index))
+            .route("/assets/{name}", get(asset))
+            .fallback(get(index))
+            .with_state(root);
+        let requester_session = URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>());
+        let admin_session = URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>());
+        let rs = requester_session.clone();
+        let ps = admin_session.clone();
+        let bridge = axum::middleware::from_fn(
+            move |mut req: Request<Body>, next: axum::middleware::Next| {
+                let rs = rs.clone();
+                let ps = ps.clone();
+                let requester = requester.clone();
+                let policy_admin = policy_admin.clone();
+                async move {
+                    let session = req
+                        .headers()
+                        .get(header::COOKIE)
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(|v| {
+                            v.split(';')
+                                .map(str::trim)
+                                .find_map(|x| x.strip_prefix("workspace_test="))
+                        });
+                    let identity = match session {
+                        Some(x) if x == rs => Some(("requester", requester)),
+                        Some(x) if x == ps => Some(("policy-admin", policy_admin)),
+                        _ => None,
+                    };
+                    if req.uri().path() == "/auth/userinfo" {
+                        return match identity {
+                            Some((name, _)) => axum::Json(
+                                json!({"email":format!("{name}@synthetic.invalid"),"name":name}),
+                            )
+                            .into_response(),
+                            None => StatusCode::UNAUTHORIZED.into_response(),
+                        };
+                    }
+                    req.headers_mut().remove(header::AUTHORIZATION);
+                    if let Some((_, token)) = identity {
+                        req.headers_mut().insert(
+                            header::AUTHORIZATION,
+                            format!("Bearer {token}").parse().unwrap(),
+                        );
+                    }
+                    next.run(req).await
+                }
+            },
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app.merge(static_router).layer(bridge))
+                .await
+                .unwrap()
+        });
+        let script = std::env::var("FINANCE_WORKSPACE_BROWSER_SCRIPT").unwrap();
+        let result = tokio::task::spawn_blocking(move || {
+            std::process::Command::new(node)
+                .arg(script)
+                .env("FINANCE_TEST_ORIGIN", format!("http://{address}"))
+                .env("FINANCE_TEST_REQUESTER_SESSION", requester_session)
+                .env("FINANCE_TEST_ADMIN_SESSION", admin_session)
+                .status()
+                .unwrap()
+        })
+        .await
+        .unwrap();
+        server.abort();
+        assert!(result.success(), "Workspace browser integration failed");
+    }
+}

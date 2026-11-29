@@ -28,6 +28,8 @@ pub struct Snapshot {
     pub input_hash: String,
     pub policy_version_id: Uuid,
     pub check_run_id: Uuid,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub template_version_id: Option<Uuid>,
     pub sealed_at: String,
 }
 
@@ -167,7 +169,7 @@ pub async fn snapshot(
         })?;
     recheck_authenticated(&mut tx, Some(proof)).await?;
     let row = sqlx::query_as::<_, Snapshot>(
-        "SELECT s.id,s.dossier_id,r.number AS revision,encode(s.input_hash,'hex') AS input_hash,s.policy_id AS policy_version_id,s.check_run_id,to_char(s.sealed_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sealed_at FROM finance.dossier_snapshot s JOIN finance.dossier_revision r ON (r.tenant_id,r.company_id,r.id)=(s.tenant_id,s.company_id,s.revision_id) WHERE s.tenant_id=$1 AND s.company_id=$2 AND s.dossier_id=$3 ORDER BY s.sealed_at DESC,s.id DESC LIMIT 1",
+        "SELECT s.id,s.dossier_id,r.number AS revision,encode(s.input_hash,'hex') AS input_hash,s.policy_id AS policy_version_id,s.check_run_id,s.template_version_id,to_char(s.sealed_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sealed_at FROM finance.dossier_snapshot s JOIN finance.dossier_revision r ON (r.tenant_id,r.company_id,r.id)=(s.tenant_id,s.company_id,s.revision_id) WHERE s.tenant_id=$1 AND s.company_id=$2 AND s.dossier_id=$3 ORDER BY s.sealed_at DESC,s.id DESC LIMIT 1",
     )
     .bind(tenant)
     .bind(company)
