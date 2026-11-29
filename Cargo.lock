@@ -1043,6 +1043,7 @@ dependencies = [
  "sqlx",
  "tokio",
  "uuid",
+ "zip",
 ]
 
 [[package]]
