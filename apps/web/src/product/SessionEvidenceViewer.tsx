@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'react';
 import type { operations } from '../generated/api';
+import {VerifiedPreview} from './VerifiedPreview';
 
 type Evidence = operations['getEvidence']['responses'][200]['content']['application/json'];
 
-export function SessionEvidenceViewer({ id, onClose }: { id: string; onClose: () => void }) {
+export function SessionEvidenceViewer({ id, onClose,dossierId }: { id: string; onClose: () => void;dossierId?:string }) {
+  const [preview,setPreview]=useState<'original'|'rendered'>();
   const [value, setValue] = useState<Evidence>();
   const [message, setMessage] = useState('Đang đọc bằng chứng...');
   useEffect(() => {
     const controller = new AbortController();
     setValue(undefined);
+    setPreview(undefined);
     setMessage('Đang đọc bằng chứng...');
     void (async () => {
       try {
@@ -51,6 +54,8 @@ export function SessionEvidenceViewer({ id, onClose }: { id: string; onClose: ()
     <h4>Chi tiết bằng chứng</h4>
     <button type="button" onClick={onClose}>Đóng bằng chứng</button>
     <p role="status">{message}</p>
+    {value && <div className='nv-row'>{dossierId&&<button type='button' onClick={()=>setPreview('original')}>Xem tài liệu gốc</button>}{value.locator.startsWith('derived-pdf:')&&<button type='button' onClick={()=>setPreview('rendered')}>Xem PDF kết xuất</button>}</div>}
+    {value && preview && <VerifiedPreview dossierId={dossierId} documentId={value.document_id} evidenceId={preview==='rendered'?id:undefined} renderedSha={preview==='rendered'?value.locator.split(':')[1]:undefined} page={value.page} onClose={()=>setPreview(undefined)}/>}
     {value && <dl>
       <dt>Tài liệu nguồn</dt><dd>{value.document_id}</dd>
       <dt>Trang</dt><dd>{value.page ?? 'Không xác định'}</dd>
