@@ -47,7 +47,7 @@ where
         return Err("absolute engine path required");
     }
     let mut output = tempfile::tempfile_in(directory).map_err(|_| "external spool unavailable")?;
-    let errors = tempfile::tempfile_in(directory).map_err(|_| "external spool unavailable")?;
+    let mut errors = tempfile::tempfile_in(directory).map_err(|_| "external spool unavailable")?;
     let status = Command::new("/usr/bin/timeout")
         .args([
             "--kill-after=2s",
@@ -78,11 +78,22 @@ where
                 .try_clone()
                 .map_err(|_| "external spool unavailable")?,
         ))
-        .stderr(Stdio::from(errors))
+        .stderr(Stdio::from(
+            errors
+                .try_clone()
+                .map_err(|_| "external spool unavailable")?,
+        ))
         .status()
         .map_err(|_| "external execution failed")?;
     if !status.success() {
-        return Err("external engine rejected input or exceeded limits");
+        let code = status.code().unwrap_or(-1);
+        return Err(if code == 124 || code == 137 {
+            "external engine exceeded time limit"
+        } else if code == 65 {
+            "external engine rejected input; inspect bounded synthetic-probe stderr artifact"
+        } else {
+            "external engine failed; inspect bounded synthetic-probe stderr artifact"
+        });
     }
     output
         .seek(SeekFrom::Start(0))
@@ -94,6 +105,19 @@ where
         .map_err(|_| "external spool unreadable")?;
     if bytes.len() > budget.stdout_bytes {
         return Err("external metadata limit exceeded");
+    }
+    // The caller owns this synthetic probe's temporary directory; stderr is
+    // never copied to process output or application logs.
+    errors
+        .seek(SeekFrom::Start(0))
+        .map_err(|_| "external spool unreadable")?;
+    let mut diagnostics = vec![];
+    errors
+        .take(4097)
+        .read_to_end(&mut diagnostics)
+        .map_err(|_| "external spool unreadable")?;
+    if diagnostics.len() > 4096 {
+        diagnostics.truncate(4096);
     }
     Ok(bytes)
 }
