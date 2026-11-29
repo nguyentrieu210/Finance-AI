@@ -129,3 +129,18 @@ test('workflow designer uses server baseline, exact versions and authenticated d
  assert.match(repository,/designer_version/);
  assert.match(repository,/baseline_is_complete_and_cannot_remove_core_guards/);
 });
+
+test('approval chain configuration uses scoped directory and preserves independent decision gates',async()=>{
+ const ui=await readFile(new URL('../src/product/DossierTypeAdmin.tsx',import.meta.url),'utf8');
+ const migration=await readFile(new URL('../../../migrations/20261128039400_dossier_approval_chain.sql',import.meta.url),'utf8');
+ const engine=await readFile(new URL('../../../crates/workflow/src/approval_chain.rs',import.meta.url),'utf8');
+ assert.match(ui,/approval_stages/);
+ assert.match(ui,/approval-directory/);
+ assert.match(ui,/moveStage/);
+ assert.match(migration,/workflow pin required/);
+ assert.match(migration,/m.role='POLICY_ADMIN'/);
+ assert.match(engine,/value.currency!=min.currency/);
+ assert.match(engine,/candidate.actor==owner/);
+ assert.match(engine,/receipt.binding!=binding/);
+ assert.match(engine,/candidate.scoped_approval_grant/);
+});

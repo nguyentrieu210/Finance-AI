@@ -73,3 +73,17 @@ pub(super) async fn components(
         Err(e)=>error(dossiers::status(e),correlation),
     }
 }
+
+pub(super) async fn approval_directory(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+) -> Response {
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await {
+        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    };
+    match dossier_type_repository::approval_directory(&state.runtime,&proof).await {
+        Ok(items)=>private(Json(serde_json::json!({"items":items}))),
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}

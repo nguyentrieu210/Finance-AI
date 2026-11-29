@@ -780,6 +780,7 @@ pub fn router(state: OrganizationState) -> Router {
         .route("/product-api/workflows/{item_id}/revise", axum::routing::post(workflows::revise))
         .route("/product-api/dossier-types", get(dossier_types::list).post(dossier_types::save))
         .route("/product-api/dossier-types/components", get(dossier_types::components))
+        .route("/product-api/dossier-types/approval-directory", get(dossier_types::approval_directory))
         .route("/product-api/policies", get(policies::list))
         .route(
             "/product-api/dossiers/{dossier_id}/documents",

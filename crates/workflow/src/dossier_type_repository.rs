@@ -1,6 +1,7 @@
 //! Immutable administrative dossier-type metadata; not a policy selector.
 use finance_core::prototype::{Error, recheck_authenticated, scoped_transaction};
 use finance_identity::AuthenticatedCommand;
+use crate::approval_chain::{self, Stage};
 use finance_documents::requirements::{Rule, Scalar, valid_rules};
 use finance_permissions::{GrantError, Role, require_role};
 use finance_shared::{contracts::Principal, http_contract::IdempotencyKey, ids::{CompanyScope, ResourceScope}};
@@ -24,6 +25,8 @@ pub struct Entry {
     pub template_version_ids: Vec<Uuid>,
     #[sqlx(json)]
     pub document_rules: Vec<Rule>,
+    #[sqlx(json)]
+    pub approval_stages: Vec<Stage>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -44,6 +47,8 @@ pub struct Change {
     pub template_version_ids: Vec<Uuid>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub document_rules: Vec<Rule>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub approval_stages: Vec<Stage>,
 }
 impl Change {
     fn valid(&self) -> bool {
@@ -60,11 +65,13 @@ impl Change {
             && self.template_version_ids.iter().all(|id| !id.is_nil())
             && self.template_version_ids.iter().collect::<std::collections::BTreeSet<_>>().len() == self.template_version_ids.len()
             && valid_rules(&self.document_rules)
+            && approval_chain::valid(&self.approval_stages)
+            && (self.approval_stages.is_empty() || self.workflow_version_id.is_some())
             && (self.form_version_id.is_some() || self.document_rules.iter().all(|r|r.condition.is_none()))
             && !self.policy_id.is_nil() && (!self.archived || self.expected_version > 0)
     }
 }
-const PROJECTION: &str = "id,code,version,name,description,kind,policy_id,archived,form_version_id,workflow_version_id,template_version_ids,document_rules";
+const PROJECTION: &str = "id,code,version,name,description,kind,policy_id,archived,form_version_id,workflow_version_id,template_version_ids,document_rules,approval_stages";
 fn binding(proof: &AuthenticatedCommand) -> Result<(Uuid, Uuid, Uuid), Error> {
     let ResourceScope::Company(CompanyScope { tenant, company }) = proof.context().scope else { return Err(Error::Forbidden); };
     let Principal::User(actor) = proof.context().actor else { return Err(Error::Forbidden); };
@@ -142,9 +149,17 @@ pub async fn save(pool: &PgPool, proof: &AuthenticatedCommand, key: &Idempotency
             if !valid { return Err(Error::InvalidInput); }
         }
     }
+    if !change.approval_stages.is_empty() {
+        let refs=sqlx::query_as::<_,DirectoryItem>("SELECT * FROM finance.approval_directory($1,$2,$3)")
+            .bind(t).bind(c).bind(a).fetch_all(&mut *tx).await?;
+        if refs.len()>1000 || change.approval_stages.iter().any(|stage| {
+            !refs.iter().any(|r|r.kind=="POSITION"&&r.id==stage.position_id)
+            || stage.department_id.is_some_and(|id|!refs.iter().any(|r|r.kind=="DEPARTMENT"&&r.id==id))
+        }) {return Err(Error::InvalidInput)}
+    }
     let next=change.expected_version+1;
-    let receipt=sqlx::query_as::<_,Entry>(&format!("INSERT INTO finance.dossier_type_version(tenant_id,company_id,id,code,version,name,description,kind,policy_id,archived,author_id,request_key,request_hash,form_version_id,workflow_version_id,template_version_ids,document_rules) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING {PROJECTION}"))
-        .bind(t).bind(c).bind(id).bind(&change.code).bind(next).bind(&change.name).bind(&change.description).bind(&change.kind).bind(change.policy_id).bind(change.archived).bind(a).bind(key.as_str()).bind(hash).bind(change.form_version_id).bind(change.workflow_version_id).bind(&change.template_version_ids).bind(sqlx::types::Json(&change.document_rules)).fetch_one(&mut *tx).await?;
+    let receipt=sqlx::query_as::<_,Entry>(&format!("INSERT INTO finance.dossier_type_version(tenant_id,company_id,id,code,version,name,description,kind,policy_id,archived,author_id,request_key,request_hash,form_version_id,workflow_version_id,template_version_ids,document_rules,approval_stages) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING {PROJECTION}"))
+        .bind(t).bind(c).bind(id).bind(&change.code).bind(next).bind(&change.name).bind(&change.description).bind(&change.kind).bind(change.policy_id).bind(change.archived).bind(a).bind(key.as_str()).bind(hash).bind(change.form_version_id).bind(change.workflow_version_id).bind(&change.template_version_ids).bind(sqlx::types::Json(&change.document_rules)).bind(sqlx::types::Json(&change.approval_stages)).fetch_one(&mut *tx).await?;
     let command: Uuid=proof.context().command.into();
     let correlation: Uuid=proof.context().correlation.into();
     sqlx::query("INSERT INTO finance.audit_event(tenant_id,company_id,id,actor_id,command_id,correlation_id,resource_id,action) VALUES($1,$2,$3,$4,$3,$5,$6,'DOSSIER_TYPE_VERSION_CREATED')")
@@ -161,7 +176,7 @@ mod tests {
     use super::*;
     #[test]
     fn rejects_invalid_codes_and_implicit_archive() {
-        let mut c=Change{code:"TRAVEL-01".into(),expected_version:0,name:"Travel".into(),description:"".into(),kind:"ADVANCE".into(),policy_id:Uuid::from_u128(1),archived:false,form_version_id:None,workflow_version_id:None,template_version_ids:vec![],document_rules:vec![]};
+        let mut c=Change{code:"TRAVEL-01".into(),expected_version:0,name:"Travel".into(),description:"".into(),kind:"ADVANCE".into(),policy_id:Uuid::from_u128(1),archived:false,form_version_id:None,workflow_version_id:None,template_version_ids:vec![],document_rules:vec![],approval_stages:vec![]};
         assert!(c.valid());
         c.archived=true; assert!(!c.valid());
         c.expected_version=1; assert!(c.valid());
@@ -214,6 +229,22 @@ pub async fn components(pool: &PgPool, proof: &AuthenticatedCommand, policy: Uui
         .bind(t).bind(c).bind(policy).bind(a).fetch_one(&mut *tx).await?;
     if !allowed { return Err(Error::Conflict); }
     let rows=components_in_tx(&mut tx,t,c,a,policy).await?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    tx.commit().await?;
+    Ok(rows)
+}
+
+#[derive(Debug,Serialize,sqlx::FromRow)]
+pub struct DirectoryItem { pub id:Uuid, pub name:String, pub kind:String }
+
+pub async fn approval_directory(pool:&PgPool,proof:&AuthenticatedCommand)->Result<Vec<DirectoryItem>,Error>{
+    let (t,c,a)=binding(proof)?;
+    let mut tx=scoped_transaction(pool,proof.context()).await?;
+    require_role(&mut tx,proof.context(),Role::PolicyAdmin).await.map_err(grant)?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    let rows=sqlx::query_as::<_,DirectoryItem>("SELECT * FROM finance.approval_directory($1,$2,$3)")
+        .bind(t).bind(c).bind(a).fetch_all(&mut *tx).await?;
+    if rows.len()>1000{return Err(Error::Conflict)}
     recheck_authenticated(&mut tx,Some(proof)).await?;
     tx.commit().await?;
     Ok(rows)

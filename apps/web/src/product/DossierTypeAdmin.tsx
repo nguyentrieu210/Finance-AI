@@ -1,11 +1,13 @@
 import {useEffect,useRef,useState} from 'react';
 import {Button} from './Controls';
 type DocumentRule={code:string;label:string;categories:string[];mode:'any'|'all';minimum:number;required:boolean;condition:{field:string;equals:string|boolean}|null};
-type Entry={id:string;code:string;version:number;name:string;description:string;kind:string;policy_id:string;archived:boolean;form_version_id:string|null;workflow_version_id:string|null;template_version_ids:string[];document_rules:DocumentRule[]};
+type Stage={code:string;name:string;position_id:string;department_mode:'dossier'|'fixed'|'company';department_id:string|null;minimum:{amount:string;currency:string}|null};
+type Directory={id:string;name:string;kind:'POSITION'|'DEPARTMENT'};
+type Entry={id:string;code:string;version:number;name:string;description:string;kind:string;policy_id:string;archived:boolean;form_version_id:string|null;workflow_version_id:string|null;template_version_ids:string[];document_rules:DocumentRule[];approval_stages:Stage[]};
 type Change=Omit<Entry,'id'|'version'>&{expected_version:number};
 type Component={id:string;role:'FORM'|'WORKFLOW'|'TEMPLATE';name:string;version:number;format:string|null};
 type Policy={id:string;name:string;state:string};
-const blank=():Change=>({code:'',expected_version:0,name:'',description:'',kind:'PAYMENT',policy_id:'',archived:false,form_version_id:null,workflow_version_id:null,template_version_ids:[],document_rules:[]});
+const blank=():Change=>({code:'',expected_version:0,name:'',description:'',kind:'PAYMENT',policy_id:'',archived:false,form_version_id:null,workflow_version_id:null,template_version_ids:[],document_rules:[],approval_stages:[]});
 const kinds:Record<string,string>={PAYMENT:'Thanh toán',ADVANCE:'Tạm ứng',SETTLEMENT:'Quyết toán'};
 async function api<T>(path:string,signal:AbortSignal,init:RequestInit={}){
  const r=await fetch(path,{...init,signal,credentials:'same-origin',cache:'no-store',redirect:'error'});
@@ -16,6 +18,7 @@ export function DossierTypeAdmin(){
  const [items,setItems]=useState<Entry[]>([]),[policies,setPolicies]=useState<Policy[]>([]),[draft,setDraft]=useState<Change>(blank);
  const [cursor,setCursor]=useState(''),[policyCursor,setPolicyCursor]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
  const [components,setComponents]=useState<Component[]>([]),[loadedPolicy,setLoadedPolicy]=useState('');
+ const [directory,setDirectory]=useState<Directory[]>([]);
  const active=useRef<AbortController|null>(null),pending=useRef<{body:string;key:string}|null>(null);
  useEffect(()=>()=>active.current?.abort(),[]);
  async function run(task:(signal:AbortSignal)=>Promise<void>){
@@ -40,6 +43,8 @@ export function DossierTypeAdmin(){
  function edit(e:Entry){const {id,version,...rest}=e;void id;setDraft({...rest,expected_version:version});setMessage('')}
  function patch(p:Partial<Change>){setDraft(v=>({...v,...p}));setMessage('')}
  function updateRule(index:number,change:Partial<DocumentRule>){patch({document_rules:draft.document_rules.map((r,i)=>i===index?{...r,...change}:r)})}
+ function updateStage(i:number,change:Partial<Stage>){patch({approval_stages:draft.approval_stages.map((v,j)=>i===j?{...v,...change}:v)})}
+ function moveStage(i:number,delta:number){const a=[...draft.approval_stages];const j=i+delta;if(j<0||j>=a.length)return;[a[i],a[j]]=[a[j],a[i]];patch({approval_stages:a})}
  function save(){void run(async signal=>{
   const body=JSON.stringify(draft);
   if(pending.current&&pending.current.body!==body)throw Error('Lệnh trước chưa rõ kết quả; thử lại đúng dữ liệu.');
@@ -83,6 +88,18 @@ export function DossierTypeAdmin(){
         <Button onClick={()=>patch({document_rules:draft.document_rules.filter((_,j)=>j!==i)})}>Xóa yêu cầu khỏi bản nháp</Button>
       </div>)}
       <p>OR đếm số tài liệu khác nhau trong nhóm; AND cần đủ số lượng cho từng loại. Điều kiện thiếu dữ liệu xác minh được xem là chưa xác định. Chưa áp dụng vào preflight thực tế.</p>
+    </section>
+    <section className="space-y-2">
+     <div className="nv-row"><strong>Phê duyệt nhiều cấp (cấu hình nháp)</strong><Button onClick={()=>void run(async signal=>{const r=await api<{items:Directory[]}>('/product-api/dossier-types/approval-directory',signal);if(!signal.aborted)setDirectory(r.items)})}>Tải chức vụ và phòng ban</Button><Button disabled={!draft.workflow_version_id||draft.approval_stages.length>=16} onClick={()=>patch({approval_stages:[...draft.approval_stages,{code:'',name:'',position_id:'',department_mode:'dossier',department_id:null,minimum:null}]})}>＋ Cấp</Button></div>
+     {draft.approval_stages.map((v,i)=><div key={i} className="nv-card nv-panel space-y-2">
+      <div className="nv-row flex-wrap"><strong>Cấp {i+1}</strong><Button disabled={i===0} onClick={()=>moveStage(i,-1)}>↑</Button><Button disabled={i===draft.approval_stages.length-1} onClick={()=>moveStage(i,1)}>↓</Button><Button onClick={()=>patch({approval_stages:draft.approval_stages.filter((_,j)=>j!==i)})}>Xóa cấp</Button></div>
+      <div className="nv-row flex-wrap"><label>Mã<input required maxLength={64} value={v.code} onChange={e=>updateStage(i,{code:e.target.value.toUpperCase()})}/></label><label>Tên cấp<input required maxLength={100} value={v.name} onChange={e=>updateStage(i,{name:e.target.value})}/></label>
+      <label>Chức vụ<select required value={v.position_id} onChange={e=>updateStage(i,{position_id:e.target.value})}><option value="">Chọn chức vụ</option>{v.position_id&&!directory.some(d=>d.id===v.position_id)&&<option value={v.position_id} disabled>Chức vụ đã lưu</option>}{directory.filter(d=>d.kind==='POSITION').map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+      <label>Phạm vi<select value={v.department_mode} onChange={e=>updateStage(i,{department_mode:e.target.value as Stage['department_mode'],department_id:null})}><option value="dossier">Phòng ban lập hồ sơ</option><option value="fixed">Phòng ban chỉ định</option><option value="company">Toàn công ty</option></select></label>
+      {v.department_mode==='fixed'&&<label>Phòng ban<select required value={v.department_id??''} onChange={e=>updateStage(i,{department_id:e.target.value||null})}><option value="">Chọn phòng ban</option>{v.department_id&&!directory.some(d=>d.id===v.department_id)&&<option value={v.department_id} disabled>Phòng ban đã lưu</option>}{directory.filter(d=>d.kind==='DEPARTMENT').map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>}</div>
+      <div className="nv-row flex-wrap"><label><input type="checkbox" checked={v.minimum!==null} onChange={e=>updateStage(i,{minimum:e.target.checked?{amount:'',currency:'VND'}:null})}/> Chỉ áp dụng từ mức giá trị</label>{v.minimum&&<><label>Ngưỡng tối thiểu<input required inputMode="decimal" value={v.minimum.amount} onChange={e=>updateStage(i,{minimum:{...v.minimum!,amount:e.target.value}})}/></label><label>Tiền tệ<input required maxLength={3} value={v.minimum.currency} onChange={e=>updateStage(i,{minimum:{...v.minimum!,currency:e.target.value.toUpperCase()}})}/></label></>}</div>
+     </div>)}
+     <p>Thứ tự từ trên xuống. Không tự cấp quyền theo chức vụ, không tự phê duyệt. Chưa áp dụng vào hồ sơ thực tế.</p>
     </section>
     {draft.expected_version>0&&<label><input type="checkbox" checked={draft.archived} onChange={e=>patch({archived:e.target.checked})}/> Lưu trữ loại hồ sơ (giữ lịch sử)</label>}
    </fieldset>
