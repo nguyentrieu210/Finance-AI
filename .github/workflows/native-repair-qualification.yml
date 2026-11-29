@@ -2,6 +2,10 @@ name: Native repair qualification (not release)
 on:
   push:
     branches: [fix/native-paddle-provider]
+    # A CI-only native build change must not restart an ongoing database regression.
+    paths-ignore:
+      - '.github/workflows/native-repair-qualification.yml'
+      - '.github/workflows/native-paddle-build.yml'
   workflow_dispatch:
 permissions:
   contents: read
