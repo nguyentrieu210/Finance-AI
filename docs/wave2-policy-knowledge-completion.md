@@ -19,7 +19,7 @@ Regression tests: Rust domain tests, policy comparison frontend tests, PostgreSQ
 
 ## Model sandbox
 
-`python3 scripts/knowledge_local_model.py` is an opt-in loopback bridge to an already provisioned Ollama instance. Configure `FINANCE_KNOWLEDGE_SYNTHETIC_ENABLED=1`, `FINANCE_KNOWLEDGE_SYNTHETIC_MODEL`, `FINANCE_KNOWLEDGE_SYNTHETIC_EMBED_MODEL`, and set API `FINANCE_KNOWLEDGE_SYNTHETIC_ENDPOINT=http://127.0.0.1:8769/v1/policy-proposal`. Optional ports: `FINANCE_KNOWLEDGE_BRIDGE_PORT` and `FINANCE_LOCAL_OLLAMA_PORT`. The bridge accepts only compiled-in fixtures; real policy text, arbitrary prompts, tenant data and tools are rejected. Nothing is downloaded or enabled by default. Model capability UI is separate from persisted proposals. CI and provider probes have not been executed.
+`finance-knowledge-bridge` (prebuilt Rust binary) is an opt-in loopback bridge to an already provisioned Ollama instance. Configure `FINANCE_KNOWLEDGE_SYNTHETIC_ENABLED=1`, `FINANCE_KNOWLEDGE_SYNTHETIC_MODEL`, `FINANCE_KNOWLEDGE_SYNTHETIC_EMBED_MODEL`, and set API `FINANCE_KNOWLEDGE_SYNTHETIC_ENDPOINT=http://127.0.0.1:8769/v1/policy-proposal`. Optional ports: `FINANCE_KNOWLEDGE_BRIDGE_PORT` and `FINANCE_LOCAL_OLLAMA_PORT`. The bridge accepts only compiled-in fixtures; real policy text, arbitrary prompts, tenant data and tools are rejected. Nothing is downloaded or enabled by default. Model capability UI is separate from persisted proposals. CI and provider probes have not been executed.
 
 Automatic reassessment records a historical structural outcome, never a full rule evaluation or approval. Threshold 0.35 for local cosine distance is a provisional technical default, not a calibrated semantic relevance benchmark. D05 and D09 remain open.
 

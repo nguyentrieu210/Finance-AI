@@ -6,7 +6,7 @@ migrator="${FINANCE_MIGRATOR_BIN:-target/debug/finance-migrate}"
 test -x "$migrator"
 # Disposable local-only database, randomly assigned loopback port and password.
 # No host data volume, existing database, or production credential.
-password="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
+password="$(openssl rand -hex 24)"
 cid="$(docker run -d --rm --cpus 1 --memory 512m --shm-size 128m --tmpfs /var/lib/postgresql/data:rw,size=384m -p 127.0.0.1::5432 -e POSTGRES_USER=finance_migrator -e POSTGRES_DB=finance_baseline -e POSTGRES_PASSWORD="$password" "$image")"
 trap 'docker stop --time 5 "$cid" >/dev/null 2>&1 || true' EXIT
 for attempt in $(seq 1 60); do

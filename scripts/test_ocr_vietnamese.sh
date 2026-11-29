@@ -5,18 +5,9 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 export OMP_THREAD_LIMIT=2
 # No real data or provider calls. Font and model are distro test assets.
-python3 - "$work" <<'PY'
-from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
-import sys
-root = Path(sys.argv[1])
-im = Image.new("RGB", (1800, 480), "white")
-draw = ImageDraw.Draw(im)
-font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 68)
-draw.text((90, 90), "Tổng thanh toán", font=font, fill="black")
-draw.text((90, 240), "125000 đồng", font=font, fill="black")
-im.save(root / "synthetic.png")
-PY
+cargo build --locked -p finance-tools --bin finance-ocr
+tool="$PWD/target/debug/finance-ocr"
+"$tool" fixture "$work/synthetic.png"
 tesseract --version
 tesseract --list-langs | grep -Fx vie
 # Hard wall-clock bound and bounded process output. Fixture only, not a sandbox for arbitrary PDFs.
@@ -28,17 +19,7 @@ tesseract --list-langs | grep -Fx vie
 FINANCE_OCR_TSV="$work/result.tsv" cargo test --locked -p finance-ocr --test real_tsv -- --ignored --exact real_vietnamese_tsv
 echo 'PASS: Vietnamese synthetic image -> actual Tesseract -> Rust bounded TSV candidate'
 
-python3 - "$work" <<'PY'
-from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
-import sys
-root=Path(sys.argv[1])
-im=Image.new("RGB",(1800,480),"white")
-draw=ImageDraw.Draw(im)
-font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",68)
-draw.text((90,90),"Tổng thanh toán: 125000",font=font,fill="black")
-im.save(root/"rows.png")
-PY
+"$tool" fixture "$work/rows.png" rows 125000
 (
  ulimit -v 2097152
  ulimit -f 4096
@@ -50,4 +31,5 @@ echo 'PASS: real Vietnamese OCR word rows -> exact financial candidates, with or
 FINANCE_OCR_ROWS_IMAGE="$work/rows.png" FINANCE_OCR_ROWS_TSV="$work/rows.tsv" bash scripts/test_ocr_persistence.sh
 
 # Synthetic capacity diagnostic, not staging NFR signoff.
-python3 scripts/wave5_ocr_capacity.py
+cargo test --locked -p finance-extraction --test wave5_ocr_capacity --no-run --message-format=json > "$work/build.json"
+"$tool" capacity-cargo-json "$work/build.json"

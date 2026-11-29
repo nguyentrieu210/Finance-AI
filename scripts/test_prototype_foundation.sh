@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 image='pgvector/pgvector:0.8.0-pg17@sha256:40b404964359299eefdd5f8518facf1886c562848cf4de13b6eaf91cb70c2b87'
 migrator="${FINANCE_MIGRATOR_BIN:-target/debug/finance-migrate}"
 test -x "$migrator"
-password="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
+password="$(openssl rand -hex 24)"
 cid="$(docker run -d --rm --cpus 1 --memory 512m --shm-size 128m --tmpfs /var/lib/postgresql/data:rw,size=384m -p 127.0.0.1::5432 -e POSTGRES_USER=finance_migrator -e POSTGRES_DB=finance_prototype -e POSTGRES_PASSWORD="$password" "$image")"
 trap 'docker stop --time 5 "$cid" >/dev/null 2>&1 || true' EXIT
 for attempt in $(seq 1 60); do
@@ -27,7 +27,7 @@ if ! FINANCE_MIGRATION_DATABASE_URL="$url" "$migrator" --apply; then
   exit 1
 fi
 docker exec -i "$cid" psql -X -U finance_migrator -d finance_prototype -v ON_ERROR_STOP=1 -f - < scripts/prototype_fixture.sql
-runtime_pw="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
+runtime_pw="$(openssl rand -hex 24)"
 # Ephemeral non-privileged login in this disposable DB. Never share migration credentials.
 printf "CREATE ROLE finance_test_login LOGIN NOINHERIT NOSUPERUSER NOCREATEROLE NOCREATEDB NOBYPASSRLS PASSWORD '%s';\nGRANT finance_runtime TO finance_test_login;\n" "$runtime_pw" | docker exec -i "$cid" psql -X -U finance_migrator -d finance_prototype -v ON_ERROR_STOP=1 >/dev/null
 runtime_url="postgresql://finance_test_login:$runtime_pw@$port/finance_prototype?sslmode=disable"
@@ -38,7 +38,7 @@ else
  FINANCE_PROTOTYPE_TEST_DATABASE_URL="$runtime_url" cargo test --locked -p finance-core --test prototype_db -- --ignored --exact real_database_transaction_and_scope
 fi
 docker exec -i "$cid" psql -X -U finance_migrator -d finance_prototype -v ON_ERROR_STOP=1 -f - < scripts/prototype_assert.sql
-worker_pw="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
+worker_pw="$(openssl rand -hex 24)"
 printf "CREATE ROLE finance_job_test_login LOGIN NOINHERIT NOSUPERUSER NOCREATEROLE NOCREATEDB NOBYPASSRLS PASSWORD '%s';\nGRANT finance_job_worker TO finance_job_test_login;\nINSERT INTO finance.worker_scope(login_name,tenant_id,company_id) VALUES ('finance_job_test_login','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-00000000000a');\n" "$worker_pw" | docker exec -i "$cid" psql -X -U finance_migrator -d finance_prototype -v ON_ERROR_STOP=1 >/dev/null
 worker_url="postgresql://finance_job_test_login:$worker_pw@$port/finance_prototype?sslmode=disable"
 unset worker_pw
@@ -53,7 +53,7 @@ if [[ -n "${FINANCE_AUDIT_TEST_BIN:-}" ]]; then
 else
  FINANCE_PROTOTYPE_TEST_DATABASE_URL="$runtime_url" FINANCE_AUDIT_TEST_ADMIN_URL="$url" cargo test --locked -p finance-audit --test audit_db -- --ignored --exact scoped_audit_real_database
 fi
-identity_pw="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
+identity_pw="$(openssl rand -hex 24)"
 printf "CREATE ROLE finance_identity_test_login LOGIN NOINHERIT NOSUPERUSER NOCREATEROLE NOCREATEDB NOBYPASSRLS PASSWORD '%s';\nGRANT finance_identity_lookup TO finance_identity_test_login;\n" "$identity_pw" | docker exec -i "$cid" psql -X -U finance_migrator -d finance_prototype -v ON_ERROR_STOP=1 >/dev/null
 identity_url="postgresql://finance_identity_test_login:$identity_pw@$port/finance_prototype?sslmode=disable"
 unset identity_pw
