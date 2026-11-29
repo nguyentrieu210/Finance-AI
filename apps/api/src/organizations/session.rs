@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 #[derive(Serialize)]
 struct SessionScope {
+    actor_id: Uuid,
     company_id: Uuid,
     company_name: String,
     can_create_dossier: bool,
@@ -61,7 +62,11 @@ pub(super) async fn get(
         tx.commit()
             .await
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        let finance_shared::contracts::Principal::User(actor) = proof.context().actor else {
+            return Err(StatusCode::FORBIDDEN);
+        };
         Ok(SessionScope {
+            actor_id: actor.into(),
             company_id,
             company_name,
             can_create_dossier: roles.contains(&Role::Requester),

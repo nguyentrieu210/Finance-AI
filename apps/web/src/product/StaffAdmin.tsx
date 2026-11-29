@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {Button} from './Controls';
 import type {components,operations} from '../generated/api';
 type Kind='positions'|'departments'|'invitations'|'roles'|'assignments';
@@ -23,11 +23,13 @@ export async function getRows(kind:Kind):Promise<Row[]>{
  }
  throw Error('Vượt giới hạn danh sách, cần bộ lọc hoặc phân trang.');
 }
-export function StaffAdmin({members,units}:{members:Member[];units:Unit[]}){
- const [kind,setKind]=useState<Kind>('invitations'),[data,setData]=useState<Record<Kind,Row[]>>({invitations:[],positions:[],departments:[],roles:[],assignments:[]}),[err,setErr]=useState(''),[busy,setBusy]=useState(false),[ready,setReady]=useState(false);
+export function StaffAdmin({members,units,initialMember}:{members:Member[];units:Unit[];initialMember?:string}){
+ const [kind,setKind]=useState<Kind>(initialMember?'departments':'invitations'),[data,setData]=useState<Record<Kind,Row[]>>({invitations:[],positions:[],departments:[],roles:[],assignments:[]}),[err,setErr]=useState(''),[busy,setBusy]=useState(false),[ready,setReady]=useState(false);
  const [edit,setEdit]=useState<{id:string;version:number|null;key:string;row:Row}|null>(null);
  async function load(){setReady(false);setErr('');try{const rows=await Promise.all(kinds.map(getRows));setData(Object.fromEntries(kinds.map((k,i)=>[k,rows[i]])) as Record<Kind,Row[]>);setReady(true)}catch(e){setErr((e as Error).message)}}
  useEffect(()=>{void load()},[]);
+ const initialOpened=useRef(false);
+ useEffect(()=>{if(ready&&initialMember&&!initialOpened.current){initialOpened.current=true;const current=data.departments.find(r=>r.actor_id===initialMember&&r.active&&r.is_primary);const id=current?.id||crypto.randomUUID();setEdit({id,version:current?.version??null,key:crypto.randomUUID(),row:current?{...current}:{id,version:0,active:true,actor_id:initialMember,capabilities:[]}})}},[initialMember,ready]);
  const memberName=(id?:string)=>members.find(m=>m.subject_id===id)?.display_name||members.find(m=>m.subject_id===id)?.email||id||'—';
  const unitName=(id?:string|null)=>units.find(u=>u.id===id)?.name||id||'—';
  const positionName=(id?:string|null)=>data.positions.find(p=>p.id===id)?.name||id||'—';

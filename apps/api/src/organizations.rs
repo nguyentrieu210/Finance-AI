@@ -510,7 +510,10 @@ pub fn router(state: OrganizationState) -> Router {
             "/v1/memberships",
             get(memberships::list).post(memberships::create),
         )
-        .route("/v1/memberships/{item_id}", get(memberships::get))
+        .route(
+            "/v1/memberships/{item_id}",
+            get(memberships::get).post(memberships::update),
+        )
         .route(
             "/v1/memberships/{item_id}/revoke",
             axum::routing::post(memberships::revoke),

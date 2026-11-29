@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-#[derive(Clone, Debug, Eq, PartialEq, sqlx::FromRow)]
+#[derive(Clone, Debug, Eq, PartialEq, sqlx::FromRow, serde::Serialize, serde::Deserialize)]
 pub struct Membership {
     pub id: Uuid,
     pub subject_id: Uuid,
@@ -371,6 +371,117 @@ pub async fn revoke(
     let row = read_one(&mut tx, t, c, a, subject)
         .await?
         .ok_or(Error::Conflict)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    tx.commit().await?;
+    Ok(row)
+}
+
+pub async fn update(
+    pool: &sqlx::PgPool,
+    proof: &AuthenticatedCommand,
+    key: &IdempotencyKey,
+    subject: Uuid,
+    reason: &str,
+    roles: &[String],
+) -> Result<Membership, Error> {
+    let Some(expected) = proof.context().expected_version else {
+        return Err(Error::InvalidInput);
+    };
+    if subject.is_nil()
+        || reason.trim().is_empty()
+        || reason.len() > 2048
+        || reason.chars().any(char::is_control)
+    {
+        return Err(Error::InvalidInput);
+    }
+    let roles = canonical_roles(roles)?;
+    let expected = i64::from(expected);
+    let (t, c, a) = binding(proof)?;
+    if subject == a {
+        return Err(Error::Forbidden);
+    }
+    let hash = request_hash(&[
+        subject.as_bytes(),
+        &expected.to_be_bytes(),
+        reason.as_bytes(),
+        &roles_bytes(&roles),
+    ]);
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    require_role(&mut tx, proof.context(), Role::OrgAdmin)
+        .await
+        .map_err(grant)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
+        .bind(format!("{t}/{c}/{a}/membership.update/{}", key.as_str()))
+        .execute(&mut *tx)
+        .await?;
+    let prior: Option<(Vec<u8>, Uuid, Option<serde_json::Value>)> = sqlx::query_as(
+        "SELECT request_hash,result_id,result_payload FROM finance.idempotency_record
+         WHERE tenant_id=$1 AND company_id=$2 AND actor_id=$3
+         AND operation_id='membership.update' AND key=$4",
+    )
+    .bind(t)
+    .bind(c)
+    .bind(a)
+    .bind(key.as_str())
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some((old, result, payload)) = prior {
+        if old != hash || result != subject {
+            return Err(Error::Conflict);
+        }
+        let row: Membership =
+            serde_json::from_value(payload.ok_or(Error::Conflict)?).map_err(|_| Error::Conflict)?;
+        recheck_authenticated(&mut tx, Some(proof)).await?;
+        tx.commit().await?;
+        return Ok(row);
+    }
+    let version: i64 = sqlx::query_scalar("SELECT finance.membership_update($1,$2,$3,$4,$5,$6)")
+        .bind(t)
+        .bind(c)
+        .bind(a)
+        .bind(subject)
+        .bind(expected)
+        .bind(&roles)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_guard)?;
+    let command: Uuid = proof.context().command.into();
+    let correlation: Uuid = proof.context().correlation.into();
+    sqlx::query(
+        "INSERT INTO finance.audit_event(
+           tenant_id,company_id,id,actor_id,command_id,correlation_id,resource_id,action
+         ) VALUES($1,$2,$3,$4,$3,$5,$6,'MEMBERSHIP_UPDATED')",
+    )
+    .bind(t)
+    .bind(c)
+    .bind(command)
+    .bind(a)
+    .bind(correlation)
+    .bind(subject)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO finance.outbox(tenant_id,company_id,id,command_id,resource_id,event_type)
+         VALUES($1,$2,$3,$3,$4,'MEMBERSHIP_UPDATED')",
+    )
+    .bind(t)
+    .bind(c)
+    .bind(command)
+    .bind(subject)
+    .execute(&mut *tx)
+    .await?;
+    let row = read_one(&mut tx, t, c, a, subject)
+        .await?
+        .ok_or(Error::Conflict)?;
+    let payload = serde_json::to_value(&row).map_err(|_| Error::Conflict)?;
+    sqlx::query(
+        "INSERT INTO finance.idempotency_record(
+           tenant_id,company_id,actor_id,operation_id,key,request_hash,result_id,result_version,result_payload
+         ) VALUES($1,$2,$3,'membership.update',$4,$5,$6,$7,$8)",
+    )
+    .bind(t).bind(c).bind(a).bind(key.as_str()).bind(hash).bind(subject).bind(version).bind(payload)
+    .execute(&mut *tx).await?;
     recheck_authenticated(&mut tx, Some(proof)).await?;
     tx.commit().await?;
     Ok(row)
