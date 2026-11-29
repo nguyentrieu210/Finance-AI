@@ -203,7 +203,6 @@ pub async fn retrieve_with_policy(
     Ok(rows)
 }
 
-
 pub struct SemanticRetrieval<'a> {
     pub kind: &'a str,
     pub day: NaiveDate,
@@ -236,14 +235,18 @@ pub async fn retrieve_semantic(
     let Principal::User(_) = proof.context().actor else {
         return Err(Error::Forbidden);
     };
-    let (t,c): (Uuid,Uuid) = (tenant.into(),company.into());
+    let (t, c): (Uuid, Uuid) = (tenant.into(), company.into());
     let mut tx = scoped_transaction(pool, proof.context()).await?;
-    let roles = lock_roles(&mut tx, proof.context()).await.map_err(|e| match e {
-        GrantError::Forbidden => Error::Forbidden,
-        GrantError::Database(e) => Error::Database(e),
-    })?;
-    if !roles.contains(&Role::Requester) && !roles.contains(&Role::PolicyAdmin)
-        && !roles.contains(&Role::FinanceApprover) {
+    let roles = lock_roles(&mut tx, proof.context())
+        .await
+        .map_err(|e| match e {
+            GrantError::Forbidden => Error::Forbidden,
+            GrantError::Database(e) => Error::Database(e),
+        })?;
+    if !roles.contains(&Role::Requester)
+        && !roles.contains(&Role::PolicyAdmin)
+        && !roles.contains(&Role::FinanceApprover)
+    {
         return Err(Error::Forbidden);
     }
     recheck_authenticated(&mut tx, Some(proof)).await?;
@@ -251,8 +254,12 @@ pub async fn retrieve_semantic(
         "SELECT dimensions FROM finance.knowledge_model_approval WHERE (tenant_id,company_id,model_digest)=($1,$2,decode($3,'hex'))",
     )
     .bind(t).bind(c).bind(request.model_sha256).fetch_optional(&mut *tx).await?;
-    let Some(dimensions) = dimensions else { return Err(Error::Forbidden); };
-    if dimensions as usize != request.vector.len() { return Err(Error::InvalidInput); }
+    let Some(dimensions) = dimensions else {
+        return Err(Error::Forbidden);
+    };
+    if dimensions as usize != request.vector.len() {
+        return Err(Error::InvalidInput);
+    }
     let rows = sqlx::query_as::<_, ScopedHit>(
         "WITH effective AS MATERIALIZED (
            SELECT id,aggregate_version FROM finance.policy_version
@@ -294,12 +301,19 @@ pub async fn retrieve_semantic(
 
 fn semantic_vector_text(vector: &[f32]) -> Option<String> {
     if !(16..=4096).contains(&vector.len())
-        || vector.iter().any(|n| !n.is_finite() || n.abs()>1e6)
+        || vector.iter().any(|n| !n.is_finite() || n.abs() > 1e6)
         || vector.iter().map(|&n| f64::from(n).powi(2)).sum::<f64>() < 1e-24
     {
         return None;
     }
-    Some(format!("[{}]",vector.iter().map(ToString::to_string).collect::<Vec<_>>().join(",")))
+    Some(format!(
+        "[{}]",
+        vector
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(",")
+    ))
 }
 
 #[cfg(test)]

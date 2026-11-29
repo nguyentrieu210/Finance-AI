@@ -117,14 +117,18 @@ pub async fn search(
     let policy_id = first.policy_id;
     let policy_version = first.policy_version;
     if !(0..=1).contains(&first.effective_count)
-        || (first.effective_count == 1 && (policy_id.is_none_or(|id| id.is_nil()) || policy_version.is_none_or(|v| v < 1)))
+        || (first.effective_count == 1
+            && (policy_id.is_none_or(|id| id.is_nil()) || policy_version.is_none_or(|v| v < 1)))
         || (first.effective_count == 0 && (policy_id.is_some() || policy_version.is_some()))
     {
         return Err(Error::Conflict);
     }
     let mut hits = Vec::new();
     for row in rows {
-        if row.policy_id != policy_id || row.policy_version != policy_version || !(0..=1).contains(&row.effective_count) {
+        if row.policy_id != policy_id
+            || row.policy_version != policy_version
+            || !(0..=1).contains(&row.effective_count)
+        {
             return Err(Error::Conflict);
         }
         if let Some(clause_id) = row.clause_id {
@@ -133,10 +137,19 @@ pub async fn search(
             if clause_id.is_nil() || page < 1 || Sha256Digest::parse(&digest).is_err() {
                 return Err(Error::Conflict);
             }
-            if policy_id.is_none() || row.distance.is_some_and(|v| !v.is_finite() || !(0.0..=2.000001).contains(&v)) {
+            if policy_id.is_none()
+                || row
+                    .distance
+                    .is_some_and(|v| !v.is_finite() || !(0.0..=2.000001).contains(&v))
+            {
                 return Err(Error::Conflict);
             }
-            let match_kind = classify_match(row.exact_match.ok_or(Error::Conflict)?, row.text_match.ok_or(Error::Conflict)?, row.distance).ok_or(Error::Conflict)?;
+            let match_kind = classify_match(
+                row.exact_match.ok_or(Error::Conflict)?,
+                row.text_match.ok_or(Error::Conflict)?,
+                row.distance,
+            )
+            .ok_or(Error::Conflict)?;
             hits.push(ClauseHit {
                 clause_id,
                 clause_key: row.clause_key.ok_or(Error::Conflict)?,
@@ -177,7 +190,10 @@ mod tests {
     fn lexical_and_vector_matches_are_distinguished() {
         assert_eq!(classify_match(true, true, Some(0.9)), Some("EXACT"));
         assert_eq!(classify_match(false, true, None), Some("FULL_TEXT"));
-        assert_eq!(classify_match(false, false, Some(0.35)), Some("LOCAL_VECTOR"));
+        assert_eq!(
+            classify_match(false, false, Some(0.35)),
+            Some("LOCAL_VECTOR")
+        );
         assert_eq!(classify_match(false, false, Some(0.36)), None);
         assert_eq!(classify_match(false, false, Some(f64::NAN)), None);
     }

@@ -97,8 +97,8 @@ INSERT INTO finance.dossier(tenant_id,company_id,id,owner_id,code,kind,status,re
 INSERT INTO finance.dossier_revision(tenant_id,company_id,dossier_id,id,owner_id,number) VALUES('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-000000002120','00000000-0000-0000-0000-000000002121','00000000-0000-0000-0000-0000000003e9',0);
 INSERT INTO finance.check_run(tenant_id,company_id,id,dossier_id,revision_id,dossier_version,actor_id,policy_id,business_day,input_hash,blocked)
 VALUES('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-000000002122','00000000-0000-0000-0000-000000002120','00000000-0000-0000-0000-000000002121',0,'00000000-0000-0000-0000-0000000003e9','00000000-0000-0000-0000-000000002100','2035-06-01',decode(repeat('21',32),'hex'),true);
-INSERT INTO finance.check_result(tenant_id,company_id,run_id,rule_key,outcome,severity,detail_code,id)
-VALUES('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-000000002122','risk_waivable','FAIL','WARNING','RISK_WAIVABLE','00000000-0000-0000-0000-000000002123');
+INSERT INTO finance.check_result(tenant_id,company_id,run_id,rule_key,outcome,severity,detail_code,id,rule_version)
+VALUES('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-000000002122','dsl.risk_waivable','FAIL','WARNING','RISK_WAIVABLE','00000000-0000-0000-0000-000000002123',1);
 
 
 -- Known synthetic profile used by membership projection API integration test.

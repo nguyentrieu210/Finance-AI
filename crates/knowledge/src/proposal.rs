@@ -56,7 +56,9 @@ pub enum Error {
 fn valid_text(text: &str, max: usize) -> bool {
     !text.trim().is_empty()
         && text.len() <= max
-        && !text.chars().any(|c| c.is_control() && c != '\n' && c != '\t')
+        && !text
+            .chars()
+            .any(|c| c.is_control() && c != '\n' && c != '\t')
 }
 
 /// Validate only a draft against the currently resolved policy and version.

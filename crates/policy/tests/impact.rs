@@ -64,5 +64,9 @@ fn duplicate_or_cross_company_inventory_fails_closed() {
     );
     let mut unrelated = snapshot(12, State::Draft);
     unrelated.policy = ResourceId::try_from(id(4)).unwrap();
-    assert!(classify(a.scope, a.policy, &[unrelated]).unwrap().is_empty());
+    assert!(
+        classify(a.scope, a.policy, &[unrelated])
+            .unwrap()
+            .is_empty()
+    );
 }

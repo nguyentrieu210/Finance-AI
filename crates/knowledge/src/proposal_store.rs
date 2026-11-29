@@ -101,10 +101,25 @@ pub async fn submit(
     };
     let cmd: Uuid = proof.context().command.into();
     let corr: Uuid = proof.context().correlation.into();
-    let id = sqlx::query_scalar("SELECT finance.runtime_policy_proposal_submit($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)")
-        .bind(t).bind(c).bind(a).bind(input.id).bind(input.policy_id).bind(input.base_version)
-        .bind(input.target_clause).bind(kind).bind(input.proposed_text).bind(input.reason)
-        .bind(input.quote).bind(cmd).bind(corr).fetch_one(&mut *tx).await.map_err(db)?;
+    let id = sqlx::query_scalar(
+        "SELECT finance.runtime_policy_proposal_submit($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
+    )
+    .bind(t)
+    .bind(c)
+    .bind(a)
+    .bind(input.id)
+    .bind(input.policy_id)
+    .bind(input.base_version)
+    .bind(input.target_clause)
+    .bind(kind)
+    .bind(input.proposed_text)
+    .bind(input.reason)
+    .bind(input.quote)
+    .bind(cmd)
+    .bind(corr)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db)?;
     recheck_authenticated(&mut tx, Some(proof)).await?;
     tx.commit().await?;
     Ok(id)
@@ -204,13 +219,16 @@ pub async fn submit_rag(
         || p.target_clause.is_nil()
         || p.base_version < 1
         || response.schema != crate::rag::SCHEMA
-        || finance_shared::upload_contract::Sha256Digest::parse(&response.embedding_model_sha256).is_err()
+        || finance_shared::upload_contract::Sha256Digest::parse(&response.embedding_model_sha256)
+            .is_err()
         || !(1..=20).contains(&p.citations.len())
         || p.proposed_text.trim().is_empty()
         || p.proposed_text.len() > 8192
         || p.reason.trim().is_empty()
         || p.reason.len() > 2048
-        || p.citations.iter().any(|x| x.chunk_id.is_nil() || x.quote.trim().is_empty() || x.quote.len() > 8192)
+        || p.citations
+            .iter()
+            .any(|x| x.chunk_id.is_nil() || x.quote.trim().is_empty() || x.quote.len() > 8192)
     {
         return Err(Error::InvalidInput);
     }
@@ -225,7 +243,11 @@ pub async fn submit_rag(
     };
     let cmd: Uuid = proof.context().command.into();
     let corr: Uuid = proof.context().correlation.into();
-    let quotes: Vec<_> = p.citations.into_iter().map(|x| (x.chunk_id, x.quote)).collect();
+    let quotes: Vec<_> = p
+        .citations
+        .into_iter()
+        .map(|x| (x.chunk_id, x.quote))
+        .collect();
     let id = sqlx::query_scalar(
         "SELECT finance.runtime_rag_proposal_submit($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,decode($11,'hex'),
         (SELECT jsonb_agg(jsonb_build_object('chunk_id',x.id,'quote',x.quote) ORDER BY x.ord)
@@ -258,15 +280,23 @@ pub async fn provenance(
     if id.is_nil() {
         return Err(Error::InvalidInput);
     }
-    let (t,c,a) = binding(proof)?;
+    let (t, c, a) = binding(proof)?;
     let mut tx = scoped_transaction(pool, proof.context()).await?;
     let roles = lock_roles(&mut tx, proof.context()).await.map_err(grant)?;
     if !roles.contains(&Role::PolicyAdmin) && !roles.contains(&Role::FinanceApprover) {
         return Err(Error::Forbidden);
     }
     recheck_authenticated(&mut tx, Some(proof)).await?;
-    let row = sqlx::query_as::<_, Provenance>("SELECT * FROM finance.runtime_rag_provenance($1,$2,$3,$4)")
-        .bind(t).bind(c).bind(a).bind(id).fetch_optional(&mut *tx).await.map_err(db)?;
+    let row = sqlx::query_as::<_, Provenance>(
+        "SELECT * FROM finance.runtime_rag_provenance($1,$2,$3,$4)",
+    )
+    .bind(t)
+    .bind(c)
+    .bind(a)
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db)?;
     recheck_authenticated(&mut tx, Some(proof)).await?;
     tx.commit().await?;
     Ok(row)

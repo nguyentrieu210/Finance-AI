@@ -141,6 +141,17 @@ VALUES('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000
 '00000000-0000-0000-0000-000000001600','Synthetic settlement package',1,'PUBLISHED','PDF',
 decode(repeat('1a',32),'hex'),'00000000-0000-0000-0000-0000000003e8',
 '00000000-0000-0000-0000-0000000003e9',clock_timestamp());
+-- The legacy READY fixture predates mandatory immutable form pinning.
+-- Bind the published form using the real helper before attempting READY.
+BEGIN;
+SELECT set_config('finance.tenant_id','00000000-0000-0000-0000-000000000001',true),
+ set_config('finance.company_id','00000000-0000-0000-0000-00000000000a',true),
+ set_config('finance.actor_id','00000000-0000-0000-0000-0000000003e9',true);
+SELECT finance.ensure_revision_form_pin(
+ '00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-00000000000a',
+ '00000000-0000-0000-0000-000000001800','00000000-0000-0000-0000-000000001801',
+ '00000000-0000-0000-0000-000000001600',(clock_timestamp() AT TIME ZONE 'UTC')::date,'FIRST_PREFLIGHT');
+COMMIT;
 -- Older successful check for the same revision must not authorize READY.
 INSERT INTO finance.check_run(
  tenant_id,company_id,id,dossier_id,revision_id,dossier_version,actor_id,policy_id,business_day,input_hash,blocked,created_at)

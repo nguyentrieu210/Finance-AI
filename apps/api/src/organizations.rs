@@ -627,9 +627,58 @@ pub fn router(state: OrganizationState) -> Router {
             get(reviews::get).post(reviews::decide),
         )
         .route("/v1/review/queue", get(reviews::queue))
+        .route(
+            "/__diagnostics/dossiers/{dossier_id}/review-readiness",
+            get(reviews::readiness),
+        )
         .route("/v1/jobs/{job_id}", get(jobs::get))
         .route("/v1/audit", get(audit::list))
+        .route("/__diagnostics/audit/export", get(audit::export))
+        .route(
+            "/__diagnostics/audit/preservation",
+            axum::routing::post(audit::request_preservation),
+        )
         .route("/v1/dashboard", get(dashboard::get))
+        .route(
+            "/__diagnostics/dashboard/company-review-period",
+            get(dashboard::company_review_period),
+        )
+        .route(
+            "/__diagnostics/dashboard/company-operations",
+            get(dashboard::company_operations),
+        )
+        .route(
+            "/__diagnostics/dashboard/company-review-period/export",
+            get(dashboard::export_review_period),
+        )
+        .route(
+            "/__diagnostics/dashboard/review-attribution",
+            get(dashboard::review_attribution),
+        )
+        .route(
+            "/__diagnostics/dashboard/processing-period",
+            get(dashboard::processing_period),
+        )
+        .route(
+            "/__diagnostics/dashboard/control-period",
+            get(dashboard::control_period),
+        )
+        .route(
+            "/__diagnostics/dashboard/return-categories",
+            get(dashboard::return_categories),
+        )
+        .route(
+            "/__diagnostics/reviews/{review_id}/return-category",
+            axum::routing::post(dashboard::classify_return),
+        )
+        .route(
+            "/__diagnostics/dossiers/{dossier_id}/classified-return",
+            axum::routing::post(reviews::decide_classified),
+        )
+        .route(
+            "/__diagnostics/reviews/{review_id}/work-session",
+            axum::routing::post(reviews::work_session),
+        )
         .route(
             "/__diagnostics/dossiers/{dossier_id}/policy-recheck",
             get(checks::policy_recheck),
@@ -699,6 +748,42 @@ pub fn router(state: OrganizationState) -> Router {
         )
         .route("/v1/forms", get(forms::list).post(forms::create))
         .route("/v1/forms/{item_id}", get(forms::get))
+        .route(
+            "/__diagnostics/forms/designer-preview",
+            axum::routing::post(forms::designer_preview),
+        )
+        .route(
+            "/__diagnostics/forms/{item_id}/versions/{version}",
+            get(forms::exact_version),
+        )
+        .route(
+            "/__diagnostics/dossiers/{dossier_id}/snapshots/{snapshot_id}/form",
+            get(forms::sealed_form),
+        )
+        .route(
+            "/__diagnostics/dossiers/{dossier_id}/snapshots",
+            get(checks::snapshot_history),
+        )
+        .route(
+            "/__diagnostics/dossiers/{dossier_id}/revision-form",
+            get(forms::revision_form),
+        )
+        .route(
+            "/__diagnostics/dossiers/{dossier_id}/revision-form/validate",
+            axum::routing::post(forms::validate_revision_form),
+        )
+        .route(
+            "/__diagnostics/dossiers/{dossier_id}/revision-form/values",
+            axum::routing::post(forms::save_revision_values),
+        )
+        .route(
+            "/__diagnostics/dossiers/{dossier_id}/revision-form/values/{revision_id}",
+            get(forms::read_revision_values),
+        )
+        .route(
+            "/__diagnostics/forms/{item_id}/migration-preview",
+            axum::routing::post(forms::migration_preview),
+        )
         .route(
             "/v1/forms/{item_id}/revise",
             axum::routing::post(forms::revise),
@@ -777,12 +862,28 @@ pub fn router(state: OrganizationState) -> Router {
             axum::routing::post(risks::resolve_risk),
         )
         .route(
+            "/__diagnostics/risks/{item_id}/decision",
+            axum::routing::post(risks::decide_risk),
+        )
+        .route(
+            "/__diagnostics/risks/{item_id}/escalation-review",
+            axum::routing::post(risks::review_escalation),
+        )
+        .route(
+            "/__diagnostics/risks/escalations",
+            get(risks::escalation_queue),
+        )
+        .route(
             "/v1/dossiers/{dossier_id}/waivers",
             get(risks::list_waivers).post(risks::request_waiver),
         )
         .route(
             "/v1/dossiers/{dossier_id}/waivers/{waiver_id}/decision",
             axum::routing::post(risks::decide_waiver),
+        )
+        .route(
+            "/__diagnostics/dossiers/{dossier_id}/waivers/{waiver_id}/revoke",
+            axum::routing::post(risks::revoke_waiver),
         )
         .route(
             "/v1/dossiers/{dossier_id}/handoffs",
@@ -797,6 +898,10 @@ pub fn router(state: OrganizationState) -> Router {
             axum::routing::post(integration::record_payment_observation),
         )
         .route("/v1/reconciliation", get(integration::list_reconciliation))
+        .route(
+            "/__diagnostics/integration/erp-stage-receipts",
+            get(integration::erp_stage_receipts),
+        )
         .route(
             "/v1/reconciliation/{item_id}",
             get(integration::get_reconciliation),

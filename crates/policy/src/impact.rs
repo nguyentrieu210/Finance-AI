@@ -1,8 +1,8 @@
 //! Read-only impact classification of already-authorized dossier snapshots.
 //! Never changes a dossier, releases a hold, or rewrites a sealed snapshot.
 use finance_shared::ids::{CompanyScope, DossierId, ResourceId, RevisionId};
-use std::collections::BTreeSet;
 use serde::Serialize;
+use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum State {

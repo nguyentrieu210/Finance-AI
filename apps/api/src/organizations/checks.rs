@@ -292,3 +292,44 @@ pub(super) async fn policy_rule_preview(
         Err(e) => error(dossiers::status(e), correlation),
     }
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SnapshotQuery {
+    after: Option<Uuid>,
+    limit: Option<i64>,
+}
+pub(super) async fn snapshot_history(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    Path(dossier): Path<Uuid>,
+    query: Result<Query<SnapshotQuery>, QueryRejection>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(p) => p,
+        Err(s) => return error(s, correlation),
+    };
+    let Ok(Query(query)) = query else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    match finance_workflow::repository::snapshot_history(
+        &state.runtime,
+        &proof,
+        dossier,
+        query.after.unwrap_or_else(Uuid::nil),
+        query.limit.unwrap_or(50),
+    )
+    .await
+    {
+        Ok(Some(rows)) => {
+            let mut response = Json(rows).into_response();
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            response
+        }
+        Ok(None) => error(StatusCode::NOT_FOUND, correlation),
+        Err(e) => error(dossiers::status(e), correlation),
+    }
+}

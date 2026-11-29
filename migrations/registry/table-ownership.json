@@ -206,7 +206,8 @@
         "review_decision",
         "review_assignment",
         "critical_confirmation",
-        "accounting_review"
+        "accounting_review",
+        "check_waiver_binding"
       ],
       "invariants": "Scoped aggregate lock, immutable seal, state guards, SoD."
     },
@@ -214,7 +215,9 @@
       "owner": "A19",
       "default_scope": "company",
       "tables": [
-        "form_version"
+        "form_version",
+        "revision_form_pin",
+        "revision_form_value"
       ],
       "invariants": "Typed versioned schema and publish approval."
     },
@@ -233,7 +236,10 @@
       "tables": [
         "waiver",
         "risk_signal",
-        "risk_decision"
+        "risk_decision",
+        "waiver_revocation",
+        "risk_escalation_review",
+        "risk_signal_finding"
       ],
       "invariants": "Exception scoped to result/revision/hash; separate approver and expiry."
     },
@@ -243,7 +249,9 @@
       "tables": [
         "audit_event",
         "audit_checkpoint",
-        "audit_chain_head"
+        "audit_chain_head",
+        "audit_export_receipt",
+        "audit_preservation_request"
       ],
       "invariants": "Append-only chain; tenant sequence; company scope for company records; external anchor."
     },
@@ -257,14 +265,22 @@
         "handoff",
         "external_status",
         "external_attempt",
-        "reconciliation_case"
+        "reconciliation_case",
+        "bridge_observation_triage",
+        "erp_stage_snapshot"
       ],
       "invariants": "Verified source coverage; ordered independent observations; dedupe and unknown reconciliation."
     },
     {
       "owner": "A24",
       "default_scope": "company",
-      "tables": [],
+      "tables": [
+        "kpi_export_receipt",
+        "review_kpi_attribution",
+        "review_return_category",
+        "review_work_interval",
+        "review_work_stop"
+      ],
       "invariants": "Read-only derived views, no source of truth or independent business writes."
     }
   ]

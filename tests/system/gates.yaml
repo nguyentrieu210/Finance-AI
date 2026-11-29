@@ -61,3 +61,19 @@ external_dependencies:
     state: blocked
     required_for: G05
     evidence: DO/ERP API docs, sandbox credentials, owner and approved mapping
+  - id: X02
+    state: blocked
+    required_for: G05
+    evidence: approved DO sandbox request, acknowledgement, timeout and replay reconciliation
+  - id: X03
+    state: blocked
+    required_for: G05
+    evidence: approved ERP sandbox coverage, payment and reversal reconciliation
+  - id: STAGING_CAPACITY
+    state: blocked
+    required_for: G04
+    evidence: measured SPEC NFR-002, NFR-003 and NFR-004 on approved staging and representative fixtures
+  - id: RECOVERY_TARGETS
+    state: blocked
+    required_for: G04
+    evidence: measured pilot recovery RPO and RTO on approved staging; same-cluster synthetic drill is insufficient

@@ -1181,7 +1181,7 @@ async fn scoped_organization_http_real_database() {
         "00000000-0000-0000-0000-000000002123",
     )
     .await;
-    assert_eq!(waiver_status, StatusCode::OK);
+    assert_eq!(waiver_status, StatusCode::OK, "{waiver}");
     assert_eq!(waiver["state"], "REQUESTED");
     assert_eq!(waiver_receipt.as_deref(), Some(waiver_version.as_str()));
     let waiver_id = waiver["id"].as_str().unwrap().to_owned();
@@ -1213,7 +1213,7 @@ async fn scoped_organization_http_real_database() {
         ("APPROVED", Some(waiver_expiry.as_str())),
     )
     .await;
-    assert_eq!(decision_status, StatusCode::OK);
+    assert_eq!(decision_status, StatusCode::OK, "{decision}");
     assert_eq!(decision["state"], "APPROVED");
     assert_eq!(
         request(
@@ -1230,6 +1230,21 @@ async fn scoped_organization_http_real_database() {
     );
     let handoff_dossier = "00000000-0000-0000-0000-000000002300";
     let handoff_version = format!("\"v1:dossier:{handoff_dossier}:0\"");
+    // A package from another dossier must never be accepted for handoff.
+    assert_eq!(
+        create_handoff(
+            &app,
+            &requester,
+            handoff_dossier,
+            "w5-cross-package",
+            &handoff_version,
+            "00000000-0000-0000-0000-000000002314",
+            ("MANUAL", Some("W5-CROSS-PACKAGE")),
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
     let (handoff_status, handoff, handoff_receipt) = create_handoff(
         &app,
         &requester,
@@ -1243,6 +1258,21 @@ async fn scoped_organization_http_real_database() {
     assert_eq!(handoff_status, StatusCode::CREATED);
     assert_eq!(handoff["state"], "ACKNOWLEDGED");
     assert_ne!(handoff["state"], "APPROVED");
+    let handoff_replay = create_handoff(
+        &app,
+        &requester,
+        handoff_dossier,
+        "handoff-one",
+        &handoff_version,
+        "00000000-0000-0000-0000-000000002304",
+        ("MANUAL", Some("MANUAL-RECEIPT-1")),
+    )
+    .await;
+    assert_eq!(
+        handoff_replay,
+        (handoff_status, handoff.clone(), handoff_receipt.clone())
+    );
+
     let payment_uri = format!("/v1/dossiers/{handoff_dossier}/payment-status");
     let (payment_status, payment) = request(&app, &payment_uri, Some(&requester)).await;
     assert_eq!(payment_status, StatusCode::OK);
@@ -1412,6 +1442,35 @@ async fn scoped_organization_http_real_database() {
         .0,
         StatusCode::NOT_FOUND
     );
+    // An assigned accountant still cannot approve a foreign sealed snapshot.
+    assert_eq!(
+        decide_review(
+            &app,
+            &review_accountant,
+            review_dossier,
+            "w5-cross-review-snapshot",
+            begin_token.as_deref().unwrap(),
+            "00000000-0000-0000-0000-000000002303",
+            "ACCEPTED",
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        decide_review(
+            &app,
+            &requester,
+            review_dossier,
+            "w5-self-accept",
+            begin_token.as_deref().unwrap(),
+            review_snapshot,
+            "ACCEPTED",
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
     let (accept_status, accepted, accept_token) = decide_review(
         &app,
         &review_accountant,
@@ -1549,6 +1608,37 @@ async fn scoped_organization_http_real_database() {
         .0,
         StatusCode::CONFLICT
     );
+    // Execute the same SQL boundary under the runtime role in the isolated
+    // test database. Roll back even on success; the HTTP test below must
+    // still exercise the real mutation, idempotency and receipt path.
+    // This exposes SQLSTATE/DETAIL/CONTEXT for synthetic failures only.
+    let mut seal_probe = runtime.begin().await.unwrap();
+    sqlx::query("SELECT set_config('finance.tenant_id',$1,true),set_config('finance.company_id',$2,true),set_config('finance.actor_id',$3,true)")
+        .bind(id(1).to_string())
+        .bind(id(10).to_string())
+        .bind(id(1001).to_string())
+        .execute(&mut *seal_probe)
+        .await
+        .unwrap();
+    let probe_snapshot = id(0x7f001);
+    let seal_result: Result<Uuid, sqlx::Error> =
+        sqlx::query_scalar("SELECT finance.workflow_ready($1,$2,$3,$4,$5,$6,$7,$8,$9)")
+            .bind(id(1))
+            .bind(id(10))
+            .bind(Uuid::parse_str(ready_id).unwrap())
+            .bind(0_i64)
+            .bind(id(1001))
+            .bind(Uuid::parse_str(check_id).unwrap())
+            .bind(probe_snapshot)
+            .bind(id(0x7f002))
+            .bind(id(0x7f003))
+            .fetch_one(&mut *seal_probe)
+            .await;
+    seal_probe.rollback().await.unwrap();
+    assert_eq!(
+        seal_result.expect("synthetic READY SQL boundary failed"),
+        probe_snapshot
+    );
     let (ready_status, ready_body, ready_receipt) = ready_dossier(
         &app,
         &requester,
@@ -1558,7 +1648,7 @@ async fn scoped_organization_http_real_database() {
         check_id,
     )
     .await;
-    assert_eq!(ready_status, StatusCode::OK);
+    assert_eq!(ready_status, StatusCode::OK, "{ready_body}");
     assert_eq!(ready_body["status"], "READY");
     assert_eq!(ready_body["version"], 1);
     assert_eq!(
@@ -2023,7 +2113,7 @@ async fn scoped_organization_http_real_database() {
         StatusCode::FORBIDDEN
     );
 
-    if let Ok(python) = std::env::var("FINANCE_BROWSER_PYTHON") {
+    if let Ok(node) = std::env::var("FINANCE_BROWSER_NODE") {
         let root = PathBuf::from(std::env::var("FINANCE_BROWSER_DIST").unwrap());
         let static_router = Router::new()
             .route("/", get(index))
@@ -2038,7 +2128,8 @@ async fn scoped_organization_http_real_database() {
         });
         let script = std::env::var("FINANCE_BROWSER_SCRIPT").unwrap();
         let result = tokio::task::spawn_blocking(move || {
-            std::process::Command::new(python)
+            std::process::Command::new(node)
+                .arg("--experimental-strip-types")
                 .arg(script)
                 .env("FINANCE_TEST_ORIGIN", format!("http://{address}"))
                 .env("FINANCE_TEST_TOKEN", token)
@@ -3158,10 +3249,10 @@ async fn complete_api_contracts_real_database() {
     ver = sup_ver.unwrap();
 
     // 2. Ready export download + signed content retrieval
-    let ready_dossier = "00000000-0000-0000-0000-000000001800";
+    let exported_dossier = "00000000-0000-0000-0000-000000001800";
     let (exp_list_st, exp_list) = request(
         &app,
-        &format!("/v1/dossiers/{ready_dossier}/exports?limit=10"),
+        &format!("/v1/dossiers/{exported_dossier}/exports?limit=10"),
         Some(&requester),
     )
     .await;
@@ -3169,7 +3260,7 @@ async fn complete_api_contracts_real_database() {
     let pkg_id = exp_list["items"][0]["id"].as_str().unwrap();
     let (dl_st, dl) = request(
         &app,
-        &format!("/v1/dossiers/{ready_dossier}/exports/{pkg_id}/download"),
+        &format!("/v1/dossiers/{exported_dossier}/exports/{pkg_id}/download"),
         Some(&requester),
     )
     .await;
@@ -3199,7 +3290,7 @@ async fn complete_api_contracts_real_database() {
     assert_eq!(
         request(
             &app,
-            &format!("/v1/dossiers/{ready_dossier}/exports/{pkg_id}/content?grant=tampered"),
+            &format!("/v1/dossiers/{exported_dossier}/exports/{pkg_id}/content?grant=tampered"),
             Some(&requester),
         )
         .await
@@ -3228,40 +3319,15 @@ async fn complete_api_contracts_real_database() {
     assert_eq!(prev_job["state"], "QUEUED");
     assert_eq!(prev_hdr.as_deref(), Some(tpl_v.as_str()));
 
-    // 4. Reference creation + incomplete guard + SoD verification
+    // 4. Source-bound imports cannot fabricate a reference from a filename.
+    // W1 originally expected an implicit synthetic payment of 1,000,000 VND.
+    // The current source-bound contract explicitly prohibits that behavior.
     let evidence_id = "00000000-0000-0000-0000-000000002333";
-    let (partial_st, partial_job, _) = post_contract(
+    let (missing_records, _, _) = post_contract(
         &app,
         &requester,
         "/v1/references",
-        "w1-ref-partial",
-        None,
-        Some(json!({
-            "document_id":"00000000-0000-0000-0000-000000001a02",
-            "kind":"CONTRACT",
-            "as_of":"2026-01-15T00:00:00Z",
-            "coverage":"PARTIAL"
-        })),
-    )
-    .await;
-    assert_eq!(partial_st, StatusCode::ACCEPTED);
-    let partial_ref = partial_job["id"].as_str().unwrap();
-    let (partial_v_st, _, _) = post_contract(
-        &app,
-        &approver,
-        &format!("/v1/references/{partial_ref}/verify"),
-        "w1-ref-verify-partial",
-        Some(&format!("\"v1:reference:{partial_ref}:0\"")),
-        Some(json!({"reason":"Attempt verify partial","evidence_ids":[evidence_id]})),
-    )
-    .await;
-    assert_eq!(partial_v_st, StatusCode::CONFLICT);
-
-    let (pay_ref_st, pay_ref_job, _) = post_contract(
-        &app,
-        &requester,
-        "/v1/references",
-        "w1-ref-pay-1",
+        "w5-ref-missing-records",
         None,
         Some(json!({
             "document_id":"00000000-0000-0000-0000-000000001a02",
@@ -3271,38 +3337,7 @@ async fn complete_api_contracts_real_database() {
         })),
     )
     .await;
-    assert_eq!(pay_ref_st, StatusCode::ACCEPTED);
-    let pay_ref_id = pay_ref_job["id"].as_str().unwrap();
-    let ref_v0 = format!("\"v1:reference:{pay_ref_id}:0\"");
-    assert_eq!(
-        post_contract(
-            &app,
-            &requester,
-            &format!("/v1/references/{pay_ref_id}/verify"),
-            "w1-ref-sod",
-            Some(&ref_v0),
-            Some(json!({"reason":"Self verify rejected","evidence_ids":[evidence_id]})),
-        )
-        .await
-        .0,
-        StatusCode::FORBIDDEN
-    );
-    let (verify_st, verified, verify_ver) = post_contract(
-        &app,
-        &approver,
-        &format!("/v1/references/{pay_ref_id}/verify"),
-        "w1-ref-verify-pay",
-        Some(&ref_v0),
-        Some(json!({"reason":"Verified synthetic payment reference","evidence_ids":[evidence_id]})),
-    )
-    .await;
-    assert_eq!(verify_st, StatusCode::OK);
-    assert_eq!(verified["state"], "VERIFIED");
-    assert_eq!(verified["kind"], "PAYMENT");
-    assert_eq!(
-        verify_ver.as_deref(),
-        Some(format!("\"v1:reference:{pay_ref_id}:1\"").as_str())
-    );
+    assert_eq!(missing_records, StatusCode::BAD_REQUEST);
     assert_eq!(
         request(&app, "/v1/references?limit=100", Some(&auditor))
             .await
@@ -3310,42 +3345,108 @@ async fn complete_api_contracts_real_database() {
         StatusCode::FORBIDDEN
     );
 
-    // 5. Payment observation & fail-closed default on unobserved dossier
-    let (obs_st, obs, obs_ver) = post_contract(
+    // 5. A payment observation cannot turn an unaccepted dossier into PAID,
+    // even when submitted by the finance approver with existing evidence.
+    let (obs_st, _, _) = post_contract(
         &app,
         &approver,
         &format!("/v1/dossiers/{dossier_id}/payment-observations"),
-        "w1-pay-obs-1",
+        "w5-pay-unaccepted",
         Some(&ver),
         Some(json!({
-            "reference_id": pay_ref_id,
-            "evidence_ids": [evidence_id],
-            "reason": "Observed treasury disbursement statement"
+            "reference_id":"00000000-0000-0000-0000-000000001200",
+            "evidence_ids":[evidence_id],
+            "reason":"Attempt observation on unaccepted dossier"
         })),
     )
     .await;
-    assert_eq!(obs_st, StatusCode::OK);
-    assert_eq!(obs["state"], "PAID");
-    assert_eq!(obs["confirmed_paid"]["amount"], "1000000");
-    assert_eq!(obs["confirmed_paid"]["currency"], "VND");
-    assert!(obs_ver.is_some());
+    assert_eq!(obs_st, StatusCode::FORBIDDEN);
+    for d in [&dossier_id, &other_dossier_id] {
+        let (status, payment) = request(
+            &app,
+            &format!("/v1/dossiers/{d}/payment-status"),
+            Some(&requester),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(payment["state"], "UNKNOWN");
+        assert!(payment.get("confirmed_paid").is_none_or(Value::is_null));
+    }
 
-    let (paid_st, paid) = request(
-        &app,
-        &format!("/v1/dossiers/{dossier_id}/payment-status"),
-        Some(&requester),
-    )
-    .await;
-    assert_eq!(paid_st, StatusCode::OK);
-    assert_eq!(paid["state"], "PAID");
-    assert_eq!(paid["confirmed_paid"]["amount"], "1000000");
-
-    let (unk_st, unk) = request(
-        &app,
-        &format!("/v1/dossiers/{other_dossier_id}/payment-status"),
-        Some(&requester),
-    )
-    .await;
-    assert_eq!(unk_st, StatusCode::OK);
-    assert_eq!(unk["state"], "UNKNOWN");
+    // All three kinds must fail closed when evidence and current checks are absent.
+    // Exercise the real API revision/cancel path, not direct state updates.
+    let outsider = mint("second-requester");
+    for kind in ["PAYMENT", "ADVANCE", "SETTLEMENT"] {
+        let key = format!("w5-lifecycle-{kind}");
+        let (status, draft) = create_dossier(&app, &requester, &key, kind).await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(draft["kind"], kind);
+        let d = draft["id"].as_str().unwrap();
+        let v0 = format!("\"v1:dossier:{d}:0\"");
+        let d_uri = format!("/v1/dossiers/{d}");
+        let foreign_check = "00000000-0000-0000-0000-000000001802";
+        let ready = ready_dossier(
+            &app,
+            &requester,
+            d,
+            &format!("{key}-ready"),
+            &v0,
+            foreign_check,
+        )
+        .await;
+        assert_eq!(ready.0, StatusCode::CONFLICT);
+        assert_eq!(request(&app, &d_uri, Some(&requester)).await.1, draft);
+        assert_eq!(
+            request(&app, &d_uri, Some(&outsider)).await.0,
+            StatusCode::NOT_FOUND
+        );
+        let reason = json!({"reason":"Synthetic lifecycle revision","evidence_ids":[]});
+        let revise_uri = format!("{d_uri}/revise");
+        let (status, revised, revision_token) = post_contract(
+            &app,
+            &requester,
+            &revise_uri,
+            &format!("{key}-revise"),
+            Some(&v0),
+            Some(reason.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(revised["revision"], 1);
+        assert_eq!(revised["version"], 1);
+        assert_eq!(revised["kind"], kind);
+        let replay = post_contract(
+            &app,
+            &requester,
+            &revise_uri,
+            &format!("{key}-revise"),
+            Some(&v0),
+            Some(reason.clone()),
+        )
+        .await;
+        assert_eq!(replay, (status, revised.clone(), revision_token.clone()));
+        let stale = post_contract(
+            &app,
+            &requester,
+            &revise_uri,
+            &format!("{key}-stale"),
+            Some(&v0),
+            Some(reason.clone()),
+        )
+        .await;
+        assert_eq!(stale.0, StatusCode::CONFLICT);
+        let (status, cancelled, _) = post_contract(
+            &app,
+            &requester,
+            &format!("{d_uri}/cancel"),
+            &format!("{key}-cancel"),
+            revision_token.as_deref(),
+            Some(reason),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(cancelled["status"], "CANCELLED");
+        assert_eq!(cancelled["revision"], 1);
+        assert_eq!(cancelled["version"], 2);
+    }
 }

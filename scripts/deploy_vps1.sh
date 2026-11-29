@@ -110,7 +110,7 @@ preflight() {
   docker image inspect "$RUST_IMAGE" >/dev/null 2>&1 || die "pinned Rust build image is unavailable"
   [[ -d "$CARGO_CACHE" ]] || die "Cargo cache directory is unavailable"
   command -v npm >/dev/null || die "npm is unavailable"
-  command -v python3 >/dev/null || die "Python 3 is unavailable"
+  command -v openssl >/dev/null || die "OpenSSL is unavailable"
 }
 
 timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -193,7 +193,8 @@ for fingerprint in "$BUILD_ROOT"/debug/.fingerprint/finance-api-*/test-lib-finan
   [[ -x "$test_binary" ]] && rm -f -- "$test_binary"
 done
 
-python3 scripts/validate_table_registry.py
+cargo build --locked -p finance-tools
+"$BUILD_ROOT/debug/finance-validate-table-registry" --root "$REPO"
 cargo build --locked -p finance-migrate --bin finance-migrate
 MIGRATOR="$BUILD_ROOT/debug/finance-migrate"
 for duplicate in "$BUILD_ROOT"/debug/deps/finance_migrate-*; do
@@ -257,7 +258,7 @@ set -a
 set +a
 db_port="$(docker port "$DB_CONTAINER" 5432/tcp | awk -F: '$1=="127.0.0.1" {print $NF}')"
 [[ "$db_port" =~ ^[0-9]+$ ]] || die "Finance PostgreSQL is not bound to loopback"
-FINANCE_MIGRATION_DATABASE_URL="$(FINANCE_DB_PORT="$db_port" python3 -c 'import os; from urllib.parse import quote; u=quote(os.environ["POSTGRES_USER"],safe=""); p=quote(os.environ["POSTGRES_PASSWORD"],safe=""); d=quote(os.environ["POSTGRES_DB"],safe=""); print("postgres://{}:{}@127.0.0.1:{}/{}".format(u,p,os.environ["FINANCE_DB_PORT"],d))')"
+FINANCE_MIGRATION_DATABASE_URL="$(FINANCE_DB_PORT="$db_port" "$BUILD_ROOT/debug/finance-qualification-utils" database-url)"
 export FINANCE_MIGRATION_DATABASE_URL
 unset POSTGRES_PASSWORD POSTGRES_USER POSTGRES_DB
 "$MIGRATOR" --apply
