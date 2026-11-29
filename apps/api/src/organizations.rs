@@ -783,6 +783,7 @@ pub fn router(state: OrganizationState) -> Router {
         .route("/product-api/dossier-types/approval-directory", get(dossier_types::approval_directory))
         .route("/product-api/dossier-types/runtime", get(dossier_types::runtime_catalog))
         .route("/product-api/approvals", get(dossier_types::approval_queue))
+        .route("/product-api/financial/preview", axum::routing::post(dossier_types::financial_preview))
         .route("/product-api/dossiers/{dossier_id}/type-requirements", get(dossier_types::document_requirements))
         .route("/product-api/approvals/{dossier_id}/detail", get(dossier_types::approval_detail))
         .route("/product-api/approvals/{dossier_id}/decide", axum::routing::post(dossier_types::approval_decide))

@@ -187,3 +187,18 @@ pub(super) async fn document_requirements(
         Err(e)=>error(dossiers::status(e),correlation),
     }
 }
+
+pub(super) async fn financial_preview(
+    State(state):State<Arc<OrganizationState>>,headers:HeaderMap,
+    body:Result<Json<finance_financial::operations::PreviewRequest>,JsonRejection>,
+)->Response{
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await{
+        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    };
+    let Ok(Json(input))=body else{return error(StatusCode::BAD_REQUEST,correlation);};
+    match dossier_type_repository::financial_preview(&state.runtime,&proof,&input).await{
+        Ok(view)=>private(Json(view)),
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}

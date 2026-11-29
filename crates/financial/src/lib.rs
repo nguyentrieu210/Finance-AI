@@ -4,6 +4,7 @@ use finance_shared::money::Money;
 
 pub mod arithmetic;
 pub mod expense;
+pub mod operations;
 pub mod payment;
 pub mod references;
 pub mod reservations;

@@ -352,3 +352,15 @@ pub async fn document_requirements(pool:&PgPool,proof:&AuthenticatedCommand,doss
     tx.commit().await?;
     Ok(view)
 }
+
+/// Simulation only. Never enters financial facts, preflight, or reservations.
+pub async fn financial_preview(pool:&PgPool,proof:&AuthenticatedCommand,input:&finance_financial::operations::PreviewRequest)->Result<finance_financial::operations::Preview,Error>{
+    binding(proof)?;
+    let mut tx=scoped_transaction(pool,proof.context()).await?;
+    require_role(&mut tx,proof.context(),Role::Requester).await.map_err(grant)?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    let result=finance_financial::operations::preview(input).map_err(|_|Error::InvalidInput)?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    tx.commit().await?;
+    Ok(result)
+}

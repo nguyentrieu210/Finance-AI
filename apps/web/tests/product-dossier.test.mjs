@@ -196,3 +196,21 @@ test('supplemental document rules are evaluated and sealed without replacing cor
  const re=new RegExp(gateway.match(/^location ~ (.+) \{$/m)[1]);
  assert.ok(re.test('/product-api/dossiers/00000000-0000-0000-0000-000000000001/type-requirements'));
 });
+
+test('financial calculation preview is authenticated and separated from ledger effects',async()=>{
+ const engine=await readFile(new URL('../../../crates/financial/src/operations.rs',import.meta.url),'utf8');
+ const repository=await readFile(new URL('../../../crates/workflow/src/dossier_type_repository.rs',import.meta.url),'utf8');
+ const ui=await readFile(new URL('../src/product/FinancialPreview.tsx',import.meta.url),'utf8');
+ const gateway=await readFile(new URL('../../../deploy/finance-pilot/organization-gateway.conf',import.meta.url),'utf8');
+ assert.match(engine,/remaining_if_applied:sub\(outstanding,applied\)/);
+ assert.match(engine,/mode==SettlementMode::Full && r.selected!=open/);
+ assert.match(engine,/ranges.windows\(2\)/);
+ assert.match(engine,/preview_only:true,verified:false/);
+ assert.match(engine,/supplier_caps_do_not_double_spend/);
+ assert.match(repository,/financial_preview[\s\S]*?Role::Requester/);
+ assert.match(ui,/data.verified!==false/);
+ assert.match(ui,/credentials:'same-origin'/);
+ const re=new RegExp(gateway.match(/^location ~ (.+) \{$/m)[1]);
+ assert.ok(re.test('/product-api/financial/preview'));
+ assert.ok(!re.test('/product-api/financial/pay'));
+});
