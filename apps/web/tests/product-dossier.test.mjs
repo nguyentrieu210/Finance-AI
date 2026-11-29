@@ -1,0 +1,26 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+
+test('product revision forms use the authenticated same-origin adapter',async()=>{
+ const form=await readFile(new URL('../src/features/workflow/RevisionForm.tsx',import.meta.url),'utf8');
+ const workspace=await readFile(new URL('../src/product/DossierWorkspace.tsx',import.meta.url),'utf8');
+ assert.match(form,/session\?'same-origin':'omit'/);
+ assert.match(form,/session\?\{\}:token\?/);
+ assert.match(workspace,/<RevisionForm[^>]* session dossierId=/);
+ assert.match(workspace,/readOnly=\{d.status!=='DRAFT'\}/);
+ assert.match(form,/If-Finance-Version/);
+ assert.match(form,/Idempotency-Key/);
+});
+test('gateway exposes only the intended product dossier paths, not diagnostics',async()=>{
+ const config=await readFile(new URL('../../../deploy/finance-pilot/organization-gateway.conf',import.meta.url),'utf8');
+ const pattern=config.match(/^location ~ (.+) \{$/m)?.[1];
+ assert.ok(pattern);
+ const re=new RegExp(pattern);
+ const id='00000000-0000-0000-0000-000000000001';
+ for(const path of ['/product-api/dossiers','/product-api/dossiers/'+id+'/documents','/product-api/dossiers/'+id+'/requirements','/product-api/dossiers/'+id+'/revision-form','/product-api/dossiers/'+id+'/revision-form/validate','/product-api/dossiers/'+id+'/revision-form/values','/product-api/dossiers/'+id+'/revision-form/values/'+id])assert.ok(re.test(path),path);
+ for(const path of ['/__diagnostics/dossiers/'+id+'/revision-form','/product-api/dossiers/'+id+'/approve','/product-api/dossiers/'+id+'/revision-form/values/'+id+'/extra','/product-api/dossiers/'+id+'/documents/download'])assert.ok(!re.test(path),path);
+ assert.match(config,/auth_request \/_nv_session_check;/);
+ assert.match(config,/proxy_set_header Authorization "Bearer \$nv_bearer";/);
+ assert.match(config,/if \(\$nv_org_cross_origin\) \{ return 403; \}/);
+});

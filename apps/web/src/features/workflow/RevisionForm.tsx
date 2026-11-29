@@ -15,7 +15,8 @@ function visibleFields(fields:Field[],values:Values):Set<string>{
  return visible;
 }
 
-export function RevisionForm({dossierId,token,version,onSaved}:{dossierId:string;token:string;version:number;onSaved?:()=>void}){
+type Access = {token:string;session?:never} | {session:true;token?:never};
+export function RevisionForm({dossierId,token,session,version,onSaved,readOnly=false}:{dossierId:string;version:number;onSaved?:()=>void;readOnly?:boolean}&Access){
  const [pin,setPin]=useState<Pin|null>(null);
  const [values,setValues]=useState<Values>({});
  const [report,setReport]=useState<Report|null>(null);
@@ -25,14 +26,16 @@ export function RevisionForm({dossierId,token,version,onSaved}:{dossierId:string
  const pending=useRef<{fingerprint:string;key:string}|null>(null);
  const [saved,setSaved]=useState<Saved|null>(null);
  const [uncertain,setUncertain]=useState(false);
- const path='/__diagnostics/dossiers/'+encodeURIComponent(dossierId)+'/revision-form';
+ const path=(session?'/product-api/dossiers/':'/__diagnostics/dossiers/')+encodeURIComponent(dossierId)+'/revision-form';
+ const authHeaders:Record<string,string>=session?{}:token?{Authorization:'Bearer '+token}:{};
+ const credentials:RequestCredentials=session?'same-origin':'omit';
  useEffect(()=>()=>request.current?.abort(),[]);
  async function run<T>(url:string,receive:(data:T)=>void|Promise<void>,body?:unknown,extra:Record<string,string>={}){
-  if(busy||!token)return;
+  if(busy||(!session&&!token))return;
   const c=new AbortController();request.current?.abort();request.current=c;setBusy(true);setMessage('');
   try{
-   const res=await fetch(url,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{}),...extra},
-    body:body?JSON.stringify(body):undefined,credentials:'omit',cache:'no-store',redirect:'error',signal:c.signal});
+   const res=await fetch(url,{method:body?'POST':'GET',headers:{...authHeaders,...(body?{'Content-Type':'application/json'}:{}),...extra},
+    body:body?JSON.stringify(body):undefined,credentials,cache:'no-store',redirect:'error',signal:c.signal});
    if(!res.ok)throw new Error(res.status===409?'Phiên bản hoặc chính sách đã thay đổi. Tải lại.':'HTTP '+res.status);
    const data=await res.json() as T;if(!c.signal.aborted)await receive(data);
   }catch(e){if(!c.signal.aborted)setMessage(e instanceof Error?e.message:'Không tải được biểu mẫu.');}
@@ -43,7 +46,7 @@ export function RevisionForm({dossierId,token,version,onSaved}:{dossierId:string
   void run<Pin|null>(path,async data=>{
    if(data&&!Array.isArray(data.schema.fields))throw new Error('Schema không hợp lệ.');
    if(data){
-    const response=await fetch(path+'/values/'+encodeURIComponent(data.revision_id),{headers:{Authorization:'Bearer '+token},credentials:'omit',cache:'no-store',redirect:'error',signal:request.current?.signal});
+    const response=await fetch(path+'/values/'+encodeURIComponent(data.revision_id),{headers:authHeaders,credentials,cache:'no-store',redirect:'error',signal:request.current?.signal});
     if(!response.ok)throw new Error('Không tải được giá trị đã lưu.');
     const prior=await response.json() as Saved|null;
     if(request.current?.signal.aborted)return;
@@ -64,7 +67,7 @@ export function RevisionForm({dossierId,token,version,onSaved}:{dossierId:string
   setReport(null);
  }
  function validate(){
-  if(!pin||!pin.policy_current)return;
+  if(readOnly||!pin||!pin.policy_current)return;
   setReport(null);
   void run<Report>(path+'/validate',data=>{
    if(data.revision_id!==pin.revision_id||data.schema_hash!==pin.schema_hash||data.preview_only!==true)
@@ -73,7 +76,7 @@ export function RevisionForm({dossierId,token,version,onSaved}:{dossierId:string
   },{revision_id:pin.revision_id,schema_hash:pin.schema_hash,values});
  }
  function save(){
-  if(!pin||!pin.policy_current||(!report?.validation.valid&&!uncertain))return;
+  if(readOnly||!pin||!pin.policy_current||(!report?.validation.valid&&!uncertain))return;
   const body={revision_id:pin.revision_id,schema_hash:pin.schema_hash,values};
   const fingerprint=JSON.stringify([version,body]);
   if(pending.current?.fingerprint!==fingerprint)pending.current={fingerprint,key:crypto.randomUUID()};
@@ -91,7 +94,7 @@ export function RevisionForm({dossierId,token,version,onSaved}:{dossierId:string
    <p>Schema v{pin.schema.version} · {pin.origin} · {pin.bound_on}</p>
    <p><code>{pin.schema_hash}</code></p>
    <p>Dữ liệu khai báo chưa phải chứng từ hoặc số liệu tài chính đã xác minh.</p>
-   <fieldset disabled={busy||uncertain||!pin.policy_current} className="grid grid-cols-1 gap-2 md:grid-cols-2">
+   <fieldset disabled={readOnly||busy||uncertain||!pin.policy_current} className="grid grid-cols-1 gap-2 md:grid-cols-2">
     {pin.schema.fields.filter(f=>visible.has(f.key)).map(f=>{
      const value=values[f.key];const issue=report?.validation.fields.find(x=>x.key===f.key)?.issue;
      const label=(f.label??f.key)+((f.required||f.required_when_visible)?' *':'');
@@ -107,9 +110,9 @@ export function RevisionForm({dossierId,token,version,onSaved}:{dossierId:string
      </div>;
     })}
    </fieldset>
-   <button type="button" disabled={busy||uncertain||!pin.policy_current} onClick={validate}>Kiểm tra giá trị theo schema gốc</button>
+   <button type="button" disabled={readOnly||busy||uncertain||!pin.policy_current} onClick={validate}>Kiểm tra giá trị theo schema gốc</button>
    {saved&&<p>Biên nhận lưu v{saved.dossier_version} · <code>{saved.values_hash}</code></p>}
-   <button type="button" disabled={busy||!pin.policy_current||(!report?.validation.valid&&!uncertain)||saved?.dossier_version===version+1} onClick={save}>{uncertain?'Thử lại đúng lệnh lưu':'Lưu dữ liệu khai báo'}</button>
+   <button type="button" disabled={readOnly||busy||!pin.policy_current||(!report?.validation.valid&&!uncertain)||saved?.dossier_version===version+1} onClick={save}>{uncertain?'Thử lại đúng lệnh lưu':'Lưu dữ liệu khai báo'}</button>
    {uncertain&&<p>Chưa rõ kết quả lưu; thử lại cùng idempotency key hoặc tải lại hồ sơ từ danh sách.</p>}
   </>}
   <p role="status">{message}</p>

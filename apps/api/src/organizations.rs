@@ -769,6 +769,30 @@ pub fn router(state: OrganizationState) -> Router {
             get(checks::snapshot_history),
         )
         .route(
+            "/product-api/dossiers/{dossier_id}/documents",
+            get(documents::list),
+        )
+        .route(
+            "/product-api/dossiers/{dossier_id}/requirements",
+            get(checklist::get),
+        )
+        .route(
+            "/product-api/dossiers/{dossier_id}/revision-form",
+            get(forms::revision_form),
+        )
+        .route(
+            "/product-api/dossiers/{dossier_id}/revision-form/validate",
+            axum::routing::post(forms::validate_revision_form),
+        )
+        .route(
+            "/product-api/dossiers/{dossier_id}/revision-form/values",
+            axum::routing::post(forms::save_revision_values),
+        )
+        .route(
+            "/product-api/dossiers/{dossier_id}/revision-form/values/{revision_id}",
+            get(forms::read_revision_values),
+        )
+        .route(
             "/__diagnostics/dossiers/{dossier_id}/revision-form",
             get(forms::revision_form),
         )

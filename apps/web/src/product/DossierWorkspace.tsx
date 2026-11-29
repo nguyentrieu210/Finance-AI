@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import type {components} from '../generated/api';
 import {Button} from './Controls';
+import {RevisionForm} from '../features/workflow/RevisionForm';
 type D=components['schemas']['Dossier'];
 type Kind=D['kind'];
 type Page={items:D[];next_cursor?:string};
@@ -9,7 +10,7 @@ const kinds:Record<Kind,string>={PAYMENT:'Thanh toán',ADVANCE:'Tạm ứng',SET
 const states:Record<D['status'],string>={DRAFT:'Nháp',PROCESSING:'Đang xử lý',NEEDS_INPUT:'Cần bổ sung',REVIEWABLE:'Chờ kiểm tra',READY:'Sẵn sàng',EXPORTED:'Đã xuất',HANDED_OFF:'Đã bàn giao',ACCOUNTING_REVIEW:'Kế toán kiểm soát',ACCEPTED:'Đã tiếp nhận',RETURNED:'Trả lại',CANCELLED:'Đã hủy'};
 const valid=(s:string):s is Kind=>Object.hasOwn(kinds,s);
 async function api<T>(path:string,init:RequestInit={}):Promise<T>{
- const r=await fetch(path,{...init,credentials:'same-origin',cache:'no-store'});
+ const r=await fetch(path,{...init,credentials:'same-origin',cache:'no-store',redirect:'error'});
  if(!r.ok)throw Error(r.status===401?'Phiên đăng nhập hết hạn.':r.status===403?'Bạn chưa được cấp quyền nghiệp vụ.':'Yêu cầu không thành công ('+r.status+').');
  return await r.json() as T;
 }
@@ -43,10 +44,23 @@ export function DossierCreate({initialKind}:{initialKind:string}){
 }
 export function DossierDetail({id}:{id:string}){
  const r=useRead<D>('/v1/dossiers/'+encodeURIComponent(id));const d=r.data;
- return <section className="nv-card nv-panel"><div className="nv-row"><Button onClick={()=>go('/dossiers')}>← Hồ sơ của tôi</Button><Button disabled={r.busy} onClick={r.refresh}>Làm mới</Button></div><Notice error={r.error} busy={r.busy}/>{d&&!r.busy&&<><div className="nv-table"><table><tbody>{[['Mã hồ sơ',d.code],['Loại',kinds[d.kind]],['Trạng thái',states[d.status]],['Revision',d.revision],['Cập nhật',date(d.updated_at)]].map(([k,v])=><tr key={k}><th>{k}</th><td>{v}</td></tr>)}</tbody></table></div><p>Nhập biểu mẫu, chứng từ và chuyển bước chưa được kết nối tại đây.</p></>}</section>
+ return <section className="nv-card nv-panel"><div className="nv-row"><Button onClick={()=>go('/dossiers')}>← Hồ sơ của tôi</Button><Button disabled={r.busy} onClick={r.refresh}>Làm mới</Button></div><Notice error={r.error} busy={r.busy}/>{d&&!r.busy&&<><div className="nv-table"><table><tbody>{[['Mã hồ sơ',d.code],['Loại',kinds[d.kind]],['Trạng thái',states[d.status]],['Revision',d.revision],['Cập nhật',date(d.updated_at)]].map(([k,v])=><tr key={k}><th>{k}</th><td>{v}</td></tr>)}</tbody></table></div><RevisionForm key={d.id+':'+d.version} session dossierId={d.id} version={d.version} readOnly={d.status!=='DRAFT'} onSaved={r.refresh}/><DossierEvidence key={d.id+':'+d.version} id={d.id}/><p>Tải chứng từ mới và chuyển bước xử lý chưa được kết nối tại đây.</p></>}</section>
 }
 export function DossierDashboard(){
  const r=useRead<{items:Metric[]}>('/v1/dashboard?limit=100');
  const labels=[['dossiers.total','Tổng hồ sơ của tôi'],['dossiers.draft','Nháp'],['dossiers.needs_input','Cần bổ sung'],['dossiers.accounting_review','Kế toán kiểm soát'],['dossiers.handed_off','Đang ở trạng thái bàn giao'],['dossiers.accepted_current','Đã tiếp nhận']];
  return <><div className="nv-row"><Button disabled={r.busy} onClick={r.refresh}>Làm mới số liệu</Button></div><Notice error={r.error} busy={r.busy}/>{r.data&&!r.busy&&<div className="nv-metrics">{labels.map(([key,label])=>{const m=r.data?.items.find(v=>v.name===key&&v.unit==='case');return <div className="nv-card nv-metric" key={key}><span>{label}</span><strong>{m?.value??'—'}</strong><small>{m?date(m.as_of):'Chưa có số liệu'}</small></div>})}</div>}<DossierList compact/></>
+}
+
+type Requirement={id:string;requirement:string;state:string;clause_id:string;evidence_ids:string[]};
+type ListPage<T>={items:T[];next_cursor?:string};
+function EvidencePage<T extends {id:string}>({path,columns,render}:{path:string;columns:string[];render:(row:T)=>string[]}){
+ const [cursor,setCursor]=useState(''),[history,setHistory]=useState<string[]>([]);
+ const query=new URLSearchParams({limit:'50'});if(cursor)query.set('cursor',cursor);
+ const r=useRead<ListPage<T>>(path+'?'+query);
+ return <><div className="nv-row"><Button disabled={r.busy} onClick={r.refresh}>Làm mới</Button></div><Notice error={r.error} busy={r.busy}/>{r.data&&!r.busy&&<><div className="nv-table"><table><thead><tr>{columns.map(c=><th key={c}>{c}</th>)}</tr></thead><tbody>{r.data.items.map(row=><tr key={row.id}>{render(row).map((value,i)=><td key={i}>{value}</td>)}</tr>)}{!r.data.items.length&&<tr><td colSpan={columns.length}>Chưa có dữ liệu được ghi nhận.</td></tr>}</tbody></table></div><div className="nv-row"><Button disabled={!history.length} onClick={()=>{setCursor(history.at(-1)||'');setHistory(v=>v.slice(0,-1))}}>Trang trước</Button><Button disabled={!r.data.next_cursor} onClick={()=>{const next=r.data?.next_cursor;if(next){setHistory(v=>[...v,cursor]);setCursor(next)}}}>Trang sau</Button></div></>}</>;
+}
+function DossierEvidence({id}:{id:string}){
+ const path='/product-api/dossiers/'+encodeURIComponent(id);
+ return <div className="space-y-2"><details><summary>Chứng từ đã ghi nhận</summary><EvidencePage<components['schemas']['Document']> path={path+'/documents'} columns={['Tên tệp','Loại','Trạng thái','Revision']} render={d=>[d.file_name,d.kind,d.state,String(d.revision)]}/></details><details><summary>Yêu cầu chứng từ theo lần kiểm tra</summary><p>Danh sách rỗng không có nghĩa là đã đủ chứng từ. Kết quả phụ thuộc chính sách và lần kiểm tra hiện hành.</p><EvidencePage<Requirement> path={path+'/requirements'} columns={['Yêu cầu','Kết quả','Số bằng chứng']} render={r=>[r.requirement,r.state,String(r.evidence_ids.length)]}/></details></div>;
 }
