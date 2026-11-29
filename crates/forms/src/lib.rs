@@ -6,6 +6,7 @@ pub mod formula;
 pub mod repository;
 pub mod schema;
 pub mod table;
+pub mod table_preview;
 
 pub struct Field<'a> {
     pub key: &'a str,

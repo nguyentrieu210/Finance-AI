@@ -24,3 +24,16 @@ test('gateway exposes only the intended product dossier paths, not diagnostics',
  assert.match(config,/proxy_set_header Authorization "Bearer \$nv_bearer";/);
  assert.match(config,/if \(\$nv_org_cross_origin\) \{ return 403; \}/);
 });
+
+test('table designer previews via narrow authenticated route without storing financial values',async()=>{
+ const config=await readFile(new URL('../../../deploy/finance-pilot/organization-gateway.conf',import.meta.url),'utf8');
+ const source=await readFile(new URL('../src/product/TableDesigner.tsx',import.meta.url),'utf8');
+ const pattern=config.match(/^location ~ (.+) \{$/m)?.[1];assert.ok(pattern);
+ const re=new RegExp(pattern);
+ assert.ok(re.test('/product-api/forms/table-preview'));
+ assert.ok(!re.test('/product-api/forms/table-preview/save'));
+ assert.match(source,/credentials:'same-origin'/);
+ assert.match(source,/result\.preview_only/);
+ assert.match(source,/\/product-api\/forms\/table-preview/);
+ assert.doesNotMatch(source,/localStorage|sessionStorage/);
+});

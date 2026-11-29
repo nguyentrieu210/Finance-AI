@@ -434,6 +434,22 @@ async fn require_designer(
         })
 }
 
+/// Authenticated preview of a repeatable table, without saving user values.
+pub async fn preview_table(
+    pool: &sqlx::PgPool,
+    proof: &AuthenticatedCommand,
+    input: &crate::table_preview::Request,
+) -> Result<crate::table_preview::Preview, Error> {
+    binding(proof)?;
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    require_designer(&mut tx, proof).await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let result = crate::table_preview::preview(input).map_err(|_| Error::InvalidInput)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    tx.commit().await?;
+    Ok(result)
+}
+
 fn compile_stored(value: &Value) -> Result<crate::schema::Schema, Error> {
     crate::schema::compile(&serde_json::to_vec(value).map_err(|_| Error::InvalidInput)?)
         .map_err(|_| Error::InvalidInput)

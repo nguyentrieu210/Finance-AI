@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 pub enum Expression<'a> {
     Add(&'a str, &'a str),
     Subtract(&'a str, &'a str),
+    Multiply(&'a str, &'a str),
     Sum(&'a str),
 }
 
@@ -20,6 +21,7 @@ pub enum Error {
     Invalid,
     Missing,
     Overflow,
+    Precision,
 }
 
 fn key_valid(key: &str) -> bool {
@@ -27,6 +29,30 @@ fn key_valid(key: &str) -> bool {
         && key.len() <= 64
         && key.as_bytes()[0].is_ascii_alphabetic()
         && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+/// Exact decimal product; reject rather than round intermediate values.
+fn multiply(a: Amount, b: Amount) -> Result<Amount, Error> {
+    let a = a.decimal();
+    let b = b.decimal();
+    let mut units = a.mantissa().checked_mul(b.mantissa()).ok_or(Error::Overflow)?;
+    let mut scale = a.scale() + b.scale();
+    while scale > 0 && units % 10 == 0 {
+        units /= 10;
+        scale -= 1;
+    }
+    if scale > 8 {
+        return Err(Error::Precision);
+    }
+    let abs = units.checked_abs().ok_or(Error::Overflow)?;
+    let factor = 10_i128.pow(scale);
+    let sign = if units < 0 { "-" } else { "" };
+    let value = if scale == 0 {
+        format!("{sign}{abs}")
+    } else {
+        format!("{sign}{}.{:0width$}", abs / factor, abs % factor, width = scale as usize)
+    };
+    Amount::parse(&value).map_err(|_| Error::Overflow)
 }
 
 /// Tables must be validated and projected from a single compatible unit
@@ -53,8 +79,9 @@ pub fn evaluate(
         }
         let read = |key: &str| values.get(key).copied().ok_or(Error::Missing);
         let result = match formula.expression {
-            Expression::Add(a, b) => read(a)?.checked_add(read(b)?),
-            Expression::Subtract(a, b) => read(a)?.checked_sub(read(b)?),
+            Expression::Add(a, b) => read(a)?.checked_add(read(b)?).map_err(|_| Error::Overflow)?,
+            Expression::Subtract(a, b) => read(a)?.checked_sub(read(b)?).map_err(|_| Error::Overflow)?,
+            Expression::Multiply(a, b) => multiply(read(a)?, read(b)?)?,
             Expression::Sum(key) => {
                 let column = columns.get(key).ok_or(Error::Missing)?;
                 if column.is_empty() {
@@ -66,9 +93,9 @@ pub fn evaluate(
                         .checked_add(cell.ok_or(Error::Missing)?)
                         .map_err(|_| Error::Overflow)?;
                 }
-                Ok(total)
+                total
             }
-        }.map_err(|_| Error::Overflow)?;
+        };
         values.insert(formula.target.to_owned(), result);
         results.insert(formula.target.to_owned(), result);
     }

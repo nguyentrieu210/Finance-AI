@@ -235,6 +235,25 @@ pub(super) async fn designer_preview(
     }
 }
 
+pub(super) async fn table_preview(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    body: Result<Json<finance_forms::table_preview::Request>, JsonRejection>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(p) => p,
+        Err(s) => return error(s, correlation),
+    };
+    let Ok(Json(body)) = body else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    match repository::preview_table(&state.runtime, &proof, &body).await {
+        Ok(result) => private_json(result),
+        Err(e) => error(dossiers::status(e), correlation),
+    }
+}
+
 pub(super) async fn exact_version(
     State(state): State<Arc<OrganizationState>>,
     headers: HeaderMap,

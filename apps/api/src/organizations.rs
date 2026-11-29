@@ -769,6 +769,10 @@ pub fn router(state: OrganizationState) -> Router {
             get(checks::snapshot_history),
         )
         .route(
+            "/product-api/forms/table-preview",
+            axum::routing::post(forms::table_preview),
+        )
+        .route(
             "/product-api/dossiers/{dossier_id}/documents",
             get(documents::list),
         )
