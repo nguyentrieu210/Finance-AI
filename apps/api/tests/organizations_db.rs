@@ -1181,7 +1181,7 @@ async fn scoped_organization_http_real_database() {
         "00000000-0000-0000-0000-000000002123",
     )
     .await;
-    assert_eq!(waiver_status, StatusCode::OK);
+    assert_eq!(waiver_status, StatusCode::OK, "{waiver}");
     assert_eq!(waiver["state"], "REQUESTED");
     assert_eq!(waiver_receipt.as_deref(), Some(waiver_version.as_str()));
     let waiver_id = waiver["id"].as_str().unwrap().to_owned();
@@ -1213,7 +1213,7 @@ async fn scoped_organization_http_real_database() {
         ("APPROVED", Some(waiver_expiry.as_str())),
     )
     .await;
-    assert_eq!(decision_status, StatusCode::OK);
+    assert_eq!(decision_status, StatusCode::OK, "{decision}");
     assert_eq!(decision["state"], "APPROVED");
     assert_eq!(
         request(
