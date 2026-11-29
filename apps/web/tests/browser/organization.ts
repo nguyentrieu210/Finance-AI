@@ -101,8 +101,10 @@ try {
   await draft.locator(':scope > .actions').getByRole('button', { name: 'Ngắt kết nối', exact: true }).click();
   await expect(rows).toHaveCount(0);
   await page.getByRole('button', { name: 'E19 Biểu mẫu' }).click();
-  await expect(page.getByRole('heading', { name: 'Form Designer' })).toBeVisible();
-  await expect(page.getByLabel('Token PolicyAdmin sandbox')).toHaveValue('');
+  await expect(page.getByRole('heading', { name: 'Biểu mẫu', exact: true })).toBeVisible();
+  await expect(page.getByLabel('Token PolicyAdmin', { exact: true })).toHaveValue('');
+  await expect(page.getByLabel('Tên biểu mẫu', { exact: true })).toBeDisabled();
+  await expect(page.getByLabel('Token PolicyAdmin', { exact: true })).toHaveAttribute('type', 'password');
   assert.equal(await page.evaluate(() => Object.keys(localStorage).length + Object.keys(sessionStorage).length), 0);
   await context.close();
 } finally {
