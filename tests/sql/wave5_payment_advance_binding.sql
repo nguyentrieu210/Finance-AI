@@ -36,14 +36,14 @@ BEGIN
   prefix:=CASE WHEN k='PAYMENT' THEN 'payment_request' ELSE 'advance_request' END;
   budget_key:='W5-BUDGET-'||k;
   p:=gen_random_uuid();d:=gen_random_uuid();rev:=gen_random_uuid();f:=gen_random_uuid();tmpl:=gen_random_uuid();cl:=gen_random_uuid();rule:=gen_random_uuid();
-  gate:=jsonb_build_object('clause_key','W5_CAP','amount_path',prefix||'.requested','currency_path',prefix||'.currency','resource_kinds',jsonb_build_array('BUDGET'),'resource_keys',jsonb_build_object('BUDGET',prefix||'.budget_key'));
+  gate:=jsonb_build_object('clause_key','W5_CAP','amount_path',prefix||'.requested','currency_path',prefix||'.currency','resource_kinds',jsonb_build_array('BUDGET'),'resource_keys',jsonb_build_object('BUDGET','finance.budget_key'));
   schema_def:=jsonb_build_object('version',1,'fields',jsonb_build_array(jsonb_build_object('key','amount','type','money','required',true,'required_when_visible',false,'source_path',prefix||'.requested')));
   INSERT INTO finance.policy_version(tenant_id,company_id,id,dossier_kind,author_id,effective_from,effective_until,source_digest,finance_gate)
   VALUES(t,c,p,k,maker,day,day+1,sha256(convert_to(k,'UTF8')),gate);
   INSERT INTO finance.policy_clause(tenant_id,company_id,policy_id,id,clause_key,excerpt,source_digest,source_page)
   VALUES(t,c,p,cl,'W5_CAP','Verified request must not exceed verified budget',sha256(convert_to(k,'UTF8')),1);
   INSERT INTO finance.policy_critical_field(tenant_id,company_id,policy_id,clause_id,field_path)
-  SELECT t,c,p,cl,x FROM unnest(ARRAY[prefix||'.requested',prefix||'.currency',prefix||'.budget_key']) x;
+  SELECT t,c,p,cl,x FROM unnest(ARRAY[prefix||'.requested',prefix||'.currency','finance.budget_key']) x;
   INSERT INTO finance.checklist_item(tenant_id,company_id,policy_id,id,clause_id,document_kind,mandatory)
   VALUES(t,c,p,gen_random_uuid(),cl,upper(prefix),true);
   INSERT INTO finance.rule_version(tenant_id,company_id,id,policy_id,clause_id,rule_key,version,severity,waivable,state,definition,author_id,checker_id,published_at)
@@ -92,7 +92,7 @@ BEGIN
 
    IF i=2 THEN
     INSERT INTO finance.extraction_run(tenant_id,company_id,id,ocr_run_id,schema_version) VALUES(t,c,ext,ocr,'local.rows.v2');
-    FOR row_data IN SELECT * FROM (VALUES (prefix||'.requested','40'),(prefix||'.currency','VND'),(prefix||'.budget_key',budget_key)) z(path,value) LOOP
+    FOR row_data IN SELECT * FROM (VALUES (prefix||'.requested','40'),(prefix||'.currency','VND'),('finance.budget_key',budget_key)) z(path,value) LOOP
      INSERT INTO finance.extracted_field(tenant_id,company_id,run_id,field_path,state,normalized_value,source_page,block_indexes)
      VALUES(t,c,ext,row_data.path,'CANDIDATE',row_data.value,1,ARRAY[0]);
      INSERT INTO finance.field_decision(tenant_id,company_id,id,run_id,field_path,dossier_id,revision_id,dossier_version,actor_id,disposition,normalized_value,reason,evidence_ids)
