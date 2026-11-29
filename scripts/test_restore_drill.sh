@@ -6,7 +6,7 @@ image='pgvector/pgvector:0.8.0-pg17@sha256:40b404964359299eefdd5f8518facf1886c56
 migrator="${FINANCE_MIGRATOR_BIN:-target/debug/finance-migrate}"
 test -x "$migrator"
 work="$(mktemp -d)"
-password="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
+password="$(openssl rand -hex 24)"
 cid="$(docker run -d --rm --cpus 1 --memory 768m --shm-size 128m --tmpfs /var/lib/postgresql/data:rw,size=512m -p 127.0.0.1::5432 -e POSTGRES_USER=finance_migrator -e POSTGRES_DB=finance_restore_source -e POSTGRES_PASSWORD="$password" "$image")"
 trap 'rm -rf "$work"; docker stop --time 5 "$cid" >/dev/null 2>&1 || true' EXIT
 
