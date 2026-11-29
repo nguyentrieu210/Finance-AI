@@ -13,6 +13,8 @@ finance-shared = { path = "../shared" }
 sqlx.workspace = true
 uuid.workspace = true
 sha2 = "=0.10.9"
+serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true
@@ -22,4 +24,3 @@ base64 = "=0.22.1"
 jsonwebtoken = { version = "=9.3.1", default-features = false }
 rsa = "=0.9.10"
 rand = "=0.8.5"
-serde_json.workspace = true

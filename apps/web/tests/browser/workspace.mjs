@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
+const {chromium,expect}=require(process.env.FINANCE_WORKSPACE_PLAYWRIGHT_MODULE||'@playwright/test');
+const origin=process.env.FINANCE_TEST_ORIGIN;
+assert(origin.startsWith('http://127.0.0.1:'));
+const browser=await chromium.launch({headless:true,...(process.env.FINANCE_WORKSPACE_CHROMIUM?{executablePath:process.env.FINANCE_WORKSPACE_CHROMIUM}:{})});
+try{
+ const context=await browser.newContext();
+ await context.addCookies([{name:'workspace_test',value:process.env.FINANCE_TEST_REQUESTER_SESSION,url:origin,httpOnly:true,sameSite:'Strict'}]);
+ const page=await context.newPage();
+ page.setDefaultTimeout(12000);
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(origin);
+ await expect(page.getByRole('button',{name:'＋ Tạo hồ sơ',exact:true})).toBeVisible();
+ for(const kind of ['PAYMENT','ADVANCE','SETTLEMENT']){
+   await page.goto(origin+'/dossiers/new');
+   await page.getByLabel(/Loại hồ sơ/).selectOption(kind);
+   const create=page.waitForResponse(r=>r.url()===origin+'/v1/dossiers'&&r.request().method()==='POST');
+   await page.getByRole('button',{name:'Tạo hồ sơ nháp',exact:true}).click();
+   const response=await create;assert.equal(response.status(),201);
+   const dossier=await response.json();
+   assert.equal(dossier.kind,kind);
+   await page.waitForURL(origin+'/dossiers/'+dossier.id);
+   await expect(page.getByRole('heading',{name:dossier.code})).toBeVisible();
+   const saved=await context.request.get(origin+'/v1/workspace/dossiers/'+dossier.id);
+   assert.equal(saved.status(),200);
+   assert.equal((await saved.json()).can_request,true);
+ }
+ await page.goto(origin+'/finance/command-queue');
+ await expect(page.getByRole('button',{name:'Đối chiếu',exact:true}).first()).toBeVisible();
+ await page.goto(origin+'/ops');
+ await expect(page.getByRole('table')).toBeVisible();
+ assert.deepEqual(errors,[]);
+ await context.close();
+ const admin=await browser.newContext();
+ await admin.addCookies([{name:'workspace_test',value:process.env.FINANCE_TEST_ADMIN_SESSION,url:origin,httpOnly:true,sameSite:'Strict'}]);
+ const p=await admin.newPage();p.setDefaultTimeout(12000);p.on('pageerror',e=>errors.push(e.message));
+ await p.goto(origin+'/admin/rules');
+ await p.getByRole('button',{name:'＋ Tạo mới',exact:true}).click();
+ await expect(p.getByRole('combobox',{name:'Toán tử',exact:true})).toBeVisible();
+ await expect(p.getByRole('button',{name:'＋ Toán hạng',exact:true})).toBeVisible();
+ await p.goto(origin+'/admin/workflows');
+ await p.getByRole('button',{name:'＋ Tạo mới',exact:true}).click();
+ await expect(p.getByRole('button',{name:'Nạp 11 bước chuẩn',exact:true})).toBeVisible();
+ assert.equal(await p.locator('fieldset table tbody tr').count(),11);
+ assert(await p.locator('fieldset input[type="checkbox"]:disabled').count()>0);
+ await p.goto(origin+'/admin/forms');
+ await p.getByRole('button',{name:'＋ Tạo mới',exact:true}).click();
+ await p.getByRole('button',{name:'＋ Thêm trường',exact:true}).click();
+ await expect(p.getByRole('textbox',{name:'Mã trường',exact:true})).toBeVisible();
+ assert.deepEqual(errors,[]);
+ await admin.close();
+ console.log('PASS: real Chromium Workspace -> test session bridge -> signed JWT -> Rust -> PostgreSQL; three kinds + visual editors');
+}catch(e){console.error("Browser failed",e.message);for(const c of browser.contexts())for(const p of c.pages())console.error(p.url(),(await p.locator("body").innerText()).slice(0,1800));throw e}finally{await browser.close()}

@@ -27,17 +27,17 @@ export function RevisionForm({dossierId,token,session,version,onSaved,readOnly=f
  const pending=useRef<{fingerprint:string;key:string}|null>(null);
  const [saved,setSaved]=useState<Saved|null>(null);
  const [uncertain,setUncertain]=useState(false);
- const path=(session?'/product-api/dossiers/':'/__diagnostics/dossiers/')+encodeURIComponent(dossierId)+'/revision-form';
+ const path=(session?'/v1/dossiers/':'/__diagnostics/dossiers/')+encodeURIComponent(dossierId)+'/revision-form';
  const authHeaders:Record<string,string>=session?{}:token?{Authorization:'Bearer '+token}:{};
  const credentials:RequestCredentials=session?'same-origin':'omit';
- useEffect(()=>()=>request.current?.abort(),[]);
+ useEffect(()=>{if(session)load();return()=>request.current?.abort()},[]);
  async function run<T>(url:string,receive:(data:T)=>void|Promise<void>,body?:unknown,extra:Record<string,string>={}){
   if(busy||(!session&&!token))return;
   const c=new AbortController();request.current?.abort();request.current=c;setBusy(true);setMessage('');
   try{
    const res=await fetch(url,{method:body?'POST':'GET',headers:{...authHeaders,...(body?{'Content-Type':'application/json'}:{}),...extra},
     body:body?JSON.stringify(body):undefined,credentials,cache:'no-store',redirect:'error',signal:c.signal});
-   if(!res.ok)throw new Error(res.status===409?'Phiên bản hoặc chính sách đã thay đổi. Tải lại.':'HTTP '+res.status);
+   if(!res.ok){if(extra['Idempotency-Key']&&res.status<500&&res.status!==429){pending.current=null;setUncertain(false);setReport(null)}throw new Error(res.status===409?'Phiên bản hoặc chính sách đã thay đổi. Tải lại.':'HTTP '+res.status);}
    const data=await res.json() as T;if(!c.signal.aborted)await receive(data);
   }catch(e){if(!c.signal.aborted)setMessage(e instanceof Error?e.message:'Không tải được biểu mẫu.');}
   finally{if(!c.signal.aborted)setBusy(false);}
@@ -88,7 +88,7 @@ export function RevisionForm({dossierId,token,session,version,onSaved,readOnly=f
   },body,{'Idempotency-Key':pending.current.key,'If-Finance-Version':'"v1:dossier:'+dossierId+':'+version+'"'});
  }
  const visible=pin?visibleFields(pin.schema.fields,values):new Set<string>();
- return <details className="space-y-2">
+ return <details open={session||undefined} className="space-y-2">
   <summary>Biểu mẫu cố định theo revision</summary>
   <button type="button" disabled={busy||uncertain} onClick={load}>Tải biểu mẫu</button>
   {pin&&<>

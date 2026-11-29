@@ -2,6 +2,8 @@
 //! Synthetic-only domain prototype. No authorization, durable mutation or production claim.
 pub mod bundle;
 pub mod bundle_spec;
+#[cfg(unix)]
+pub mod artifact_reader;
 pub mod export;
 pub mod repository;
 use finance_shared::upload_contract::Sha256Digest;

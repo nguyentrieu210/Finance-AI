@@ -1,0 +1,39 @@
+[Unit]
+Description=Nam Viet Finance scoped Rust job worker
+After=network-online.target namviet-finance-api.service
+Wants=network-online.target
+ConditionPathExists=/etc/namviet-finance/worker.env
+
+[Service]
+Type=simple
+User=finance-worker
+Group=finance-worker
+EnvironmentFile=/etc/namviet-finance/worker.env
+ExecStartPre=/usr/local/lib/namviet-finance/worker-preflight
+ExecStart=/usr/local/lib/namviet-finance/finance-worker
+Restart=on-failure
+RestartSec=10
+UMask=0077
+StateDirectory=namviet-finance-worker
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+LockPersonality=yes
+TasksMax=96
+MemoryHigh=768M
+MemoryMax=1200M
+CPUQuota=150%
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target

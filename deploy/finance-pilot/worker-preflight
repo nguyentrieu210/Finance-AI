@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Run as the worker account inside the systemd sandbox. Never print secret values.
+set -euo pipefail
+fail() { printf 'Finance worker configuration blocked: %s\n' "$1" >&2; exit 78; }
+need() { [[ -n "${!1:-}" ]] || fail "$1 is missing"; }
+for key in FINANCE_WORKER_DATABASE_URL FINANCE_WORKER_TENANT_ID FINANCE_WORKER_COMPANY_ID FINANCE_WORKER_ID FINANCE_EXPORT_ADAPTER FINANCE_EXPORT_ADAPTER_CONFIG FINANCE_EXPORT_ARTIFACT_ROOT FINANCE_S3_ENDPOINT FINANCE_S3_REGION FINANCE_S3_ACCESS_KEY FINANCE_S3_SECRET_KEY FINANCE_S3_STAGING_BUCKET FINANCE_S3_QUARANTINE_BUCKET FINANCE_CLAMD_ADDRESS FINANCE_CLAMD_ENGINE_SHA256 FINANCE_OCR_TESSERACT FINANCE_OCR_TESSDATA_DIR FINANCE_PDFINFO FINANCE_PDFTOPPM FINANCE_OFFICE_INGEST_ADAPTER FINANCE_OFFICE_LIBREOFFICE; do
+  need "$key"
+done
+[[ "$(id -u)" != 0 ]] || fail "worker must not run as root"
+[[ "${FINANCE_S3_ENABLED:-}" == 1 ]] || fail "real storage must be enabled"
+[[ "$FINANCE_S3_ENDPOINT" =~ ^https://[^/@[:space:]]+/?$ ]] || fail "storage requires a dedicated HTTPS origin"
+[[ "$FINANCE_S3_STAGING_BUCKET" != "$FINANCE_S3_QUARANTINE_BUCKET" ]] || fail "storage buckets must be distinct"
+for key in FINANCE_WORKER_TENANT_ID FINANCE_WORKER_COMPANY_ID FINANCE_WORKER_ID; do
+  [[ "${!key}" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ && "${!key}" != 00000000-0000-0000-0000-000000000000 ]] || fail "$key invalid"
+done
+for key in FINANCE_EXPORT_SYNTHETIC_RECEIPTS_ONLY FINANCE_OCR_SYNTHETIC_TESSERACT FINANCE_AI_SYNTHETIC_ENABLED; do
+  [[ -z "${!key:-}" ]] || fail "$key is prohibited"
+done
+[[ "$FINANCE_CLAMD_ENGINE_SHA256" =~ ^[0-9a-f]{64}$ ]] || fail "scanner identity invalid"
+for key in FINANCE_EXPORT_ADAPTER FINANCE_OCR_TESSERACT FINANCE_PDFINFO FINANCE_PDFTOPPM FINANCE_OFFICE_INGEST_ADAPTER FINANCE_OFFICE_LIBREOFFICE; do
+  [[ "${!key}" = /* && -f "${!key}" && -x "${!key}" ]] || fail "$key executable unavailable"
+done
+[[ "$FINANCE_EXPORT_ADAPTER_CONFIG" = /* && -f "$FINANCE_EXPORT_ADAPTER_CONFIG" && -r "$FINANCE_EXPORT_ADAPTER_CONFIG" ]] || fail "export configuration unavailable"
+[[ "$FINANCE_OCR_TESSDATA_DIR" = /* && -s "$FINANCE_OCR_TESSDATA_DIR/vie.traineddata" && -r "$FINANCE_OCR_TESSDATA_DIR/vie.traineddata" ]] || fail "Vietnamese OCR model unavailable"
+root="$FINANCE_EXPORT_ARTIFACT_ROOT"
+[[ "$root" = /* && -d "$root" && ! -L "$root" && "$(realpath -e "$root")" == "$root" && -w "$root" && -O "$root" ]] || fail "private artifact directory unavailable"
+mode=$(stat -c '%a' "$root")
+[[ "$mode" == 700 ]] || fail "artifact directory must be mode 0700"
+printf 'Finance worker local configuration preflight passed; provider authorization and runtime health require separate verification.\n'

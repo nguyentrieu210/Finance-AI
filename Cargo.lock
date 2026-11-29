@@ -957,6 +957,7 @@ dependencies = [
  "jsonwebtoken",
  "rand 0.8.5",
  "rsa",
+ "serde",
  "serde_json",
  "sha2",
  "sqlx",

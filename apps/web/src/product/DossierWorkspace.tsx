@@ -65,7 +65,7 @@ function EvidencePage<T extends {id:string}>({path,columns,render}:{path:string;
  return <><div className="nv-row"><Button disabled={r.busy} onClick={r.refresh}>Làm mới</Button></div><Notice error={r.error} busy={r.busy}/>{r.data&&!r.busy&&<><div className="nv-table"><table><thead><tr>{columns.map(c=><th key={c}>{c}</th>)}</tr></thead><tbody>{r.data.items.map(row=><tr key={row.id}>{render(row).map((value,i)=><td key={i}>{value}</td>)}</tr>)}{!r.data.items.length&&<tr><td colSpan={columns.length}>Chưa có dữ liệu được ghi nhận.</td></tr>}</tbody></table></div><div className="nv-row"><Button disabled={!history.length} onClick={()=>{setCursor(history.at(-1)||'');setHistory(v=>v.slice(0,-1))}}>Trang trước</Button><Button disabled={!r.data.next_cursor} onClick={()=>{const next=r.data?.next_cursor;if(next){setHistory(v=>[...v,cursor]);setCursor(next)}}}>Trang sau</Button></div></>}</>;
 }
 type TypeRequirement={key:string;label:string;categories:string[];mode:'any'|'all';minimum:number;condition:{field:string;equals:string|boolean}|null;outcome:string;severity:string;detail:string;evidence:string[]};
-function TypeRequirements({id}:{id:string}){
+export function TypeRequirements({id}:{id:string}){
  const r=useRead<{items:TypeRequirement[];preview_only:boolean;version:number;preflight_matches:boolean}>('/product-api/dossiers/'+encodeURIComponent(id)+'/type-requirements');
  const labels:Record<string,string>={PASS:'Đủ tệp hiện diện',FAIL:'Còn thiếu',UNKNOWN:'Chưa xác định',NOT_APPLICABLE:'Không áp dụng'};
  const items=r.data?.items??[];
@@ -76,7 +76,7 @@ function TypeRequirements({id}:{id:string}){
   {items.length?<div className="nv-table"><table><thead><tr><th>Yêu cầu</th><th>Loại chứng từ</th><th>Điều kiện</th><th>Kết quả</th><th>Tệp ghi nhận</th></tr></thead><tbody>{items.map(x=><tr key={x.key}><td>{x.label} · {x.severity==='BLOCK'?'Bắt buộc':'Tùy chọn'}</td><td>{x.categories.join(x.mode==='any'?' hoặc ':' và ')} · {x.minimum} {x.mode==='all'?'mỗi loại':'tối thiểu'}</td><td>{x.condition?x.condition.field+' = '+String(x.condition.equals):'Luôn áp dụng'}</td><td>{labels[x.outcome]??x.outcome}</td><td>{x.evidence.length}</td></tr>)}</tbody></table></div>:<p>Không có quy tắc bổ sung; vẫn phải đáp ứng chính sách chung.</p>}</>}
  </details>
 }
-function VerifiedCalculation({id}:{id:string}){
+export function VerifiedCalculation({id}:{id:string}){
  const r=useRead<{check_id:string|null;version:number|null;blocked:boolean|null;same_version:boolean;point_in_time:boolean;calculation:Record<string,unknown>|null}>('/product-api/dossiers/'+encodeURIComponent(id)+'/calculation');
  const names:Record<string,string>={reserved_amount:'Số giữ hạn mức',payable_cap:'Hạn mức tại lần kiểm tra',approval_amount:'Giá trị xét duyệt',settlement_requested:'Tổng đề nghị quyết toán',advance_applied:'Cấn trừ tạm ứng',extra_payment_proposed:'Đề xuất chi thêm',advance_available_before:'Tạm ứng khả dụng trước quyết toán',advance_outstanding_if_applied:'Dư nợ nếu cấn trừ được xác nhận',refund_due:'Hoàn ứng'};
  const calc=r.data?.calculation;
