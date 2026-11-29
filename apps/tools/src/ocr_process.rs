@@ -15,6 +15,7 @@ pub struct Budget {
     pub address_bytes: u64,
     pub file_bytes: u64,
     pub stdout_bytes: usize,
+    pub stderr_bytes: usize,
 }
 
 pub fn read_bounded(path: &Path, cap: usize) -> Result<Vec<u8>, &'static str> {
@@ -86,11 +87,8 @@ where
         .status()
         .map_err(|_| "external execution failed")?;
     if !status.success() {
-        let code = status.code().unwrap_or(-1);
-        return Err(if code == 124 || code == 137 {
+        return Err(if status.code() == Some(124) || status.code() == Some(137) {
             "external engine exceeded time limit"
-        } else if code == 65 {
-            "external engine rejected input; inspect bounded synthetic-probe stderr artifact"
         } else {
             "external engine failed; inspect bounded synthetic-probe stderr artifact"
         });
@@ -105,19 +103,6 @@ where
         .map_err(|_| "external spool unreadable")?;
     if bytes.len() > budget.stdout_bytes {
         return Err("external metadata limit exceeded");
-    }
-    // The caller owns this synthetic probe's temporary directory; stderr is
-    // never copied to process output or application logs.
-    errors
-        .seek(SeekFrom::Start(0))
-        .map_err(|_| "external spool unreadable")?;
-    let mut diagnostics = vec![];
-    errors
-        .take(4097)
-        .read_to_end(&mut diagnostics)
-        .map_err(|_| "external spool unreadable")?;
-    if diagnostics.len() > 4096 {
-        diagnostics.truncate(4096);
     }
     Ok(bytes)
 }
