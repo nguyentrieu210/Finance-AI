@@ -774,6 +774,10 @@ pub fn router(state: OrganizationState) -> Router {
             axum::routing::post(forms::table_preview),
         )
         .route("/product-api/forms", get(forms::list).post(forms::create))
+        .route("/product-api/workflows", get(workflows::list).post(workflows::create))
+        .route("/product-api/workflows/defaults", get(workflows::designer_defaults))
+        .route("/product-api/workflows/{item_id}/definition", get(workflows::designer_version))
+        .route("/product-api/workflows/{item_id}/revise", axum::routing::post(workflows::revise))
         .route("/product-api/dossier-types", get(dossier_types::list).post(dossier_types::save))
         .route("/product-api/dossier-types/components", get(dossier_types::components))
         .route("/product-api/policies", get(policies::list))

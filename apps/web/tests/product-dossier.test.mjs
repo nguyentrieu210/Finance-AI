@@ -114,3 +114,18 @@ test('export runtime seals template sets and rejects incomplete multi-template r
  assert.match(adapter,/bundle-manifest.json/);
  assert.match(exportRepo,/template_ids.len\(\)>32/);
 });
+
+test('workflow designer uses server baseline, exact versions and authenticated draft revision',async()=>{
+ const ui=await readFile(new URL('../src/product/WorkflowDesigner.tsx',import.meta.url),'utf8');
+ const repository=await readFile(new URL('../../../crates/workflow/src/repository.rs',import.meta.url),'utf8');
+ const gateway=await readFile(new URL('../../../deploy/finance-pilot/organization-gateway.conf',import.meta.url),'utf8');
+ const pattern=gateway.match(/^location ~ (.+) \{$/m)?.[1];assert.ok(pattern);
+ const re=new RegExp(pattern),id='00000000-0000-0000-0000-000000000001';
+ for(const path of ['/product-api/workflows','/product-api/workflows/defaults','/product-api/workflows/'+id+'/definition','/product-api/workflows/'+id+'/revise'])assert.ok(re.test(path));
+ assert.ok(!re.test('/product-api/workflows/'+id+'/publish'));
+ assert.match(ui,/If-Finance-Version/);
+ assert.match(ui,/Idempotency-Key/);
+ assert.match(repository,/expected_edges\(\).into_iter\(\)/);
+ assert.match(repository,/designer_version/);
+ assert.match(repository,/baseline_is_complete_and_cannot_remove_core_guards/);
+});
