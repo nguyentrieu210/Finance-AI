@@ -281,3 +281,60 @@ pub async fn activate(pool:&PgPool,proof:&AuthenticatedCommand,id:Uuid)->Result<
     tx.commit().await?;
     Ok(result)
 }
+
+#[derive(Debug,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovalDecision {
+    pub digest:String,
+    pub stage_code:String,
+    pub decision:String,
+    pub reason:String,
+}
+fn approval_error(e:sqlx::Error)->Error{
+    match e.as_database_error().and_then(|e|e.code()).as_deref(){
+        Some("42501")=>Error::Forbidden,
+        Some("22023")=>Error::InvalidInput,
+        Some("23505"|"23514")=>Error::Conflict,
+        _=>Error::Database(e),
+    }
+}
+pub async fn approval_queue(pool:&PgPool,proof:&AuthenticatedCommand,after:Uuid,limit:i32)->Result<serde_json::Value,Error>{
+    if !(1..=100).contains(&limit){return Err(Error::InvalidInput)}
+    let (t,c,a)=binding(proof)?;
+    let mut tx=scoped_transaction(pool,proof.context()).await?;
+    require_role(&mut tx,proof.context(),Role::FinanceApprover).await.map_err(grant)?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    let page=sqlx::query_scalar("SELECT finance.runtime_approval_queue($1,$2,$3,$4,$5)")
+        .bind(t).bind(c).bind(a).bind(after).bind(limit).fetch_one(&mut *tx).await.map_err(approval_error)?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    tx.commit().await?;
+    Ok(page)
+}
+pub async fn approval_decide(pool:&PgPool,proof:&AuthenticatedCommand,dossier:Uuid,id:Uuid,key:&IdempotencyKey,change:&ApprovalDecision)->Result<Uuid,Error>{
+    if dossier.is_nil()||id.is_nil(){return Err(Error::InvalidInput)}
+    let (t,c,a)=binding(proof)?;
+    let mut tx=scoped_transaction(pool,proof.context()).await?;
+    require_role(&mut tx,proof.context(),Role::FinanceApprover).await.map_err(grant)?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    let cmd:Uuid=proof.context().command.into();
+    let corr:Uuid=proof.context().correlation.into();
+    let result=sqlx::query_scalar("SELECT finance.runtime_approval_decide($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)")
+        .bind(t).bind(c).bind(a).bind(dossier).bind(&change.digest).bind(&change.stage_code).bind(&change.decision)
+        .bind(&change.reason).bind(key.as_str()).bind(id).bind(cmd).bind(corr).fetch_one(&mut *tx).await.map_err(approval_error)?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    tx.commit().await?;
+    Ok(result)
+}
+
+pub async fn approval_detail(pool:&PgPool,proof:&AuthenticatedCommand,dossier:Uuid,digest:&str)->Result<serde_json::Value,Error>{
+    if dossier.is_nil()||digest.len()!=64{return Err(Error::InvalidInput)}
+    let (t,c,a)=binding(proof)?;
+    let mut tx=scoped_transaction(pool,proof.context()).await?;
+    require_role(&mut tx,proof.context(),Role::FinanceApprover).await.map_err(grant)?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    let detail=sqlx::query_scalar("SELECT finance.runtime_approval_detail($1,$2,$3,$4,$5)")
+        .bind(t).bind(c).bind(a).bind(dossier).bind(digest).fetch_one(&mut *tx).await.map_err(approval_error)?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    tx.commit().await?;
+    Ok(detail)
+}

@@ -160,3 +160,22 @@ test('runtime dossier type requires independent activation and exact immutable p
  assert.match(create,/t.active&&t.compatible/);
  assert.match(draft,/finance.createDossier\/type\/v1/);
 });
+
+test('approval runtime binds actual decisions to current verified facts and sealed receipts',async()=>{
+ const ui=await readFile(new URL('../src/product/ApprovalQueue.tsx',import.meta.url),'utf8');
+ const migration=await readFile(new URL('../../../migrations/20261128039600_runtime_approval_decisions.sql',import.meta.url),'utf8');
+ const gateway=await readFile(new URL('../../../deploy/finance-pilot/organization-gateway.conf',import.meta.url),'utf8');
+ assert.match(migration,/finance.runtime_verified_financial_facts/);
+ assert.match(migration,/finance.approval_context\(t,c,d\) IS DISTINCT FROM ctx/);
+ assert.match(migration,/supplemental approvals incomplete or stale/);
+ assert.match(migration,/sealed approval receipt mismatch/);
+ assert.match(migration,/z.decision IN \('RETURN','REJECT'\)/);
+ assert.match(migration,/'APPROVE_ASSIGNED'=ANY/);
+ assert.match(ui,/Idempotency-Key/);
+ assert.match(ui,/detail\?\.digest!==selected.digest/);
+ const re=new RegExp(gateway.match(/^location ~ (.+) \{$/m)[1]);
+ assert.ok(re.test('/product-api/approvals'));
+ assert.ok(re.test('/product-api/approvals/00000000-0000-0000-0000-000000000001/detail'));
+ assert.ok(re.test('/product-api/approvals/00000000-0000-0000-0000-000000000001/decide'));
+ assert.ok(!re.test('/product-api/approvals/00000000-0000-0000-0000-000000000001/pay'));
+});

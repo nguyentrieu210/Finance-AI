@@ -119,3 +119,57 @@ pub(super) async fn activate(
         Err(e)=>error(dossiers::status(e),correlation),
     }
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ApprovalQuery {after:Option<uuid::Uuid>,limit:Option<i32>}
+
+pub(super) async fn approval_queue(
+    State(state):State<Arc<OrganizationState>>,headers:HeaderMap,
+    query:Result<Query<ApprovalQuery>,QueryRejection>,
+)->Response{
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await{
+        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    };
+    let Ok(Query(q))=query else{return error(StatusCode::BAD_REQUEST,correlation);};
+    match dossier_type_repository::approval_queue(&state.runtime,&proof,q.after.unwrap_or(uuid::Uuid::nil()),q.limit.unwrap_or(50)).await{
+        Ok(page)=>private(Json(page)),
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}
+pub(super) async fn approval_decide(
+    State(state):State<Arc<OrganizationState>>,headers:HeaderMap,
+    axum::extract::Path(id):axum::extract::Path<uuid::Uuid>,
+    body:Result<Json<dossier_type_repository::ApprovalDecision>,JsonRejection>,
+)->Response{
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await{
+        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    };
+    let Some(key)=headers.get("idempotency-key").and_then(|h|h.to_str().ok()).and_then(|s|IdempotencyKey::parse(s).ok()) else{return error(StatusCode::BAD_REQUEST,correlation);};
+    let Ok(Json(change))=body else{return error(StatusCode::BAD_REQUEST,correlation);};
+    match dossier_type_repository::approval_decide(&state.runtime,&proof,id,random_id(),&key,&change).await{
+        Ok(id)=>private(Json(serde_json::json!({"id":id,"recorded":true}))),
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct DetailQuery {digest:String}
+pub(super) async fn approval_detail(
+    State(state):State<Arc<OrganizationState>>,headers:HeaderMap,
+    axum::extract::Path(id):axum::extract::Path<uuid::Uuid>,
+    query:Result<Query<DetailQuery>,QueryRejection>,
+)->Response{
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await{
+        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    };
+    let Ok(Query(q))=query else{return error(StatusCode::BAD_REQUEST,correlation);};
+    match dossier_type_repository::approval_detail(&state.runtime,&proof,id,&q.digest).await{
+        Ok(detail)=>private(Json(detail)),
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}
