@@ -48,5 +48,6 @@ int main(int argc, char **argv) {
   std::ofstream out(argv[5], std::ios::binary | std::ios::trunc);
   out.write(json.data(), json.size());
   out.close();
-  if (!out) return 73;\n  return 0;
+  if (!out) return 73;
+  return 0;
 }
