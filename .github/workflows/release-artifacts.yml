@@ -57,7 +57,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p package/bin package/web release
-          for binary in finance-api finance-migrate finance-worker finance-refresh-jwks finance-knowledge-bridge finance-wave6-evidence; do
+          for binary in finance-api finance-migrate finance-worker finance-refresh-jwks finance-knowledge-bridge finance-wave6-evidence finance-profile-server finance-office-ingest finance-export-adapter finance-office-probe finance-ocr finance-s3-provider-probe finance-verify-audit-anchor finance-validate-spec finance-validate-http-contract finance-validate-table-registry finance-validate-system-gates finance-qualification-utils; do
             install -m 0755 "target/release/$binary" "package/bin/$binary"
           done
           test -s apps/web/dist/index.html

@@ -87,11 +87,14 @@ try {
     await expect(code).toBeVisible();
     await expect(code).toHaveCount(1);
   }
-  const docs = draft.getByRole('region', { name: 'Metadata chứng từ', exact: true });
+  // Anchor to the actual upload input; nested workbenches may expose repeated live regions.
+  const docs = draft.locator('#synthetic-document').locator("xpath=ancestor::div[@role='region' and @aria-label='Metadata chứng từ'][1]");
+  await expect(docs).toHaveCount(1);
+  const documentStatus = docs.locator(':scope > p.document-status');
   await docs.getByLabel('File tổng hợp').setInputFiles({ name: 'browser-synthetic.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7 synthetic browser metadata') });
-  await expect(docs.locator('.document-status')).toContainText('Đã tính SHA-256');
+  await expect(documentStatus).toContainText('Đã tính SHA-256');
   await docs.getByRole('button', { name: 'Tạo metadata chứng từ' }).click();
-  await expect(docs.locator('.document-status')).toHaveText('Đã tải 1 chứng từ metadata.');
+  await expect(documentStatus).toHaveText('Đã tải 1 chứng từ metadata.');
   await expect(docs.getByText('PENDING_UPLOAD')).toBeVisible();
   await draft.locator(':scope > .actions').getByRole('button', { name: 'Ngắt kết nối', exact: true }).click();
   await expect(rows).toHaveCount(0);

@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 # Disposable synthetic DB, no existing volume or user credentials.
 image='pgvector/pgvector:0.8.0-pg17@sha256:40b404964359299eefdd5f8518facf1886c562848cf4de13b6eaf91cb70c2b87'
-password="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
+password="$(openssl rand -hex 24)"
 cid="$(docker run -d --rm --cpus 1 --memory 512m --shm-size 128m --tmpfs /var/lib/postgresql/data:rw,size=384m -p 127.0.0.1::5432 -e POSTGRES_USER=finance_migrator -e POSTGRES_DB=finance_ocr -e POSTGRES_PASSWORD="$password" "$image")"
 trap 'docker stop --time 5 "$cid" >/dev/null 2>&1 || true' EXIT
 for attempt in $(seq 1 60); do
@@ -22,7 +22,7 @@ if ! FINANCE_MIGRATION_DATABASE_URL="$url" target/debug/finance-migrate --apply;
   exit 1
 fi
 docker exec -i "$cid" psql -X -U finance_migrator -d finance_ocr -v ON_ERROR_STOP=1 -f - < scripts/prototype_fixture.sql
-pw="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
+pw="$(openssl rand -hex 24)"
 printf "CREATE ROLE finance_ocr_test_worker LOGIN NOINHERIT NOSUPERUSER NOCREATEROLE NOCREATEDB NOBYPASSRLS PASSWORD '%s';\nGRANT finance_job_worker TO finance_ocr_test_worker;\nINSERT INTO finance.worker_scope(login_name,tenant_id,company_id) VALUES ('finance_ocr_test_worker','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-00000000000a');\n" "$pw" | docker exec -i "$cid" psql -X -U finance_migrator -d finance_ocr -v ON_ERROR_STOP=1 >/dev/null
 worker="postgresql://finance_ocr_test_worker:$pw@$port/finance_ocr?sslmode=disable"
 unset pw
@@ -30,8 +30,8 @@ trained="$(find /usr/share/tesseract-ocr -name vie.traineddata -type f -print -q
 test -f "$trained"
 FINANCE_OCR_DB_URL="$url" FINANCE_OCR_WORKER_URL="$worker" FINANCE_OCR_TRAINEDDATA="$trained" cargo test --locked -p finance-extraction --test real_persist -- --ignored --exact real_candidate_persistence
 docker exec -i "$cid" psql -X -U finance_migrator -d finance_ocr -v ON_ERROR_STOP=1 -f - < scripts/field_runtime_fixture.sql
-runtime_pw="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
-identity_pw="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
+runtime_pw="$(openssl rand -hex 24)"
+identity_pw="$(openssl rand -hex 24)"
 printf "CREATE ROLE finance_ocr_runtime_login LOGIN NOINHERIT NOSUPERUSER NOCREATEROLE NOCREATEDB NOBYPASSRLS PASSWORD '%s';\nGRANT finance_runtime TO finance_ocr_runtime_login;\nCREATE ROLE finance_ocr_identity_login LOGIN NOINHERIT NOSUPERUSER NOCREATEROLE NOCREATEDB NOBYPASSRLS PASSWORD '%s';\nGRANT finance_identity_lookup TO finance_ocr_identity_login;\n" "$runtime_pw" "$identity_pw" | docker exec -i "$cid" psql -X -U finance_migrator -d finance_ocr -v ON_ERROR_STOP=1 >/dev/null
 runtime_url="postgresql://finance_ocr_runtime_login:$runtime_pw@$port/finance_ocr?sslmode=disable"
 identity_url="postgresql://finance_ocr_identity_login:$identity_pw@$port/finance_ocr?sslmode=disable"

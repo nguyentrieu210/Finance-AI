@@ -11,7 +11,7 @@ Nâng cấp v1.0, giữ quy trình 6 bước và Rust-native core. Một feature
 - `architecture/`: financial semantics, workflow, policy, document pipeline, threat model, UI, release gates.
 - `agents/`: ownership, task DAG, execution rules.
 - `tests/`: acceptance catalog và traceability; không phải executable tests.
-- `scripts/validate_spec.py`: static validation; chạy `python scripts/validate_spec.py` với PyYAML, optional jsonschema.
+- Native static validation: `cargo run --locked -p finance-tools --bin finance-validate-spec`. Independent OpenAPI structural validation: `cd apps/web && npm ci && node tests/validate-openapi.mjs`. See Rust-native port inventory before release.
 - `docs/review-closure.md`: mapping F01–F15 và residual risk.
 
 ## Khởi động
