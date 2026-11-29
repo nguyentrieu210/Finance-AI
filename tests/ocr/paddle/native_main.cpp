@@ -37,7 +37,7 @@ int main(int argc, char **argv) {
     if (total > 262144) return 70;
     for (const auto &point : row.box)
       if (point.size() != 2 || point[0] < 0 || point[0] > image.cols ||
-          point[1] < 0 || point[1] > image.rows) return 65;
+          point[1] < 0 || point[1] > image.rows) return 71;
     detections.push_back({{"points", row.box}, {"text", row.text},
                          {"confidence_bps", static_cast<int>(row.score * 10000)}});
   }
