@@ -9,16 +9,36 @@
 #include <iostream>
 #include <string>
 
+// GetVersion() returns either a version or the documented multiline
+// "version: ...", "commit: ...", "branch: ..." report. Check the exact
+// version field; never accept a substring, prerelease, or different version.
+static std::string verified_runtime_version(const std::string &reported) {
+  if (reported.size() > 256) return {};
+  if (reported == "3.0.0") return reported;
+  const auto end = reported.find('\n');
+  auto first = reported.substr(0, end);
+  if (!first.empty() && first.back() == '\r') first.pop_back();
+  const std::string prefix = "version: ";
+  if (first.compare(0, prefix.size(), prefix) != 0) return {};
+  const auto version = first.substr(prefix.size());
+  return version == "3.0.0" ? version : std::string{};
+}
+
 int main(int argc, char **argv) {
   if (argc == 2 && std::string(argv[1]) == "--runtime-version") {
+    if (verified_runtime_version("version: 3.0.0\ncommit: abc\nbranch: release/3.0\n") != "3.0.0" ||
+        verified_runtime_version("3.0.0") != "3.0.0" ||
+        !verified_runtime_version("version: 3.0.0-rc1").empty() ||
+        !verified_runtime_version("version: 3.0.1").empty() ||
+        !verified_runtime_version("wrong version: 3.0.0").empty()) return 66;
     const auto reported = paddle_infer::GetVersion();
     if (reported.empty() || reported.size() > 256) return 66;
     std::cout << nlohmann::json(reported).dump() << "\n";
     return 0;
   }
   if (argc != 6) return 65;
-  const auto runtime = paddle_infer::GetVersion();
-  if (runtime != "3.0.0") return 66;
+  const auto runtime = verified_runtime_version(paddle_infer::GetVersion());
+  if (runtime.empty()) return 66;
   FLAGS_det = true; FLAGS_rec = true; FLAGS_cls = false;
   FLAGS_use_angle_cls = false; FLAGS_use_gpu = false;
   FLAGS_use_tensorrt = false; FLAGS_enable_mkldnn = false;
