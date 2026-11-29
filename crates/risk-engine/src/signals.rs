@@ -133,7 +133,10 @@ pub fn detect(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use finance_shared::{ids::{CompanyId, TenantId}, money::{Amount, Currency}};
+    use finance_shared::{
+        ids::{CompanyId, TenantId},
+        money::{Amount, Currency},
+    };
     use uuid::Uuid;
 
     fn id(n: u128) -> ResourceId {
@@ -150,10 +153,16 @@ mod tests {
     }
     fn fact(n: u128) -> InvoiceFact {
         InvoiceFact {
-            scope: scope(2), dossier: id(n), evidence: id(n + 100),
-            vendor: id(90), number_digest: digest(1), bank_digest: digest(2),
-            amount: Money { amount: Amount::parse("1000000").unwrap(),
-                currency: Currency::parse("VND").unwrap() },
+            scope: scope(2),
+            dossier: id(n),
+            evidence: id(n + 100),
+            vendor: id(90),
+            number_digest: digest(1),
+            bank_digest: digest(2),
+            amount: Money {
+                amount: Amount::parse("1000000").unwrap(),
+                currency: Currency::parse("VND").unwrap(),
+            },
             issued_day: 100,
         }
     }
@@ -162,31 +171,60 @@ mod tests {
     fn scope_and_exact_replays() {
         let current = fact(3);
         let other = fact(4);
-        let foreign = InvoiceFact { scope: scope(5), ..fact(6) };
+        let foreign = InvoiceFact {
+            scope: scope(5),
+            ..fact(6)
+        };
         let result = detect(scope(2), &current, &[other, other, foreign], None, 7).unwrap();
         assert_eq!(result.len(), 1);
         assert_eq!(result[0].code, Code::DuplicateInvoice);
         assert_eq!(result[0].evidence, vec![id(103), id(104)]);
-        let conflicting = InvoiceFact { bank_digest: digest(8), ..other };
-        assert!(matches!(detect(scope(2), &current, &[other, conflicting], None, 7),
-            Err(Error::ConflictingEvidence)));
+        let conflicting = InvoiceFact {
+            bank_digest: digest(8),
+            ..other
+        };
+        assert!(matches!(
+            detect(scope(2), &current, &[other, conflicting], None, 7),
+            Err(Error::ConflictingEvidence)
+        ));
     }
 
     #[test]
     fn latest_bank_and_currency_specific_threshold() {
         let current = fact(3);
-        let earlier = InvoiceFact { issued_day: 90, bank_digest: digest(7),
-            number_digest: digest(4), ..fact(4) };
-        let latest = InvoiceFact { issued_day: 99, number_digest: digest(5), ..fact(5) };
-        let threshold = Money { amount: Amount::parse("999999").unwrap(),
-            currency: Currency::parse("VND").unwrap() };
+        let earlier = InvoiceFact {
+            issued_day: 90,
+            bank_digest: digest(7),
+            number_digest: digest(4),
+            ..fact(4)
+        };
+        let latest = InvoiceFact {
+            issued_day: 99,
+            number_digest: digest(5),
+            ..fact(5)
+        };
+        let threshold = Money {
+            amount: Amount::parse("999999").unwrap(),
+            currency: Currency::parse("VND").unwrap(),
+        };
         let result = detect(scope(2), &current, &[earlier, latest], Some(threshold), 7).unwrap();
         assert!(result.iter().any(|r| r.code == Code::NearMatch));
-        assert!(result.iter().any(|r| r.code == Code::AmountAboveApprovedThreshold));
+        assert!(
+            result
+                .iter()
+                .any(|r| r.code == Code::AmountAboveApprovedThreshold)
+        );
         assert!(!result.iter().any(|r| r.code == Code::BankChanged));
-        let foreign_threshold = Money { currency: Currency::parse("USD").unwrap(), ..threshold };
+        let foreign_threshold = Money {
+            currency: Currency::parse("USD").unwrap(),
+            ..threshold
+        };
         let result = detect(scope(2), &current, &[earlier], Some(foreign_threshold), 7).unwrap();
         assert!(result.iter().any(|r| r.code == Code::BankChanged));
-        assert!(!result.iter().any(|r| r.code == Code::AmountAboveApprovedThreshold));
+        assert!(
+            !result
+                .iter()
+                .any(|r| r.code == Code::AmountAboveApprovedThreshold)
+        );
     }
 }

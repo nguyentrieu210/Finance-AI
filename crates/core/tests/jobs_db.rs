@@ -212,8 +212,14 @@ async fn worker_process_crash_recovery() {
                 }
             }
         }
-        assert!(started.elapsed() < Duration::from_secs(15), "child claim timed out");
-        assert!(child.0.try_wait().unwrap().is_none(), "child exited before claim");
+        assert!(
+            started.elapsed() < Duration::from_secs(15),
+            "child claim timed out"
+        );
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "child exited before claim"
+        );
         tokio::time::sleep(Duration::from_millis(25)).await;
     };
     assert_eq!(claimed.1, 1);
@@ -226,15 +232,20 @@ async fn worker_process_crash_recovery() {
         {
             break lease;
         }
-        assert!(started.elapsed() < Duration::from_secs(20), "recovery timed out");
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "recovery timed out"
+        );
         tokio::time::sleep(Duration::from_millis(50)).await;
     };
     assert_eq!(recovered.job_id, claimed.0);
     assert_eq!(recovered.fence, 2);
     complete(&pool, recovered).await.unwrap();
-    assert!(claim_event(&pool, s, id(5103), 30, CRASH_EVENT)
-        .await
-        .unwrap()
-        .is_none());
+    assert!(
+        claim_event(&pool, s, id(5103), 30, CRASH_EVENT)
+            .await
+            .unwrap()
+            .is_none()
+    );
     pool.close().await;
 }

@@ -3371,8 +3371,12 @@ async fn complete_api_contracts_real_database() {
         let reason = json!({"reason":"Synthetic lifecycle revision","evidence_ids":[]});
         let revise_uri = format!("{d_uri}/revise");
         let (status, revised, revision_token) = post_contract(
-            &app, &requester, &revise_uri, &format!("{key}-revise"),
-            Some(&v0), Some(reason.clone()),
+            &app,
+            &requester,
+            &revise_uri,
+            &format!("{key}-revise"),
+            Some(&v0),
+            Some(reason.clone()),
         )
         .await;
         assert_eq!(status, StatusCode::OK);
@@ -3380,20 +3384,32 @@ async fn complete_api_contracts_real_database() {
         assert_eq!(revised["version"], 1);
         assert_eq!(revised["kind"], kind);
         let replay = post_contract(
-            &app, &requester, &revise_uri, &format!("{key}-revise"),
-            Some(&v0), Some(reason.clone()),
+            &app,
+            &requester,
+            &revise_uri,
+            &format!("{key}-revise"),
+            Some(&v0),
+            Some(reason.clone()),
         )
         .await;
         assert_eq!(replay, (status, revised.clone(), revision_token.clone()));
         let stale = post_contract(
-            &app, &requester, &revise_uri, &format!("{key}-stale"),
-            Some(&v0), Some(reason.clone()),
+            &app,
+            &requester,
+            &revise_uri,
+            &format!("{key}-stale"),
+            Some(&v0),
+            Some(reason.clone()),
         )
         .await;
         assert_eq!(stale.0, StatusCode::CONFLICT);
         let (status, cancelled, _) = post_contract(
-            &app, &requester, &format!("{d_uri}/cancel"), &format!("{key}-cancel"),
-            revision_token.as_deref(), Some(reason),
+            &app,
+            &requester,
+            &format!("{d_uri}/cancel"),
+            &format!("{key}-cancel"),
+            revision_token.as_deref(),
+            Some(reason),
         )
         .await;
         assert_eq!(status, StatusCode::OK);

@@ -27,13 +27,17 @@ fn twenty_page_candidates() {
             Format::Vietnamese,
         )
         .unwrap();
-        let total = fields.iter().find(|f| f.field == Field::TotalAmount).unwrap();
+        let total = fields
+            .iter()
+            .find(|f| f.field == Field::TotalAmount)
+            .unwrap();
         assert_eq!(total.state, State::Candidate);
         assert_eq!(total.observations.len(), 1);
         let row = &total.observations[0];
         let expected = (125000 + dossier * 100 + n).to_string();
         assert!(
-            row.outcome == Outcome::Candidate(OwnedValue::Amount(Amount::parse(&expected).unwrap()))
+            row.outcome
+                == Outcome::Candidate(OwnedValue::Amount(Amount::parse(&expected).unwrap()))
         );
         assert!(row.block_indexes.len() >= 2);
         assert!(row.block_indexes.iter().all(|&i| i < page.blocks().len()));

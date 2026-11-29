@@ -572,13 +572,16 @@ pub async fn decide_waiver(
         return Ok(row);
     }
     let effective_expiry = match (decision, expires) {
-        ("APPROVED", Some(x)) if x > now && x <= now + chrono::Duration::days(365) => x.to_rfc3339(),
+        ("APPROVED", Some(x)) if x > now && x <= now + chrono::Duration::days(365) => {
+            x.to_rfc3339()
+        }
         ("REJECTED", None) => now.to_rfc3339(),
         _ => return Err(Error::InvalidInput),
     };
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
         .bind(format!("finance.dossier/v1/{t}/{c}/{dossier}"))
-        .execute(&mut *tx).await?;
+        .execute(&mut *tx)
+        .await?;
     let binding:Option<(Uuid,Uuid)>=sqlx::query_as("SELECT w.revision_id,w.requester_id FROM finance.waiver w JOIN finance.dossier d ON (d.tenant_id,d.company_id,d.id)=(w.tenant_id,w.company_id,w.dossier_id) WHERE w.tenant_id=$1 AND w.company_id=$2 AND w.id=$3 AND w.dossier_id=$4 AND w.state='REQUESTED' AND d.version=$5 AND EXISTS(SELECT 1 FROM finance.dossier_revision dr WHERE (dr.tenant_id,dr.company_id,dr.id,dr.dossier_id,dr.number)=(w.tenant_id,w.company_id,w.revision_id,w.dossier_id,d.revision)) AND EXISTS(SELECT 1 FROM finance.check_run cr WHERE (cr.tenant_id,cr.company_id,cr.id,cr.input_hash,cr.dossier_version)=(w.tenant_id,w.company_id,w.run_id,w.input_hash,d.version) AND NOT EXISTS(SELECT 1 FROM finance.check_run newer WHERE (newer.tenant_id,newer.company_id,newer.dossier_id,newer.revision_id,newer.dossier_version)=(cr.tenant_id,cr.company_id,cr.dossier_id,cr.revision_id,cr.dossier_version) AND (newer.created_at,newer.id)>(cr.created_at,cr.id))) FOR UPDATE OF w")
         .bind(t).bind(c).bind(waiver).bind(dossier).bind(expected).fetch_optional(&mut *tx).await?;
     let Some((revision, requester)) = binding else {
@@ -613,7 +616,7 @@ pub async fn decide_waiver(
     Ok(row)
 }
 
-#[derive(serde::Serialize,sqlx::FromRow)]
+#[derive(serde::Serialize, sqlx::FromRow)]
 pub struct Revocation {
     pub id: Uuid,
     pub waiver_id: Uuid,
@@ -625,66 +628,144 @@ pub struct Revocation {
     pub revoked_at: String,
 }
 
-pub async fn revoke_waiver(pool:&sqlx::PgPool,proof:&AuthenticatedCommand,key:&IdempotencyKey,dossier:Uuid,waiver:Uuid,reason:&str,evidence:&[Uuid])->Result<Revocation,Error>{
-    evidence_reason(reason,evidence)?;
-    if dossier.is_nil()||waiver.is_nil()||evidence.iter().any(Uuid::is_nil){return Err(Error::InvalidInput);}
-    let version=i64::from(proof.context().expected_version.ok_or(Error::InvalidInput)?);
-    let (t,c,a)=binding(proof)?;
-    let mut tx=scoped_transaction(pool,proof.context()).await?;
-    require_role(&mut tx,proof.context(),Role::FinanceApprover).await.map_err(grant)?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
-    let cmd:Uuid=proof.context().command.into();
-    let corr:Uuid=proof.context().correlation.into();
-    let id:Uuid=sqlx::query_scalar("SELECT finance.runtime_revoke_waiver($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)")
-        .bind(t).bind(c).bind(a).bind(dossier).bind(waiver).bind(version).bind(key.as_str()).bind(reason).bind(evidence).bind(cmd).bind(corr)
-        .fetch_one(&mut *tx).await.map_err(|e|match e.as_database_error().and_then(|db|db.code()).as_deref(){
-          Some("42501")=>Error::Forbidden,Some("22023")=>Error::InvalidInput,Some("23514"|"23505")=>Error::Conflict,_=>Error::Database(e),
-        })?;
+pub async fn revoke_waiver(
+    pool: &sqlx::PgPool,
+    proof: &AuthenticatedCommand,
+    key: &IdempotencyKey,
+    dossier: Uuid,
+    waiver: Uuid,
+    reason: &str,
+    evidence: &[Uuid],
+) -> Result<Revocation, Error> {
+    evidence_reason(reason, evidence)?;
+    if dossier.is_nil() || waiver.is_nil() || evidence.iter().any(Uuid::is_nil) {
+        return Err(Error::InvalidInput);
+    }
+    let version = i64::from(
+        proof
+            .context()
+            .expected_version
+            .ok_or(Error::InvalidInput)?,
+    );
+    let (t, c, a) = binding(proof)?;
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    require_role(&mut tx, proof.context(), Role::FinanceApprover)
+        .await
+        .map_err(grant)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let cmd: Uuid = proof.context().command.into();
+    let corr: Uuid = proof.context().correlation.into();
+    let id: Uuid = sqlx::query_scalar(
+        "SELECT finance.runtime_revoke_waiver($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+    )
+    .bind(t)
+    .bind(c)
+    .bind(a)
+    .bind(dossier)
+    .bind(waiver)
+    .bind(version)
+    .bind(key.as_str())
+    .bind(reason)
+    .bind(evidence)
+    .bind(cmd)
+    .bind(corr)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(
+        |e| match e.as_database_error().and_then(|db| db.code()).as_deref() {
+            Some("42501") => Error::Forbidden,
+            Some("22023") => Error::InvalidInput,
+            Some("23514" | "23505") => Error::Conflict,
+            _ => Error::Database(e),
+        },
+    )?;
     let row=sqlx::query_as::<_,Revocation>("SELECT id,waiver_id,dossier_id,actor_id,expected_version,reason,evidence_ids,to_char(revoked_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS revoked_at FROM finance.waiver_revocation WHERE (tenant_id,company_id,id,waiver_id,dossier_id,actor_id)=($1,$2,$3,$4,$5,$6)")
         .bind(t).bind(c).bind(id).bind(waiver).bind(dossier).bind(a).fetch_one(&mut *tx).await?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
     tx.commit().await?;
     Ok(row)
 }
 
 pub async fn review_escalation(
-    pool:&sqlx::PgPool,proof:&AuthenticatedCommand,key:&IdempotencyKey,risk:Uuid,reason:&str,evidence:&[Uuid],
-)->Result<Uuid,Error>{
-    evidence_reason(reason,evidence)?;
-    if risk.is_nil()||evidence.is_empty()||evidence.iter().any(Uuid::is_nil){return Err(Error::InvalidInput);}
-    let (t,c,a)=binding(proof)?;
-    let mut tx=scoped_transaction(pool,proof.context()).await?;
-    require_role(&mut tx,proof.context(),Role::FinanceApprover).await.map_err(grant)?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
-    let cmd:Uuid=proof.context().command.into();
-    let corr:Uuid=proof.context().correlation.into();
-    let id:Uuid=sqlx::query_scalar("SELECT finance.runtime_review_escalation($1,$2,$3,$4,$5,$6,$7,$8,$9)")
-        .bind(t).bind(c).bind(a).bind(risk).bind(key.as_str()).bind(reason).bind(evidence).bind(cmd).bind(corr)
-        .fetch_one(&mut *tx).await.map_err(|e|match e.as_database_error().and_then(|db|db.code()).as_deref(){
-            Some("42501")=>Error::Forbidden,Some("22023")=>Error::InvalidInput,Some("23514"|"23505")=>Error::Conflict,_=>Error::Database(e),
-        })?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
+    pool: &sqlx::PgPool,
+    proof: &AuthenticatedCommand,
+    key: &IdempotencyKey,
+    risk: Uuid,
+    reason: &str,
+    evidence: &[Uuid],
+) -> Result<Uuid, Error> {
+    evidence_reason(reason, evidence)?;
+    if risk.is_nil() || evidence.is_empty() || evidence.iter().any(Uuid::is_nil) {
+        return Err(Error::InvalidInput);
+    }
+    let (t, c, a) = binding(proof)?;
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    require_role(&mut tx, proof.context(), Role::FinanceApprover)
+        .await
+        .map_err(grant)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let cmd: Uuid = proof.context().command.into();
+    let corr: Uuid = proof.context().correlation.into();
+    let id: Uuid =
+        sqlx::query_scalar("SELECT finance.runtime_review_escalation($1,$2,$3,$4,$5,$6,$7,$8,$9)")
+            .bind(t)
+            .bind(c)
+            .bind(a)
+            .bind(risk)
+            .bind(key.as_str())
+            .bind(reason)
+            .bind(evidence)
+            .bind(cmd)
+            .bind(corr)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(
+                |e| match e.as_database_error().and_then(|db| db.code()).as_deref() {
+                    Some("42501") => Error::Forbidden,
+                    Some("22023") => Error::InvalidInput,
+                    Some("23514" | "23505") => Error::Conflict,
+                    _ => Error::Database(e),
+                },
+            )?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
     tx.commit().await?;
     Ok(id)
 }
 
-#[derive(serde::Serialize,sqlx::FromRow)]
-pub struct EscalationItem{
-    pub id:Uuid,
-    pub code:String,
-    pub severity:String,
-    pub evidence_ids:Vec<Uuid>,
-    pub reviewed:bool,
+#[derive(serde::Serialize, sqlx::FromRow)]
+pub struct EscalationItem {
+    pub id: Uuid,
+    pub code: String,
+    pub severity: String,
+    pub evidence_ids: Vec<Uuid>,
+    pub reviewed: bool,
 }
-pub async fn escalation_queue(pool:&sqlx::PgPool,proof:&AuthenticatedCommand,after:Option<Uuid>,limit:i32)->Result<Vec<EscalationItem>,Error>{
-    if !(1..=100).contains(&limit){return Err(Error::InvalidInput);}
-    let(t,c,a)=binding(proof)?;
-    let mut tx=scoped_transaction(pool,proof.context()).await?;
-    require_role(&mut tx,proof.context(),Role::FinanceApprover).await.map_err(grant)?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
-    let rows=sqlx::query_as::<_,EscalationItem>("SELECT * FROM finance.runtime_escalation_queue($1,$2,$3,$4,$5)")
-        .bind(t).bind(c).bind(a).bind(after).bind(limit).fetch_all(&mut *tx).await?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
+pub async fn escalation_queue(
+    pool: &sqlx::PgPool,
+    proof: &AuthenticatedCommand,
+    after: Option<Uuid>,
+    limit: i32,
+) -> Result<Vec<EscalationItem>, Error> {
+    if !(1..=100).contains(&limit) {
+        return Err(Error::InvalidInput);
+    }
+    let (t, c, a) = binding(proof)?;
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    require_role(&mut tx, proof.context(), Role::FinanceApprover)
+        .await
+        .map_err(grant)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let rows = sqlx::query_as::<_, EscalationItem>(
+        "SELECT * FROM finance.runtime_escalation_queue($1,$2,$3,$4,$5)",
+    )
+    .bind(t)
+    .bind(c)
+    .bind(a)
+    .bind(after)
+    .bind(limit)
+    .fetch_all(&mut *tx)
+    .await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
     tx.commit().await?;
     Ok(rows)
 }

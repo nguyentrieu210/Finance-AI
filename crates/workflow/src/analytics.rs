@@ -218,25 +218,41 @@ pub async fn operational_counts(
     Ok(counts)
 }
 
-#[derive(Clone,Debug,Eq,PartialEq,serde::Serialize,sqlx::FromRow)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, sqlx::FromRow)]
 pub struct ReviewPeriod {
-    pub accepted_cases:i64,
-    pub returned_cases:i64,
-    pub accepted_without_recorded_return:i64,
-    pub accepted_after_recorded_return:i64,
+    pub accepted_cases: i64,
+    pub returned_cases: i64,
+    pub accepted_without_recorded_return: i64,
+    pub accepted_after_recorded_return: i64,
 }
 
 /// Report recorded decisions in [start,end). Does not infer complete
 /// historical first-pass KPI or actual working time.
-pub async fn company_review_period(pool:&PgPool,proof:&AuthenticatedCommand,start:chrono::DateTime<chrono::Utc>,end:chrono::DateTime<chrono::Utc>)->Result<ReviewPeriod,Error>{
-    if start>=end||end-start>chrono::Duration::days(366){return Err(Error::InvalidInput);}
-    let ctx=proof.context();
-    let ResourceScope::Company(scope)=ctx.scope else{return Err(Error::Forbidden);};
-    let Principal::User(actor)=ctx.actor else{return Err(Error::Forbidden);};
-    let (t,c,a):(Uuid,Uuid,Uuid)=(scope.tenant.into(),scope.company.into(),actor.into());
-    let mut tx=scoped_transaction(pool,ctx).await?;
-    require_role(&mut tx,ctx,Role::Auditor).await.map_err(|e|match e{GrantError::Forbidden=>Error::Forbidden,GrantError::Database(e)=>Error::Database(e)})?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
+pub async fn company_review_period(
+    pool: &PgPool,
+    proof: &AuthenticatedCommand,
+    start: chrono::DateTime<chrono::Utc>,
+    end: chrono::DateTime<chrono::Utc>,
+) -> Result<ReviewPeriod, Error> {
+    if start >= end || end - start > chrono::Duration::days(366) {
+        return Err(Error::InvalidInput);
+    }
+    let ctx = proof.context();
+    let ResourceScope::Company(scope) = ctx.scope else {
+        return Err(Error::Forbidden);
+    };
+    let Principal::User(actor) = ctx.actor else {
+        return Err(Error::Forbidden);
+    };
+    let (t, c, a): (Uuid, Uuid, Uuid) = (scope.tenant.into(), scope.company.into(), actor.into());
+    let mut tx = scoped_transaction(pool, ctx).await?;
+    require_role(&mut tx, ctx, Role::Auditor)
+        .await
+        .map_err(|e| match e {
+            GrantError::Forbidden => Error::Forbidden,
+            GrantError::Database(e) => Error::Database(e),
+        })?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
     let report=sqlx::query_as::<_,ReviewPeriod>("SELECT * FROM finance.runtime_company_review_period($1,$2,$3,$4::text::timestamptz,$5::text::timestamptz)")
         .bind(t).bind(c).bind(a).bind(start.to_rfc3339()).bind(end.to_rfc3339()).fetch_one(&mut *tx).await
         .map_err(|e|match e.as_database_error().and_then(|db|db.code()).as_deref(){Some("42501")=>Error::Forbidden,Some("22023")=>Error::InvalidInput,_=>Error::Database(e)})?;
@@ -248,205 +264,435 @@ pub async fn company_review_period(pool:&PgPool,proof:&AuthenticatedCommand,star
     Ok(report)
 }
 
-pub async fn company_operations(pool:&PgPool,proof:&AuthenticatedCommand)->Result<serde_json::Value,Error>{
-    let ctx=proof.context();
-    let ResourceScope::Company(scope)=ctx.scope else{return Err(Error::Forbidden);};
-    let Principal::User(actor)=ctx.actor else{return Err(Error::Forbidden);};
-    let(t,c,a):(Uuid,Uuid,Uuid)=(scope.tenant.into(),scope.company.into(),actor.into());
-    let mut tx=scoped_transaction(pool,ctx).await?;
-    require_role(&mut tx,ctx,Role::Auditor).await.map_err(|e|match e{GrantError::Forbidden=>Error::Forbidden,GrantError::Database(e)=>Error::Database(e)})?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
-    let report:serde_json::Value=sqlx::query_scalar("SELECT finance.runtime_company_operations($1,$2,$3)")
-        .bind(t).bind(c).bind(a).fetch_one(&mut *tx).await?;
-    let cmd:Uuid=ctx.command.into();let corr:Uuid=ctx.correlation.into();
+pub async fn company_operations(
+    pool: &PgPool,
+    proof: &AuthenticatedCommand,
+) -> Result<serde_json::Value, Error> {
+    let ctx = proof.context();
+    let ResourceScope::Company(scope) = ctx.scope else {
+        return Err(Error::Forbidden);
+    };
+    let Principal::User(actor) = ctx.actor else {
+        return Err(Error::Forbidden);
+    };
+    let (t, c, a): (Uuid, Uuid, Uuid) = (scope.tenant.into(), scope.company.into(), actor.into());
+    let mut tx = scoped_transaction(pool, ctx).await?;
+    require_role(&mut tx, ctx, Role::Auditor)
+        .await
+        .map_err(|e| match e {
+            GrantError::Forbidden => Error::Forbidden,
+            GrantError::Database(e) => Error::Database(e),
+        })?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let report: serde_json::Value =
+        sqlx::query_scalar("SELECT finance.runtime_company_operations($1,$2,$3)")
+            .bind(t)
+            .bind(c)
+            .bind(a)
+            .fetch_one(&mut *tx)
+            .await?;
+    let cmd: Uuid = ctx.command.into();
+    let corr: Uuid = ctx.correlation.into();
     sqlx::query("INSERT INTO finance.audit_event(tenant_id,company_id,id,actor_id,command_id,correlation_id,resource_id,action) VALUES($1,$2,$3,$4,$3,$5,$2,'AUDIT_READ')")
         .bind(t).bind(c).bind(cmd).bind(a).bind(corr).execute(&mut *tx).await?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
     tx.commit().await?;
     Ok(report)
 }
 
 pub struct PeriodExport {
-    pub receipt:Uuid,
-    pub sha256:String,
-    pub csv:String,
+    pub receipt: Uuid,
+    pub sha256: String,
+    pub csv: String,
 }
-fn period_csv(start:chrono::DateTime<chrono::Utc>,end:chrono::DateTime<chrono::Utc>,report:&ReviewPeriod)->Result<String,Error>{
-    let rows=[
-        ("accepted_cases",report.accepted_cases),("returned_cases",report.returned_cases),
-        ("accepted_without_recorded_return",report.accepted_without_recorded_return),
-        ("accepted_after_recorded_return",report.accepted_after_recorded_return),
+fn period_csv(
+    start: chrono::DateTime<chrono::Utc>,
+    end: chrono::DateTime<chrono::Utc>,
+    report: &ReviewPeriod,
+) -> Result<String, Error> {
+    let rows = [
+        ("accepted_cases", report.accepted_cases),
+        ("returned_cases", report.returned_cases),
+        (
+            "accepted_without_recorded_return",
+            report.accepted_without_recorded_return,
+        ),
+        (
+            "accepted_after_recorded_return",
+            report.accepted_after_recorded_return,
+        ),
     ];
-    if rows.iter().any(|(_,n)|*n<0)||report.accepted_without_recorded_return.checked_add(report.accepted_after_recorded_return)!=Some(report.accepted_cases){
+    if rows.iter().any(|(_, n)| *n < 0)
+        || report
+            .accepted_without_recorded_return
+            .checked_add(report.accepted_after_recorded_return)
+            != Some(report.accepted_cases)
+    {
         return Err(Error::Conflict);
     }
     // Only constant ASCII metric names, canonical UTC timestamps and nonnegative
     // integers. No user-provided strings or raw PII enter the CSV.
-    let mut csv=String::from("definition,start_utc,end_exclusive_utc,metric,count\r\n");
-    for (name,value) in rows{
+    let mut csv = String::from("definition,start_utc,end_exclusive_utc,metric,count\r\n");
+    for (name, value) in rows {
         use std::fmt::Write;
-        write!(csv,"recorded_review_decisions_v1,{},{},{},{}\r\n",start.to_rfc3339(),end.to_rfc3339(),name,value).map_err(|_|Error::Conflict)?;
+        write!(
+            csv,
+            "recorded_review_decisions_v1,{},{},{},{}\r\n",
+            start.to_rfc3339(),
+            end.to_rfc3339(),
+            name,
+            value
+        )
+        .map_err(|_| Error::Conflict)?;
     }
     Ok(csv)
 }
-pub async fn export_company_review_period(pool:&PgPool,proof:&AuthenticatedCommand,start:chrono::DateTime<chrono::Utc>,end:chrono::DateTime<chrono::Utc>)->Result<PeriodExport,Error>{
-    use sha2::{Sha256,Digest};
-    if start>=end||end-start>chrono::Duration::days(366){return Err(Error::InvalidInput);}
-    let ctx=proof.context();
-    let ResourceScope::Company(scope)=ctx.scope else{return Err(Error::Forbidden);};
-    let Principal::User(actor)=ctx.actor else{return Err(Error::Forbidden);};
-    let(t,c,a):(Uuid,Uuid,Uuid)=(scope.tenant.into(),scope.company.into(),actor.into());
-    let mut tx=scoped_transaction(pool,ctx).await?;
-    require_role(&mut tx,ctx,Role::Auditor).await.map_err(|e|match e{GrantError::Forbidden=>Error::Forbidden,GrantError::Database(e)=>Error::Database(e)})?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
+pub async fn export_company_review_period(
+    pool: &PgPool,
+    proof: &AuthenticatedCommand,
+    start: chrono::DateTime<chrono::Utc>,
+    end: chrono::DateTime<chrono::Utc>,
+) -> Result<PeriodExport, Error> {
+    use sha2::{Digest, Sha256};
+    if start >= end || end - start > chrono::Duration::days(366) {
+        return Err(Error::InvalidInput);
+    }
+    let ctx = proof.context();
+    let ResourceScope::Company(scope) = ctx.scope else {
+        return Err(Error::Forbidden);
+    };
+    let Principal::User(actor) = ctx.actor else {
+        return Err(Error::Forbidden);
+    };
+    let (t, c, a): (Uuid, Uuid, Uuid) = (scope.tenant.into(), scope.company.into(), actor.into());
+    let mut tx = scoped_transaction(pool, ctx).await?;
+    require_role(&mut tx, ctx, Role::Auditor)
+        .await
+        .map_err(|e| match e {
+            GrantError::Forbidden => Error::Forbidden,
+            GrantError::Database(e) => Error::Database(e),
+        })?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
     let report=sqlx::query_as::<_,ReviewPeriod>("SELECT * FROM finance.runtime_company_review_period($1,$2,$3,$4::text::timestamptz,$5::text::timestamptz)")
         .bind(t).bind(c).bind(a).bind(start.to_rfc3339()).bind(end.to_rfc3339()).fetch_one(&mut *tx).await?;
-    let csv=period_csv(start,end,&report)?;
-    let digest=Sha256::digest(csv.as_bytes());
-    let cmd:Uuid=ctx.command.into();let corr:Uuid=ctx.correlation.into();
+    let csv = period_csv(start, end, &report)?;
+    let digest = Sha256::digest(csv.as_bytes());
+    let cmd: Uuid = ctx.command.into();
+    let corr: Uuid = ctx.correlation.into();
     sqlx::query("INSERT INTO finance.audit_event(tenant_id,company_id,id,actor_id,command_id,correlation_id,resource_id,action) VALUES($1,$2,$3,$4,$3,$5,$2,'KPI_EXPORTED')")
         .bind(t).bind(c).bind(cmd).bind(a).bind(corr).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO finance.kpi_export_receipt(tenant_id,company_id,id,actor_id,start_at,end_exclusive,definition,counts,content_digest) VALUES($1,$2,$3,$4,$5::text::timestamptz,$6::text::timestamptz,'recorded_review_decisions_v1',$7,$8)")
         .bind(t).bind(c).bind(cmd).bind(a).bind(start.to_rfc3339()).bind(end.to_rfc3339())
         .bind(serde_json::to_value(report).map_err(|_|Error::Conflict)?).bind(digest.as_slice()).execute(&mut *tx).await?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
     tx.commit().await?;
-    Ok(PeriodExport{receipt:cmd,sha256:format!("{digest:x}"),csv})
+    Ok(PeriodExport {
+        receipt: cmd,
+        sha256: format!("{digest:x}"),
+        csv,
+    })
 }
 #[cfg(test)]
-mod period_export_tests{
+mod period_export_tests {
     use super::*;
     #[test]
-    fn stable_numeric_csv_and_invalid_counts(){
-        let start=chrono::DateTime::<chrono::Utc>::from_timestamp(1000,0).unwrap();
-        let end=chrono::DateTime::<chrono::Utc>::from_timestamp(2000,0).unwrap();
-        let mut counts=ReviewPeriod{accepted_cases:3,returned_cases:2,accepted_without_recorded_return:1,accepted_after_recorded_return:2};
-        let csv=period_csv(start,end,&counts).unwrap();
-        assert_eq!(csv.lines().count(),5);
+    fn stable_numeric_csv_and_invalid_counts() {
+        let start = chrono::DateTime::<chrono::Utc>::from_timestamp(1000, 0).unwrap();
+        let end = chrono::DateTime::<chrono::Utc>::from_timestamp(2000, 0).unwrap();
+        let mut counts = ReviewPeriod {
+            accepted_cases: 3,
+            returned_cases: 2,
+            accepted_without_recorded_return: 1,
+            accepted_after_recorded_return: 2,
+        };
+        let csv = period_csv(start, end, &counts).unwrap();
+        assert_eq!(csv.lines().count(), 5);
         assert!(csv.contains(",accepted_cases,3\r\n"));
         assert!(!csv.contains('='));
-        counts.accepted_after_recorded_return=3;
-        assert!(period_csv(start,end,&counts).is_err());
+        counts.accepted_after_recorded_return = 3;
+        assert!(period_csv(start, end, &counts).is_err());
     }
 }
 
-#[derive(Clone,Debug,Eq,PartialEq,serde::Serialize,sqlx::FromRow)]
-pub struct AttributionRow{
-    pub group_key:String,pub department_code:Option<String>,pub review_episodes:i64,
-    pub distinct_cases:i64,pub accepted_episodes:i64,pub returned_episodes:i64,
-    pub elapsed_review_seconds:i64,pub measured_episodes:i64,
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, sqlx::FromRow)]
+pub struct AttributionRow {
+    pub group_key: String,
+    pub department_code: Option<String>,
+    pub review_episodes: i64,
+    pub distinct_cases: i64,
+    pub accepted_episodes: i64,
+    pub returned_episodes: i64,
+    pub elapsed_review_seconds: i64,
+    pub measured_episodes: i64,
 }
-pub async fn review_attribution_period(pool:&PgPool,proof:&AuthenticatedCommand,start:chrono::DateTime<chrono::Utc>,end:chrono::DateTime<chrono::Utc>,dimension:&str,after:Option<&str>,limit:i32)->Result<Vec<AttributionRow>,Error>{
-    if start>=end||end-start>chrono::Duration::days(366)||!matches!(dimension,"reviewer"|"department")||!(1..=100).contains(&limit)||after.is_some_and(|v|v.len()>64){return Err(Error::InvalidInput);}
-    let ctx=proof.context();
-    let ResourceScope::Company(scope)=ctx.scope else{return Err(Error::Forbidden);};
-    let Principal::User(actor)=ctx.actor else{return Err(Error::Forbidden);};
-    let(t,c,a):(Uuid,Uuid,Uuid)=(scope.tenant.into(),scope.company.into(),actor.into());
-    let mut tx=scoped_transaction(pool,ctx).await?;
-    require_role(&mut tx,ctx,Role::Auditor).await.map_err(|e|match e{GrantError::Forbidden=>Error::Forbidden,GrantError::Database(e)=>Error::Database(e)})?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
+pub async fn review_attribution_period(
+    pool: &PgPool,
+    proof: &AuthenticatedCommand,
+    start: chrono::DateTime<chrono::Utc>,
+    end: chrono::DateTime<chrono::Utc>,
+    dimension: &str,
+    after: Option<&str>,
+    limit: i32,
+) -> Result<Vec<AttributionRow>, Error> {
+    if start >= end
+        || end - start > chrono::Duration::days(366)
+        || !matches!(dimension, "reviewer" | "department")
+        || !(1..=100).contains(&limit)
+        || after.is_some_and(|v| v.len() > 64)
+    {
+        return Err(Error::InvalidInput);
+    }
+    let ctx = proof.context();
+    let ResourceScope::Company(scope) = ctx.scope else {
+        return Err(Error::Forbidden);
+    };
+    let Principal::User(actor) = ctx.actor else {
+        return Err(Error::Forbidden);
+    };
+    let (t, c, a): (Uuid, Uuid, Uuid) = (scope.tenant.into(), scope.company.into(), actor.into());
+    let mut tx = scoped_transaction(pool, ctx).await?;
+    require_role(&mut tx, ctx, Role::Auditor)
+        .await
+        .map_err(|e| match e {
+            GrantError::Forbidden => Error::Forbidden,
+            GrantError::Database(e) => Error::Database(e),
+        })?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
     let rows=sqlx::query_as::<_,AttributionRow>("SELECT * FROM finance.runtime_review_attribution_period($1,$2,$3,$4::text::timestamptz,$5::text::timestamptz,$6,$7,$8)")
         .bind(t).bind(c).bind(a).bind(start.to_rfc3339()).bind(end.to_rfc3339()).bind(dimension).bind(after).bind(limit)
         .fetch_all(&mut *tx).await.map_err(|e|match e.as_database_error().and_then(|db|db.code()).as_deref(){Some("42501")=>Error::Forbidden,Some("22023")=>Error::InvalidInput,_=>Error::Database(e)})?;
-    let cmd:Uuid=ctx.command.into();let corr:Uuid=ctx.correlation.into();
+    let cmd: Uuid = ctx.command.into();
+    let corr: Uuid = ctx.correlation.into();
     sqlx::query("INSERT INTO finance.audit_event(tenant_id,company_id,id,actor_id,command_id,correlation_id,resource_id,action) VALUES($1,$2,$3,$4,$3,$5,$2,'AUDIT_READ')")
         .bind(t).bind(c).bind(cmd).bind(a).bind(corr).execute(&mut *tx).await?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
     tx.commit().await?;
     Ok(rows)
 }
 
-pub async fn processing_period(pool:&PgPool,proof:&AuthenticatedCommand,start:chrono::DateTime<chrono::Utc>,end:chrono::DateTime<chrono::Utc>)->Result<serde_json::Value,Error>{
-    if start>=end||end-start>chrono::Duration::days(366){return Err(Error::InvalidInput);}
-    let ctx=proof.context();
-    let ResourceScope::Company(scope)=ctx.scope else{return Err(Error::Forbidden);};
-    let Principal::User(actor)=ctx.actor else{return Err(Error::Forbidden);};
-    let(t,c,a):(Uuid,Uuid,Uuid)=(scope.tenant.into(),scope.company.into(),actor.into());
-    let mut tx=scoped_transaction(pool,ctx).await?;
-    require_role(&mut tx,ctx,Role::Auditor).await.map_err(|e|match e{GrantError::Forbidden=>Error::Forbidden,GrantError::Database(e)=>Error::Database(e)})?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
+pub async fn processing_period(
+    pool: &PgPool,
+    proof: &AuthenticatedCommand,
+    start: chrono::DateTime<chrono::Utc>,
+    end: chrono::DateTime<chrono::Utc>,
+) -> Result<serde_json::Value, Error> {
+    if start >= end || end - start > chrono::Duration::days(366) {
+        return Err(Error::InvalidInput);
+    }
+    let ctx = proof.context();
+    let ResourceScope::Company(scope) = ctx.scope else {
+        return Err(Error::Forbidden);
+    };
+    let Principal::User(actor) = ctx.actor else {
+        return Err(Error::Forbidden);
+    };
+    let (t, c, a): (Uuid, Uuid, Uuid) = (scope.tenant.into(), scope.company.into(), actor.into());
+    let mut tx = scoped_transaction(pool, ctx).await?;
+    require_role(&mut tx, ctx, Role::Auditor)
+        .await
+        .map_err(|e| match e {
+            GrantError::Forbidden => Error::Forbidden,
+            GrantError::Database(e) => Error::Database(e),
+        })?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
     let report:serde_json::Value=sqlx::query_scalar("SELECT finance.runtime_processing_period($1,$2,$3,$4::text::timestamptz,$5::text::timestamptz)")
         .bind(t).bind(c).bind(a).bind(start.to_rfc3339()).bind(end.to_rfc3339()).fetch_one(&mut *tx).await.map_err(|e|match e.as_database_error().and_then(|db|db.code()).as_deref(){Some("42501")=>Error::Forbidden,Some("22023")=>Error::InvalidInput,_=>Error::Database(e)})?;
-    let cmd:Uuid=ctx.command.into();let corr:Uuid=ctx.correlation.into();
+    let cmd: Uuid = ctx.command.into();
+    let corr: Uuid = ctx.correlation.into();
     sqlx::query("INSERT INTO finance.audit_event(tenant_id,company_id,id,actor_id,command_id,correlation_id,resource_id,action) VALUES($1,$2,$3,$4,$3,$5,$2,'AUDIT_READ')")
         .bind(t).bind(c).bind(cmd).bind(a).bind(corr).execute(&mut *tx).await?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
     tx.commit().await?;
     Ok(report)
 }
 
-#[derive(serde::Serialize,sqlx::FromRow)]
-pub struct ReturnCategory{pub category:String,pub episodes:i64,pub distinct_cases:i64}
-pub async fn return_categories(pool:&PgPool,proof:&AuthenticatedCommand,start:chrono::DateTime<chrono::Utc>,end:chrono::DateTime<chrono::Utc>)->Result<Vec<ReturnCategory>,Error>{
-    if start>=end||end-start>chrono::Duration::days(366){return Err(Error::InvalidInput);}
-    let ctx=proof.context();
-    let ResourceScope::Company(scope)=ctx.scope else{return Err(Error::Forbidden);};
-    let Principal::User(actor)=ctx.actor else{return Err(Error::Forbidden);};
-    let(t,c,a):(Uuid,Uuid,Uuid)=(scope.tenant.into(),scope.company.into(),actor.into());
-    let mut tx=scoped_transaction(pool,ctx).await?;
-    require_role(&mut tx,ctx,Role::Auditor).await.map_err(|e|match e{GrantError::Forbidden=>Error::Forbidden,GrantError::Database(e)=>Error::Database(e)})?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
+#[derive(serde::Serialize, sqlx::FromRow)]
+pub struct ReturnCategory {
+    pub category: String,
+    pub episodes: i64,
+    pub distinct_cases: i64,
+}
+pub async fn return_categories(
+    pool: &PgPool,
+    proof: &AuthenticatedCommand,
+    start: chrono::DateTime<chrono::Utc>,
+    end: chrono::DateTime<chrono::Utc>,
+) -> Result<Vec<ReturnCategory>, Error> {
+    if start >= end || end - start > chrono::Duration::days(366) {
+        return Err(Error::InvalidInput);
+    }
+    let ctx = proof.context();
+    let ResourceScope::Company(scope) = ctx.scope else {
+        return Err(Error::Forbidden);
+    };
+    let Principal::User(actor) = ctx.actor else {
+        return Err(Error::Forbidden);
+    };
+    let (t, c, a): (Uuid, Uuid, Uuid) = (scope.tenant.into(), scope.company.into(), actor.into());
+    let mut tx = scoped_transaction(pool, ctx).await?;
+    require_role(&mut tx, ctx, Role::Auditor)
+        .await
+        .map_err(|e| match e {
+            GrantError::Forbidden => Error::Forbidden,
+            GrantError::Database(e) => Error::Database(e),
+        })?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
     let report=sqlx::query_as::<_,ReturnCategory>("SELECT * FROM finance.runtime_return_categories($1,$2,$3,$4::text::timestamptz,$5::text::timestamptz)")
         .bind(t).bind(c).bind(a).bind(start.to_rfc3339()).bind(end.to_rfc3339()).fetch_all(&mut *tx).await.map_err(|e|match e.as_database_error().and_then(|db|db.code()).as_deref(){Some("42501")=>Error::Forbidden,Some("22023")=>Error::InvalidInput,_=>Error::Database(e)})?;
-    let cmd:Uuid=ctx.command.into();let corr:Uuid=ctx.correlation.into();
+    let cmd: Uuid = ctx.command.into();
+    let corr: Uuid = ctx.correlation.into();
     sqlx::query("INSERT INTO finance.audit_event(tenant_id,company_id,id,actor_id,command_id,correlation_id,resource_id,action) VALUES($1,$2,$3,$4,$3,$5,$2,'AUDIT_READ')")
         .bind(t).bind(c).bind(cmd).bind(a).bind(corr).execute(&mut *tx).await?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
     tx.commit().await?;
     Ok(report)
 }
 
-pub async fn classify_return(pool:&PgPool,proof:&AuthenticatedCommand,review:Uuid,category:&str)->Result<Uuid,Error>{
-    if review.is_nil()||!matches!(category,"MISSING_DOCUMENT"|"DATA_MISMATCH"|"POLICY_REQUIREMENT"|"FINANCIAL_CONTROL"|"EXTERNAL_RECONCILIATION"|"OTHER"){return Err(Error::InvalidInput);}
-    let ctx=proof.context();
-    let ResourceScope::Company(scope)=ctx.scope else{return Err(Error::Forbidden);};
-    let Principal::User(actor)=ctx.actor else{return Err(Error::Forbidden);};
-    let(t,c,a):(Uuid,Uuid,Uuid)=(scope.tenant.into(),scope.company.into(),actor.into());
-    let mut tx=scoped_transaction(pool,ctx).await?;
-    require_role(&mut tx,ctx,Role::Accountant).await.map_err(|e|match e{GrantError::Forbidden=>Error::Forbidden,GrantError::Database(e)=>Error::Database(e)})?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
-    let cmd:Uuid=ctx.command.into();let corr:Uuid=ctx.correlation.into();
-    let receipt:Uuid=sqlx::query_scalar("SELECT finance.runtime_classify_review_return($1,$2,$3,$4,$5,$6,$7)")
-        .bind(t).bind(c).bind(a).bind(review).bind(category).bind(cmd).bind(corr).fetch_one(&mut *tx).await
-        .map_err(|e|match e.as_database_error().and_then(|db|db.code()).as_deref(){Some("42501")=>Error::Forbidden,Some("22023")=>Error::InvalidInput,Some("23514")=>Error::Conflict,_=>Error::Database(e)})?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
+pub async fn classify_return(
+    pool: &PgPool,
+    proof: &AuthenticatedCommand,
+    review: Uuid,
+    category: &str,
+) -> Result<Uuid, Error> {
+    if review.is_nil()
+        || !matches!(
+            category,
+            "MISSING_DOCUMENT"
+                | "DATA_MISMATCH"
+                | "POLICY_REQUIREMENT"
+                | "FINANCIAL_CONTROL"
+                | "EXTERNAL_RECONCILIATION"
+                | "OTHER"
+        )
+    {
+        return Err(Error::InvalidInput);
+    }
+    let ctx = proof.context();
+    let ResourceScope::Company(scope) = ctx.scope else {
+        return Err(Error::Forbidden);
+    };
+    let Principal::User(actor) = ctx.actor else {
+        return Err(Error::Forbidden);
+    };
+    let (t, c, a): (Uuid, Uuid, Uuid) = (scope.tenant.into(), scope.company.into(), actor.into());
+    let mut tx = scoped_transaction(pool, ctx).await?;
+    require_role(&mut tx, ctx, Role::Accountant)
+        .await
+        .map_err(|e| match e {
+            GrantError::Forbidden => Error::Forbidden,
+            GrantError::Database(e) => Error::Database(e),
+        })?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let cmd: Uuid = ctx.command.into();
+    let corr: Uuid = ctx.correlation.into();
+    let receipt: Uuid =
+        sqlx::query_scalar("SELECT finance.runtime_classify_review_return($1,$2,$3,$4,$5,$6,$7)")
+            .bind(t)
+            .bind(c)
+            .bind(a)
+            .bind(review)
+            .bind(category)
+            .bind(cmd)
+            .bind(corr)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(
+                |e| match e.as_database_error().and_then(|db| db.code()).as_deref() {
+                    Some("42501") => Error::Forbidden,
+                    Some("22023") => Error::InvalidInput,
+                    Some("23514") => Error::Conflict,
+                    _ => Error::Database(e),
+                },
+            )?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
     tx.commit().await?;
     Ok(receipt)
 }
 
-pub async fn review_work(pool:&PgPool,proof:&AuthenticatedCommand,review:Uuid,session:Uuid,operation:&str)->Result<serde_json::Value,Error>{
-    if review.is_nil()||session.is_nil()||!matches!(operation,"START"|"STOP"){return Err(Error::InvalidInput);}
-    let ctx=proof.context();
-    let ResourceScope::Company(scope)=ctx.scope else{return Err(Error::Forbidden);};
-    let Principal::User(actor)=ctx.actor else{return Err(Error::Forbidden);};
-    let(t,c,a):(Uuid,Uuid,Uuid)=(scope.tenant.into(),scope.company.into(),actor.into());
-    let mut tx=scoped_transaction(pool,ctx).await?;
-    require_role(&mut tx,ctx,Role::Accountant).await.map_err(|e|match e{GrantError::Forbidden=>Error::Forbidden,GrantError::Database(e)=>Error::Database(e)})?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
-    let cmd:Uuid=ctx.command.into();let corr:Uuid=ctx.correlation.into();
-    let receipt:serde_json::Value=sqlx::query_scalar("SELECT finance.runtime_review_work($1,$2,$3,$4,$5,$6,$7,$8)")
-        .bind(t).bind(c).bind(a).bind(review).bind(session).bind(operation).bind(cmd).bind(corr).fetch_one(&mut *tx).await
-        .map_err(|e|match e.as_database_error().and_then(|db|db.code()).as_deref(){Some("42501")=>Error::Forbidden,Some("23514"|"23505")=>Error::Conflict,_=>Error::Database(e)})?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
+pub async fn review_work(
+    pool: &PgPool,
+    proof: &AuthenticatedCommand,
+    review: Uuid,
+    session: Uuid,
+    operation: &str,
+) -> Result<serde_json::Value, Error> {
+    if review.is_nil() || session.is_nil() || !matches!(operation, "START" | "STOP") {
+        return Err(Error::InvalidInput);
+    }
+    let ctx = proof.context();
+    let ResourceScope::Company(scope) = ctx.scope else {
+        return Err(Error::Forbidden);
+    };
+    let Principal::User(actor) = ctx.actor else {
+        return Err(Error::Forbidden);
+    };
+    let (t, c, a): (Uuid, Uuid, Uuid) = (scope.tenant.into(), scope.company.into(), actor.into());
+    let mut tx = scoped_transaction(pool, ctx).await?;
+    require_role(&mut tx, ctx, Role::Accountant)
+        .await
+        .map_err(|e| match e {
+            GrantError::Forbidden => Error::Forbidden,
+            GrantError::Database(e) => Error::Database(e),
+        })?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let cmd: Uuid = ctx.command.into();
+    let corr: Uuid = ctx.correlation.into();
+    let receipt: serde_json::Value =
+        sqlx::query_scalar("SELECT finance.runtime_review_work($1,$2,$3,$4,$5,$6,$7,$8)")
+            .bind(t)
+            .bind(c)
+            .bind(a)
+            .bind(review)
+            .bind(session)
+            .bind(operation)
+            .bind(cmd)
+            .bind(corr)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(
+                |e| match e.as_database_error().and_then(|db| db.code()).as_deref() {
+                    Some("42501") => Error::Forbidden,
+                    Some("23514" | "23505") => Error::Conflict,
+                    _ => Error::Database(e),
+                },
+            )?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
     tx.commit().await?;
     Ok(receipt)
 }
 
-pub async fn control_period(pool:&PgPool,proof:&AuthenticatedCommand,start:chrono::DateTime<chrono::Utc>,end:chrono::DateTime<chrono::Utc>)->Result<serde_json::Value,Error>{
-    if start>=end||end-start>chrono::Duration::days(366){return Err(Error::InvalidInput);}
-    let ctx=proof.context();
-    let ResourceScope::Company(scope)=ctx.scope else{return Err(Error::Forbidden);};
-    let Principal::User(actor)=ctx.actor else{return Err(Error::Forbidden);};
-    let(t,c,a):(Uuid,Uuid,Uuid)=(scope.tenant.into(),scope.company.into(),actor.into());
-    let mut tx=scoped_transaction(pool,ctx).await?;
-    require_role(&mut tx,ctx,Role::Auditor).await.map_err(|e|match e{GrantError::Forbidden=>Error::Forbidden,GrantError::Database(e)=>Error::Database(e)})?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
+pub async fn control_period(
+    pool: &PgPool,
+    proof: &AuthenticatedCommand,
+    start: chrono::DateTime<chrono::Utc>,
+    end: chrono::DateTime<chrono::Utc>,
+) -> Result<serde_json::Value, Error> {
+    if start >= end || end - start > chrono::Duration::days(366) {
+        return Err(Error::InvalidInput);
+    }
+    let ctx = proof.context();
+    let ResourceScope::Company(scope) = ctx.scope else {
+        return Err(Error::Forbidden);
+    };
+    let Principal::User(actor) = ctx.actor else {
+        return Err(Error::Forbidden);
+    };
+    let (t, c, a): (Uuid, Uuid, Uuid) = (scope.tenant.into(), scope.company.into(), actor.into());
+    let mut tx = scoped_transaction(pool, ctx).await?;
+    require_role(&mut tx, ctx, Role::Auditor)
+        .await
+        .map_err(|e| match e {
+            GrantError::Forbidden => Error::Forbidden,
+            GrantError::Database(e) => Error::Database(e),
+        })?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
     let report:serde_json::Value=sqlx::query_scalar("SELECT finance.runtime_control_period($1,$2,$3,$4::text::timestamptz,$5::text::timestamptz)")
         .bind(t).bind(c).bind(a).bind(start.to_rfc3339()).bind(end.to_rfc3339()).fetch_one(&mut *tx).await.map_err(|e|match e.as_database_error().and_then(|db|db.code()).as_deref(){Some("42501")=>Error::Forbidden,Some("22023")=>Error::InvalidInput,_=>Error::Database(e)})?;
-    let cmd:Uuid=ctx.command.into();let corr:Uuid=ctx.correlation.into();
+    let cmd: Uuid = ctx.command.into();
+    let corr: Uuid = ctx.correlation.into();
     sqlx::query("INSERT INTO finance.audit_event(tenant_id,company_id,id,actor_id,command_id,correlation_id,resource_id,action) VALUES($1,$2,$3,$4,$3,$5,$2,'AUDIT_READ')")
         .bind(t).bind(c).bind(cmd).bind(a).bind(corr).execute(&mut *tx).await?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
     tx.commit().await?;
     Ok(report)
 }

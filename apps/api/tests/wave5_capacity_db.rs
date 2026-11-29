@@ -160,16 +160,17 @@ async fn synthetic_capacity_real_database() {
             let mut own_id = None;
             for _ in 0..5 {
                 let start = Instant::now();
-                let (status, page) =
-                    request(&app, "/v1/dossiers?limit=100", Some(&token)).await;
+                let (status, page) = request(&app, "/v1/dossiers?limit=100", Some(&token)).await;
                 reads.push(start.elapsed().as_micros());
                 assert_eq!(status, StatusCode::OK);
                 let items = page["items"].as_array().unwrap();
                 assert_eq!(items.len(), 100);
                 let prefix = format!("W5-{n}-");
-                assert!(items.iter().all(|item| {
-                    item["code"].as_str().unwrap().starts_with(&prefix)
-                }));
+                assert!(
+                    items
+                        .iter()
+                        .all(|item| { item["code"].as_str().unwrap().starts_with(&prefix) })
+                );
                 own_id = Some(items[0]["id"].as_str().unwrap().to_owned());
             }
             let key = format!("wave5-capacity-create-{n}");
