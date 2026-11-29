@@ -1,6 +1,11 @@
 #![forbid(unsafe_code)]
 //! Synthetic-only domain prototype. No authorization, durable mutation or production claim.
 pub mod guidance;
+pub mod ingestion;
+pub mod lexical;
+pub mod proposal;
+pub mod proposal_store;
+pub mod rag;
 pub mod repository;
 use finance_shared::ids::{CompanyScope, ResourceId};
 

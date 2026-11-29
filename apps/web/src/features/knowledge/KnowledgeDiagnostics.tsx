@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { LexicalKnowledge } from './LexicalKnowledge';
 
 type Hit = {
   chunk_id: string;
@@ -27,6 +28,7 @@ export function KnowledgeDiagnostics() {
     const controller = new AbortController();
     abort.current = controller;
     setBusy(true);
+    setHits([]);
     setStatus('Đang chạy retrieval trên policy PUBLISHED...');
     try {
       const params = new URLSearchParams({
@@ -46,13 +48,19 @@ export function KnowledgeDiagnostics() {
           credential.current = '';
           setConnected(false);
         }
+        if (response.status === 409) {
+          setStatus('Xung đột phiên bản chính sách đang hiệu lực; không thể tư vấn.');
+          return;
+        }
         throw new Error(String(response.status));
       }
       const data = await response.json() as Hit[];
       if (!Array.isArray(data)) throw new Error('invalid response');
       setHits(data);
       setConnected(true);
-      setStatus('Kết quả là citation từ clause đã công bố; không phải quyết định AI.');
+      setStatus(data.length === 0
+        ? 'Không có bằng chứng phù hợp từ chính sách đang hiệu lực; không đưa ra kết luận.'
+        : 'Kết quả là trích dẫn từ điều khoản đã công bố; không phải quyết định AI.');
     } catch {
       if (!controller.signal.aborted) {
         setHits([]);
@@ -82,6 +90,7 @@ export function KnowledgeDiagnostics() {
       <button className="primary" disabled={busy || connected || !token.trim()} onClick={() => { credential.current = token.trim(); setToken(''); void search(); }}>Kết nối</button>
       <button disabled={busy} onClick={clear}>Ngắt</button>
     </div>
+    {connected && <LexicalKnowledge token={credential.current}/>}
     <label htmlFor="knowledge-query">Từ khóa synthetic</label>
     <div className="actions">
       <input id="knowledge-query" maxLength={256} value={query} disabled={!connected || busy} onChange={e => setQuery(e.target.value)} />
@@ -89,8 +98,8 @@ export function KnowledgeDiagnostics() {
     </div>
     <p role="status">{status}</p>
     <div className="table-wrap"><table>
-      <thead><tr><th>Clause</th><th>Trang</th><th>Khoảng cách</th><th>Trích dẫn</th></tr></thead>
-      <tbody>{hits.map(hit => <tr key={hit.chunk_id}><td>{hit.clause_id}</td><td>{hit.source_page}</td><td>{hit.distance.toFixed(4)}</td><td>{hit.excerpt}</td></tr>)}</tbody>
+      <thead><tr><th>Phiên bản chính sách</th><th>Điều khoản</th><th>Trang</th><th>SHA-256 nguồn</th><th>Khoảng cách</th><th>Trích dẫn</th></tr></thead>
+      <tbody>{hits.map(hit => <tr key={hit.chunk_id}><td>{hit.policy_id}</td><td>{hit.clause_id}</td><td>{hit.source_page}</td><td title={hit.source_digest}><code>{hit.source_digest.slice(0, 12)}…</code></td><td>{hit.distance.toFixed(4)}</td><td>{hit.excerpt}</td></tr>)}</tbody>
     </table></div>
   </section>;
 }

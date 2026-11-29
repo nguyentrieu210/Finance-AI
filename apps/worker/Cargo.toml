@@ -15,9 +15,10 @@ finance-extraction = { path = "../../crates/extraction" }
 finance-ocr = { path = "../../crates/ocr" }
 finance-shared = { path = "../../crates/shared" }
 finance-templates = { path = "../../crates/templates" }
+rand = "=0.8.5"
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "=0.10.9"
 sqlx.workspace = true
-tokio = { workspace = true, features = ["io-util", "process", "time"] }
+tokio = { workspace = true, features = ["io-util", "io-std", "process", "time"] }
 uuid.workspace = true

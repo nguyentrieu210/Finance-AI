@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 //! Synthetic-only domain prototype. No authorization, durable mutation or production claim.
+pub mod impact;
 pub mod repository;
 
 use chrono::NaiveDate;

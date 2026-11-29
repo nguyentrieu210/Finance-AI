@@ -19,9 +19,14 @@ BEGIN
  PERFORM set_config('finance.company_id',c::text,true);
  PERFORM set_config('finance.actor_id',owner_id::text,true);
  PERFORM finance.prototype_preflight(t,c,d,0,owner_id,check_before,'2027-01-01');
+ -- Unsealed OCR revision must not be allowed to create a scoped snapshot.
+ BEGIN
  INSERT INTO finance.dossier_snapshot(
   tenant_id,company_id,id,dossier_id,revision_id,input_hash,canonical_manifest_hash
  ) VALUES(t,c,'00000000-0000-0000-0000-000000004020',d,rev,decode(repeat('40',32),'hex'),decode(repeat('41',32),'hex'));
+  RAISE EXCEPTION 'snapshot without form pin was accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
  INSERT INTO finance.financial_resource(
   tenant_id,company_id,id,currency,cap,consumed,coverage_complete,fresh_until
  ) VALUES(t,c,'00000000-0000-0000-0000-000000004021','VND',200000,0,true,now()+interval '1 day');
@@ -35,4 +40,17 @@ BEGIN
     AND f.state='CANDIDATE' AND f.normalized_value='125000')
  THEN RAISE EXCEPTION 'actual OCR field identity missing'; END IF;
 END $$;
-SELECT 'PASS: actual OCR revision assigned to independent accountant and baseline preflight sealed';
+-- Historical read-projection fixture only: seeded outside application scope by
+-- the disposable DB migrator. The preceding scoped attempt must be rejected.
+-- No READY command or successful preflight is claimed for this DRAFT dossier.
+INSERT INTO finance.dossier_snapshot(
+ tenant_id,company_id,id,dossier_id,revision_id,input_hash,canonical_manifest_hash
+) VALUES(
+ '00000000-0000-0000-0000-000000000001',
+ '00000000-0000-0000-0000-00000000000a',
+ '00000000-0000-0000-0000-000000004020',
+ '00000000-0000-0000-0000-000000001f41',
+ '00000000-0000-0000-0000-000000001f42',
+ decode(repeat('40',32),'hex'),decode(repeat('41',32),'hex')
+);
+SELECT 'PASS: actual OCR revision assigned, scoped unpinned seal denied; historical read fixture seeded';

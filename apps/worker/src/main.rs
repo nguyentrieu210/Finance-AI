@@ -1,8 +1,10 @@
 #![forbid(unsafe_code)]
 mod artifact_store;
 mod ocr;
+mod policy;
 mod render_material;
 mod scan;
+mod semantic_io;
 use finance_core::jobs::{self, Failure, FailureResult, JobError, Lease};
 use finance_shared::{
     ids::{CompanyId, CompanyScope, TenantId},
@@ -248,7 +250,7 @@ fn validate_receipt(
 async fn invoke_adapter(
     config: &Config,
     lease: Lease,
-    material: Option<Vec<u8>>,
+    material: Option<&mut render_material::Material>,
 ) -> Result<Receipt, RunFailure> {
     let scope = lease.scope();
     let mut command = Command::new(&config.adapter);
@@ -287,12 +289,7 @@ async fn invoke_adapter(
     let stdin = child.stdin.take();
     let operation = async move {
         if let (Some(mut stdin), Some(material)) = (stdin, material) {
-            use tokio::io::AsyncWriteExt;
-            stdin
-                .write_all(&material)
-                .await
-                .map_err(|_| RunFailure::Transient)?;
-            stdin.shutdown().await.map_err(|_| RunFailure::Transient)?;
+            material.send(scope, &mut stdin).await?;
         }
         let mut bytes = Vec::new();
         let mut bounded = stdout.take((MAX_RECEIPT_BYTES + 1) as u64);
@@ -324,12 +321,14 @@ async fn render_with_heartbeat(
     lease: Lease,
 ) -> Result<Receipt, RunFailure> {
     let mut adapter = Box::pin(async {
-        let material = if config.artifact_root.is_some() {
-            Some(render_material::load(pool, lease).await?)
+        if config.artifact_root.is_some() {
+            let mut material = render_material::load(pool, lease).await?;
+            let receipt = invoke_adapter(config, lease, Some(&mut material)).await?;
+            material.check_receipt(&receipt)?;
+            Ok(receipt)
         } else {
-            None
-        };
-        invoke_adapter(config, lease, material).await
+            invoke_adapter(config, lease, None).await
+        }
     });
     let interval_seconds =
         u64::try_from((config.lease_seconds / 3).max(1)).map_err(|_| RunFailure::Permanent)?;
@@ -349,6 +348,14 @@ async fn render_with_heartbeat(
 }
 
 async fn process_export(pool: &PgPool, config: &Config, lease: Lease) -> Result<(), RunFailure> {
+    if let Some(root) = &config.artifact_root {
+        if artifact_store::cleanup_failed(pool, root, lease)
+            .await
+            .is_err()
+        {
+            eprintln!("finance-worker: prior export cleanup unavailable");
+        }
+    }
     let receipt = render_with_heartbeat(pool, config, lease).await?;
     let mut owned = validate_receipt(receipt, lease.job_id, lease.fence)?;
     if let Some(root) = &config.artifact_root {
@@ -526,6 +533,31 @@ async fn cycle(pool: &PgPool, config: &Config) -> Result<bool, RunFailure> {
             }
         }
     }
+    for event in policy::EVENTS {
+        jobs::dispatch_event(pool, config.scope, event, 100)
+            .await
+            .map_err(job_failure)?;
+        if let Some(lease) = jobs::claim_event(
+            pool,
+            config.scope,
+            config.worker,
+            config.lease_seconds,
+            event,
+        )
+        .await
+        .map_err(job_failure)?
+        {
+            return match policy::process(pool, lease).await {
+                Ok(()) => Ok(true),
+                Err(failure) => {
+                    settle_failure(pool, lease, failure).await;
+                    Err(failure)
+                }
+            };
+        }
+    }
+    let assessed = policy::assess_pending(pool, config.scope).await?;
+    let previewed = policy::preview_pending(pool, config.scope).await?;
     jobs::dispatch_event(pool, config.scope, EXPORT_EVENT, 100)
         .await
         .map_err(job_failure)?;
@@ -539,12 +571,20 @@ async fn cycle(pool: &PgPool, config: &Config) -> Result<bool, RunFailure> {
     .await
     .map_err(job_failure)?
     else {
-        return Ok(false);
+        return Ok(assessed || previewed);
     };
     match process_export(pool, config, lease).await {
         Ok(()) => Ok(true),
         Err(failure) => {
             settle_failure(pool, lease, failure).await;
+            if let Some(root) = &config.artifact_root {
+                if artifact_store::cleanup_failed(pool, root, lease)
+                    .await
+                    .is_err()
+                {
+                    eprintln!("finance-worker: failed export cleanup unavailable");
+                }
+            }
             Err(failure)
         }
     }
@@ -568,6 +608,12 @@ async fn connect(config: &Config) -> Result<PgPool, &'static str> {
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    let args: Vec<String> = env::args().skip(1).collect();
+    if let [mode] = args.as_slice() {
+        if matches!(mode.as_str(), "--semantic-pending" | "--semantic-import") {
+            return semantic_io::run(mode).await;
+        }
+    }
     let (config, once) = match Config::parse() {
         Ok(value) => value,
         Err(message) => {
@@ -582,7 +628,16 @@ async fn main() -> ExitCode {
             return ExitCode::from(69);
         }
     };
+    let mut janitor = artifact_store::Janitor::default();
     if once {
+        if triage_bridge(&pool, config.scope).await.is_err() {
+            eprintln!("finance-worker: bridge triage unavailable");
+        }
+        if let Some(root) = &config.artifact_root {
+            if janitor.sweep(&pool, root, config.scope).await.is_err() {
+                eprintln!("finance-worker: export janitor sweep unavailable");
+            }
+        }
         let result = cycle(&pool, &config).await;
         pool.close().await;
         return match result {
@@ -592,7 +647,19 @@ async fn main() -> ExitCode {
             Err(RunFailure::Stale) => ExitCode::from(70),
         };
     }
+    let mut next_sweep = time::Instant::now();
     loop {
+        if time::Instant::now() >= next_sweep {
+            if triage_bridge(&pool, config.scope).await.is_err() {
+                eprintln!("finance-worker: bridge triage unavailable");
+            }
+            if let Some(root) = &config.artifact_root {
+                if janitor.sweep(&pool, root, config.scope).await.is_err() {
+                    eprintln!("finance-worker: export janitor sweep unavailable");
+                }
+            }
+            next_sweep = time::Instant::now() + Duration::from_secs(60);
+        }
         match cycle(&pool, &config).await {
             Ok(true) => {}
             Ok(false) => time::sleep(config.poll).await,
@@ -608,6 +675,35 @@ async fn main() -> ExitCode {
             }
         }
     }
+}
+
+async fn triage_bridge(
+    pool: &PgPool,
+    scope: finance_shared::ids::CompanyScope,
+) -> Result<(), RunFailure> {
+    let (t, c): (Uuid, Uuid) = (scope.tenant.into(), scope.company.into());
+    let mut tx = pool.begin().await.map_err(preflight_error)?;
+    sqlx::query(
+        "SELECT set_config('finance.tenant_id',$1,true),set_config('finance.company_id',$2,true)",
+    )
+    .bind(t.to_string())
+    .bind(c.to_string())
+    .execute(&mut *tx)
+    .await
+    .map_err(preflight_error)?;
+    let count: i32 =
+        sqlx::query_scalar("SELECT finance.runtime_triage_bridge_observations($1,$2,$3)")
+            .bind(t)
+            .bind(c)
+            .bind(32_i32)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(preflight_error)?;
+    if !(0..=32).contains(&count) {
+        return Err(RunFailure::Permanent);
+    }
+    tx.commit().await.map_err(preflight_error)?;
+    Ok(())
 }
 
 #[cfg(test)]

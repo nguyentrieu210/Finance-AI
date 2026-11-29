@@ -5,7 +5,7 @@ Local:
 - Rust: `cargo build --locked --workspace`, `cargo test --locked --workspace`, `cargo run -p finance-api`
 - Web: `cd apps/web && npm ci && npm run dev`
 - DB config: `FINANCE_DEV_DB_PASSWORD=<local-only> docker compose -f infra/compose.yaml config --quiet`; start only in an isolated dev environment.
-- Spec: `python3 -m venv .venv && .venv/bin/pip install -r scripts/spec-requirements.txt && .venv/bin/python scripts/validate_spec.py`
+- Spec: `cargo run --locked -p finance-tools --bin finance-validate-spec`
 
 G00 remains unchecked until a real CI run passes. G01 remains draft pending finance, security and engineering review, OpenAPI lint, typed client and migration registry. No scope reduction.
 

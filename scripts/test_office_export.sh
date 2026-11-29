@@ -4,7 +4,9 @@ cd "$(dirname "$0")/.."
 image="finance-office-export:${GITHUB_RUN_ID:-local}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"; docker image rm "$image" >/dev/null 2>&1 || true' EXIT
-docker build --tag "$image" tests/export
+cargo build --locked -p finance-tools --bin finance-office-probe
+cp "target/debug/finance-office-probe" "$work/"
+docker build -f tests/export/Dockerfile --tag "$image" "$work"
 (
  ulimit -f 8192
  timeout --kill-after=5s 120s docker run --rm --network none --read-only \

@@ -474,3 +474,55 @@ pub async fn get(
     tx.commit().await?;
     Ok(row)
 }
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct SnapshotHistory {
+    pub id: Uuid,
+    pub revision_id: Uuid,
+    pub revision_number: i64,
+    pub policy_id: Option<Uuid>,
+    pub check_run_id: Option<Uuid>,
+    pub form_version_id: Option<Uuid>,
+    pub template_version_id: Option<Uuid>,
+    pub manifest_sha256: String,
+    pub sealed_at: String,
+    pub current_revision: bool,
+    pub sealed_form_available: bool,
+}
+
+pub async fn snapshot_history(
+    pool: &sqlx::PgPool,
+    proof: &AuthenticatedCommand,
+    dossier: Uuid,
+    after: Uuid,
+    limit: i64,
+) -> Result<Option<Vec<SnapshotHistory>>, Error> {
+    if dossier.is_nil() || !(1..=100).contains(&limit) {
+        return Err(Error::InvalidInput);
+    }
+    let (t, c, a) = binding(proof)?;
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    require_role(&mut tx, proof.context(), Role::Requester)
+        .await
+        .map_err(grant)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM finance.dossier WHERE (tenant_id,company_id,id,owner_id)=($1,$2,$3,$4))")
+        .bind(t).bind(c).bind(dossier).bind(a).fetch_one(&mut *tx).await?;
+    if !exists {
+        return Ok(None);
+    }
+    let rows=sqlx::query_as::<_,SnapshotHistory>(
+        "SELECT s.id,s.revision_id,dr.number AS revision_number,s.policy_id,s.check_run_id,s.form_version_id,s.template_version_id,
+         encode(s.canonical_manifest_hash,'hex') AS manifest_sha256,s.sealed_at::text AS sealed_at,
+         dr.number=d.revision AS current_revision,
+         COALESCE(jsonb_typeof(s.export_material->'form')='object' AND EXISTS(
+           SELECT 1 FROM finance.snapshot_member m WHERE (m.tenant_id,m.company_id,m.snapshot_id,m.resource_id)=(s.tenant_id,s.company_id,s.id,s.form_version_id)
+           AND m.kind='FORM' AND m.digest=sha256(convert_to((s.export_material->'form')::text,'UTF8'))),false) AS sealed_form_available
+         FROM finance.dossier_snapshot s JOIN finance.dossier d ON (d.tenant_id,d.company_id,d.id)=(s.tenant_id,s.company_id,s.dossier_id)
+         JOIN finance.dossier_revision dr ON (dr.tenant_id,dr.company_id,dr.id,dr.dossier_id)=(s.tenant_id,s.company_id,s.revision_id,s.dossier_id)
+         WHERE (s.tenant_id,s.company_id,s.dossier_id,d.owner_id)=($1,$2,$3,$4) AND s.id>$5 ORDER BY s.id LIMIT $6",
+    ).bind(t).bind(c).bind(dossier).bind(a).bind(after).bind(limit).fetch_all(&mut *tx).await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    tx.commit().await?;
+    Ok(Some(rows))
+}
