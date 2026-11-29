@@ -571,6 +571,10 @@ pub fn router(state: OrganizationState) -> Router {
             get(documents::rendered_evidence),
         )
         .route(
+            "/v1/dossiers/{dossier_id}/check-run",
+            get(checks::current_run),
+        )
+        .route(
             "/v1/dossiers/{dossier_id}/checks",
             get(checks::list).post(checks::run),
         )
@@ -769,6 +773,22 @@ pub fn router(state: OrganizationState) -> Router {
         .route(
             "/__diagnostics/dossiers/{dossier_id}/snapshots",
             get(checks::snapshot_history),
+        )
+        .route(
+            "/v1/dossiers/{dossier_id}/revision-form",
+            get(forms::revision_form),
+        )
+        .route(
+            "/v1/dossiers/{dossier_id}/revision-form/validate",
+            axum::routing::post(forms::validate_revision_form),
+        )
+        .route(
+            "/v1/dossiers/{dossier_id}/revision-form/values",
+            axum::routing::post(forms::save_revision_values),
+        )
+        .route(
+            "/v1/dossiers/{dossier_id}/revision-form/values/{revision_id}",
+            get(forms::read_revision_values),
         )
         .route(
             "/__diagnostics/dossiers/{dossier_id}/revision-form",

@@ -58,6 +58,108 @@ tags:
 - name: E24
   description: Analytics
 paths:
+  /v1/dossiers/{dossier_id}/check-run:
+    get:
+      operationId: getCurrentCheckRun
+      summary: Current owner-scoped check receipt
+      x-release-gate: pilot
+      parameters:
+      - {name: dossier_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Current check run or null
+          content:
+            application/json:
+              schema: {type: [object, 'null'], required: [id, dossier_version, policy_id, blocked, input_hash], properties: {id: {type: string, format: uuid}, dossier_version: {type: integer}, policy_id: {type: [string, 'null'], format: uuid}, blocked: {type: boolean}, input_hash: {type: string}}}
+        '401': {description: Unauthenticated}
+        '403': {description: Forbidden}
+        '404': {description: Not found}
+        '503': {description: Dependency unavailable}
+  /v1/dossiers/{dossier_id}/revision-form:
+    get:
+      operationId: getRevisionForm
+      summary: getRevisionForm
+      x-release-gate: pilot
+      parameters:
+      - {name: dossier_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Scoped result
+          content:
+            application/json:
+              schema: {"type":["object","null"],"required":["revision_id","policy_id","form_version_id","schema_hash","schema","origin","bound_on","policy_current"],"properties":{"revision_id":{"type":"string","format":"uuid"},"policy_id":{"type":"string","format":"uuid"},"form_version_id":{"type":"string","format":"uuid"},"schema_hash":{"type":"string"},"schema":{"type":"object","additionalProperties":true},"origin":{"type":"string"},"bound_on":{"type":"string"},"policy_current":{"type":"boolean"}}}
+        '400': {description: Invalid request}
+        '401': {description: Unauthenticated}
+        '403': {description: Forbidden}
+        '409': {description: Version or policy conflict}
+        '503': {description: Dependency unavailable}
+  /v1/dossiers/{dossier_id}/revision-form/validate:
+    post:
+      operationId: validateRevisionForm
+      summary: validateRevisionForm
+      x-release-gate: pilot
+      parameters:
+      - {name: dossier_id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type":"object","required":["revision_id","schema_hash","values"],"properties":{"revision_id":{"type":"string","format":"uuid"},"schema_hash":{"type":"string"},"values":{"type":"object","additionalProperties":true}}}
+      responses:
+        '200':
+          description: Scoped result
+          content:
+            application/json:
+              schema: {"type":"object","required":["revision_id","schema_hash","preview_only","validation"],"properties":{"revision_id":{"type":"string","format":"uuid"},"schema_hash":{"type":"string"},"preview_only":{"type":"boolean"},"validation":{"type":"object","required":["valid","fields"],"properties":{"valid":{"type":"boolean"},"fields":{"type":"array","items":{"type":"object","required":["key","issue"],"properties":{"key":{"type":"string"},"issue":{"type":["string","null"]}}}}}}}}
+        '400': {description: Invalid request}
+        '401': {description: Unauthenticated}
+        '403': {description: Forbidden}
+        '409': {description: Version or policy conflict}
+        '503': {description: Dependency unavailable}
+  /v1/dossiers/{dossier_id}/revision-form/values:
+    post:
+      operationId: saveRevisionFormValues
+      summary: saveRevisionFormValues
+      x-release-gate: pilot
+      parameters:
+      - {name: dossier_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
+      - {name: If-Finance-Version, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type":"object","required":["revision_id","schema_hash","values"],"properties":{"revision_id":{"type":"string","format":"uuid"},"schema_hash":{"type":"string"},"values":{"type":"object","additionalProperties":true}}}
+      responses:
+        '200':
+          description: Scoped result
+          content:
+            application/json:
+              schema: {"type":["object","null"],"required":["id","revision_id","dossier_version","schema_hash","values_hash","values_json"],"properties":{"id":{"type":"string","format":"uuid"},"revision_id":{"type":"string","format":"uuid"},"dossier_version":{"type":"integer"},"schema_hash":{"type":"string"},"values_hash":{"type":"string"},"values_json":{"type":"object","additionalProperties":true}}}
+        '400': {description: Invalid request}
+        '401': {description: Unauthenticated}
+        '403': {description: Forbidden}
+        '409': {description: Version or policy conflict}
+        '503': {description: Dependency unavailable}
+  /v1/dossiers/{dossier_id}/revision-form/values/{revision_id}:
+    get:
+      operationId: getRevisionFormValues
+      summary: getRevisionFormValues
+      x-release-gate: pilot
+      parameters:
+      - {name: dossier_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: revision_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Scoped result
+          content:
+            application/json:
+              schema: {"type":["object","null"],"required":["id","revision_id","dossier_version","schema_hash","values_hash","values_json"],"properties":{"id":{"type":"string","format":"uuid"},"revision_id":{"type":"string","format":"uuid"},"dossier_version":{"type":"integer"},"schema_hash":{"type":"string"},"values_hash":{"type":"string"},"values_json":{"type":"object","additionalProperties":true}}}
+        '400': {description: Invalid request}
+        '401': {description: Unauthenticated}
+        '403': {description: Forbidden}
+        '409': {description: Version or policy conflict}
+        '503': {description: Dependency unavailable}
   /v1/session/scope:
     get:
       operationId: getSessionScope
@@ -10494,6 +10596,9 @@ components:
           type: string
           format: uuid
         check_run_id:
+          type: string
+          format: uuid
+        template_version_id:
           type: string
           format: uuid
         sealed_at: *id004
