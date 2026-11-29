@@ -2,8 +2,10 @@
 //! Synthetic-only domain prototype. No authorization, durable mutation or production claim.
 use std::collections::{BTreeMap, BTreeSet};
 
+pub mod formula;
 pub mod repository;
 pub mod schema;
+pub mod table;
 
 pub struct Field<'a> {
     pub key: &'a str,

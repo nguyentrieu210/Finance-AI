@@ -124,6 +124,8 @@ mod tests {
 
 pub mod analytics;
 pub mod checks;
+pub mod configured_transition;
+pub mod dossier_type;
 pub mod draft;
 pub mod lifecycle;
 
