@@ -75,7 +75,14 @@ pub async fn verify_and_stage(pool:&sqlx::PgPool,enabled:bool,key:&[u8],scope:Co
         "id":Uuid::from(e.external_id),"sequence":e.sequence,
         "kind":match e.kind {ErpEventKind::Payment=>"PAYMENT",ErpEventKind::Settlement=>"SETTLEMENT",ErpEventKind::Reversal=>"REVERSAL"},
         "amount":e.amount.amount.decimal().to_string(),"currency":e.amount.currency.as_str(),
-        "digest":e.source_digest.as_bytes().iter().map(|b|format!("{b:02x}")).collect::<String>(),
+        "digest":{
+            use std::fmt::Write;
+            let mut digest = String::with_capacity(64);
+            for b in e.source_digest.as_bytes() {
+                write!(digest, "{b:02x}").expect("write to String");
+            }
+            digest
+        },
         "reverses":e.reverses.map(Uuid::from)
     })).collect();
     let (t,c)=(Uuid::from(scope.tenant),Uuid::from(scope.company));

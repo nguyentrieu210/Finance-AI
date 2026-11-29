@@ -25,7 +25,10 @@ fn csv(events: &[Event]) -> Result<String, Error> {
         {
             return Err(Error::Conflict);
         }
-        let hash: String = e.digest.iter().map(|b| format!("{b:02x}")).collect();
+        let mut hash = String::with_capacity(64);
+        for b in e.digest {
+            write!(hash, "{b:02x}").map_err(|_| Error::Conflict)?;
+        }
         write!(output, "{},{},{},{}\r\n", e.sequence, e.unix_micros, e.action, hash)
             .map_err(|_| Error::Conflict)?;
     }
