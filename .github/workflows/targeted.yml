@@ -2,7 +2,7 @@ name: Targeted development checks
 on:
   pull_request:
     branches: [main, completion/wave6-live-integration, completion/release-artifacts-vps1]
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, converted_to_draft]
     paths:
       - 'Cargo.toml'
       - 'Cargo.lock'
@@ -24,6 +24,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   changes:
+    # Ready PRs to Foundation branches already receive the complete gate.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft || github.base_ref == 'completion/release-artifacts-vps1'
     runs-on: ubuntu-24.04
     outputs:
       backend: ${{ steps.scope.outputs.backend }}
@@ -81,9 +83,11 @@ jobs:
           key: finance-rust-debug-${{ runner.os }}-${{ runner.arch }}-1.85.1-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}-${{ github.sha }}
           restore-keys: |
             finance-rust-debug-${{ runner.os }}-${{ runner.arch }}-1.85.1-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}-
-            finance-rust-debug-${{ runner.os }}-${{ runner.arch }}-1.85.1-
-      - name: Format
-        run: cargo fmt --all -- --check
+
+      - name: Format and shell syntax
+        run: |
+          cargo fmt --all -- --check
+          find scripts -type f -name '*.sh' -print0 | xargs -0 -r -n 1 bash -n
       - name: Rust-native tools regression
         run: cargo test --locked -p finance-tools
       - name: Build database and API binaries
@@ -136,6 +140,27 @@ jobs:
         working-directory: apps/web
         run: |
           npm ci --include=dev
+          node tests/validate-openapi.mjs
           npm run check:api
           npm run typecheck
           npm test
+
+  targeted-summary:
+    if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft || github.base_ref == 'completion/release-artifacts-vps1')
+    needs: [changes, backend-smoke, frontend-smoke]
+    runs-on: ubuntu-24.04
+    env:
+      CLASSIFY: ${{ needs.changes.result }}
+      BACKEND_REQUIRED: ${{ needs.changes.outputs.backend }}
+      FRONTEND_REQUIRED: ${{ needs.changes.outputs.frontend }}
+      BACKEND_RESULT: ${{ needs.backend-smoke.result }}
+      FRONTEND_RESULT: ${{ needs.frontend-smoke.result }}
+    steps:
+      - name: Require every selected diagnostic
+        run: |
+          set -euo pipefail
+          test "$CLASSIFY" = success
+          for pair in "$BACKEND_REQUIRED:$BACKEND_RESULT" "$FRONTEND_REQUIRED:$FRONTEND_RESULT"; do
+            case "$pair" in true:success|false:skipped) ;; *) exit 1 ;; esac
+          done
+          echo 'Focused checks only; Foundation remains required.' >> "$GITHUB_STEP_SUMMARY"
