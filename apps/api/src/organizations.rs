@@ -513,6 +513,10 @@ pub fn router(state: OrganizationState) -> Router {
             "/v1/memberships/{item_id}/revoke",
             axum::routing::post(memberships::revoke),
         )
+        .route(
+            "/product-api/dossiers",
+            axum::routing::post(dossiers::create_for_session),
+        )
         .route("/v1/dossiers", get(dossiers::list).post(dossiers::create))
         .route("/v1/dossiers/{dossier_id}", get(dossiers::get))
         .route(

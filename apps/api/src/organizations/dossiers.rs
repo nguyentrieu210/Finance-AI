@@ -146,6 +146,45 @@ pub async fn create(
     }
 }
 
+/// Internal product adapter: company is derived solely from authenticated server scope.
+/// The existing public /v1/dossiers contract is unchanged.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SessionCreate {
+    kind: DossierKind,
+}
+
+pub(super) async fn create_for_session(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    body: Result<Json<SessionCreate>, JsonRejection>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match authenticate_version(&state, &headers, correlation, None).await {
+        Ok(p) => p,
+        Err(s) => return error(s, correlation),
+    };
+    let Ok(Json(body)) = body else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    let Some(key) = headers
+        .get("idempotency-key")
+        .and_then(|h| h.to_str().ok())
+        .and_then(|s| IdempotencyKey::parse(s).ok())
+    else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    let kind = match body.kind {
+        DossierKind::Payment => Kind::Payment,
+        DossierKind::Advance => Kind::Advance,
+        DossierKind::Settlement => Kind::Settlement,
+    };
+    match draft::create(&state.runtime, &proof, &key, kind, random_id(), random_id()).await {
+        Ok(d) => receipt(d, StatusCode::CREATED),
+        Err(e) => error(status(e), correlation),
+    }
+}
+
 pub async fn get(
     State(state): State<Arc<OrganizationState>>,
     headers: HeaderMap,
