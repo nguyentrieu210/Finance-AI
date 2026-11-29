@@ -446,6 +446,24 @@ pub fn mapping_values(material: &Value) -> Result<Values> {
             );
         }
     }
+    // Only known optional or conditionally hidden fields may render a
+    // missing-value label. Missing mandatory and unknown markers still fail.
+    if let Some(assertions)=material.get("form_assertions").filter(|v|!v.is_null()){
+        let input=assertions["values"].as_object().ok_or(INVALID)?;
+        for field in fields {
+            if field["type"]=="table"{continue}
+            let key=text(field,"key")?;
+            if input.contains_key(key){continue}
+            let hidden=field.get("visible_if").filter(|v|!v.is_null()).is_some_and(|condition|{
+                condition["field"].as_str().and_then(|k|input.get(k)).is_some_and(|v|v!=&condition["equals"])
+            });
+            if hidden {
+                values.insert(format!("declared.{key}"),"Không áp dụng".into());
+            }else if field["required"]==false && field["required_when_visible"]==false {
+                values.insert(format!("declared.{key}"),"Chưa khai báo".into());
+            }
+        }
+    }
     Ok(values)
 }
 

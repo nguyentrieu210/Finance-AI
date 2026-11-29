@@ -57,6 +57,12 @@ pub(super) fn prepare(material:&Value)->Result<Tables>{
                 if decimal.contains(k.as_str()){out.numeric.insert(name.clone());}
                 vals.insert(name,value);
             }
+            for col in list(&f["table"]["row_schema"],"fields")?{
+                let k=text(col,"key")?;
+                if !r.values.contains_key(k)&&col["required"]==false&&col["required_when_visible"]==false{
+                    vals.insert(format!("{stem}.row.{k}"),"Chưa khai báo".into());
+                }
+            }
             for (k,v) in &derived.calculated{
                 let name=format!("{stem}.row.{k}");
                 out.numeric.insert(name.clone());
@@ -391,5 +397,24 @@ mod tests{
         assert!(out.contains("{{declared_table.expenses.total.amount}}"));
         assert!(!numeric_safe("1234567890123456"));
         assert!(numeric_safe("123.45"));
+    }
+}
+
+#[cfg(test)]
+mod optional_marker_tests{
+    use super::*;
+    #[test]
+    fn declared_optional_fields_have_explicit_labels_not_zero(){
+        let material=json!({"fields":[],"form":{"fields":[
+          {"key":"bank_transfer","type":"boolean","required":true,"required_when_visible":false},
+          {"key":"bank","type":"text","required":false,"required_when_visible":true,"visible_if":{"field":"bank_transfer","equals":true}},
+          {"key":"note","type":"text","required":false,"required_when_visible":false},
+          {"key":"required_amount","type":"decimal","required":true,"required_when_visible":false}
+        ]},"form_assertions":{"verified":false,"values":{"bank_transfer":false}}});
+        let values=mapping_values(&material).unwrap();
+        assert_eq!(values["declared.bank"],"Không áp dụng");
+        assert_eq!(values["declared.note"],"Chưa khai báo");
+        assert!(replace_text("{{declared.required_amount}}",&values).is_err());
+        assert!(replace_text("{{declared.nonexistent}}",&values).is_err());
     }
 }
