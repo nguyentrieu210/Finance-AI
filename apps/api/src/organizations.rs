@@ -51,6 +51,7 @@ mod reservations;
 mod reviews;
 mod risks;
 mod rules;
+mod session;
 mod staff;
 mod templates;
 mod workflows;
@@ -513,6 +514,7 @@ pub fn router(state: OrganizationState) -> Router {
             "/v1/memberships/{item_id}/revoke",
             axum::routing::post(memberships::revoke),
         )
+        .route("/v1/session/scope", get(session::get))
         .route("/v1/dossiers", get(dossiers::list).post(dossiers::create))
         .route("/v1/dossiers/{dossier_id}", get(dossiers::get))
         .route(
