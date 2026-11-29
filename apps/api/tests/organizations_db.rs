@@ -150,6 +150,195 @@ async fn asset(State(root): State<PathBuf>, Path(name): Path<String>) -> Respons
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable PostgreSQL and synthetic test credentials"]
+async fn scoped_membership_roles_real_database() {
+    let runtime = PgPoolOptions::new()
+        .max_connections(3)
+        .after_connect(|conn, _| {
+            Box::pin(async move {
+                sqlx::query("SET ROLE finance_runtime")
+                    .execute(conn)
+                    .await?;
+                Ok(())
+            })
+        })
+        .connect(&std::env::var("FINANCE_PROTOTYPE_TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    let lookup = PgPoolOptions::new()
+        .max_connections(2)
+        .after_connect(|conn, _| {
+            Box::pin(async move {
+                sqlx::query("SET ROLE finance_identity_lookup")
+                    .execute(conn)
+                    .await?;
+                Ok(())
+            })
+        })
+        .connect(&std::env::var("FINANCE_IDENTITY_TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    let key = RsaPrivateKey::new(&mut rand::rngs::OsRng, 2048).unwrap();
+    let jwks = json!({"keys":[{"kty":"RSA","kid":"http-test","alg":"RS256","n":URL_SAFE_NO_PAD.encode(key.n().to_bytes_be()),"e":URL_SAFE_NO_PAD.encode(key.e().to_bytes_be())}]}).to_string();
+    let verifier = VerifierStore::new(
+        Verifier::from_trusted_snapshot(
+            "https://synthetic.invalid",
+            "finance-api",
+            &jwks,
+            now(),
+            600,
+        )
+        .unwrap(),
+    );
+    let signer = EncodingKey::from_rsa_der(key.to_pkcs1_der().unwrap().as_bytes());
+    let mint = |sub: &str| {
+        let mut header = Header::new(Algorithm::RS256);
+        header.typ = Some("at+jwt".into());
+        header.kid = Some("http-test".into());
+        let time = now();
+        encode(&header, &json!({"iss":"https://synthetic.invalid","sub":sub,"aud":"finance-api","iat":time,"exp":time+300,"role":"ORG_ADMIN"}), &signer).unwrap()
+    };
+    let token = mint("org-admin");
+    let requester = mint("requester");
+    let scope = CompanyScope {
+        tenant: TenantId::try_from(id(1)).unwrap(),
+        company: CompanyId::try_from(id(10)).unwrap(),
+    };
+    let app = router(OrganizationState::synthetic(
+        runtime.clone(),
+        lookup.clone(),
+        verifier,
+        scope,
+        [71; 32],
+    ));
+    let membership_subject = "00000000-0000-0000-0000-0000000003ef";
+    let (membership_status, membership, membership_version) = create_membership(
+        &app,
+        &token,
+        "membership-create-one",
+        membership_subject,
+        &["REQUESTER", "AUDITOR"],
+    )
+    .await;
+    assert_eq!(membership_status, StatusCode::CREATED);
+    assert_eq!(membership["id"], membership_subject);
+    assert_eq!(membership["subject_id"], membership_subject);
+    assert_eq!(membership["active"], true);
+    assert_eq!(membership["roles"].as_array().unwrap().len(), 2);
+
+    let (profiles_status, profiles) =
+        request(&app, "/v1/memberships?limit=100", Some(&token)).await;
+    assert_eq!(profiles_status, StatusCode::OK);
+    let requester_profile = profiles["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["subject_id"] == "00000000-0000-0000-0000-0000000003e9")
+        .expect("synthetic requester membership is present");
+    assert_eq!(requester_profile["display_name"], "Synthetic Requester");
+    assert_eq!(requester_profile["email"], "requester@example.invalid");
+    assert_eq!(requester_profile["roles"], json!(["REQUESTER"]));
+    let membership_uri = format!("/v1/memberships/{membership_subject}");
+    assert_eq!(
+        request(&app, &membership_uri, Some(&token)).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        request(&app, "/v1/memberships", Some(&requester)).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let update_body = json!({"reason":"Synthetic role change","roles":["REQUESTER","ACCOUNTANT"]});
+    let updated = post_contract(
+        &app,
+        &token,
+        &membership_uri,
+        "membership-update-one",
+        membership_version.as_deref(),
+        Some(update_body.clone()),
+    )
+    .await;
+    assert_eq!(updated.0, StatusCode::OK, "{:?}", updated.1);
+    assert_eq!(updated.1["roles"], json!(["ACCOUNTANT", "REQUESTER"]));
+    assert_ne!(updated.2, membership_version);
+    assert_eq!(
+        post_contract(
+            &app,
+            &token,
+            &membership_uri,
+            "membership-update-one",
+            membership_version.as_deref(),
+            Some(update_body.clone())
+        )
+        .await,
+        updated
+    );
+    assert_eq!(
+        post_contract(
+            &app,
+            &token,
+            &membership_uri,
+            "membership-update-stale",
+            membership_version.as_deref(),
+            Some(update_body.clone())
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        post_contract(
+            &app,
+            &requester,
+            &membership_uri,
+            "membership-update-denied",
+            updated.2.as_deref(),
+            Some(update_body.clone())
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        post_contract(
+            &app,
+            &token,
+            "/v1/memberships/00000000-0000-0000-0000-0000000003e8",
+            "membership-update-self",
+            Some("\"v1:membership:00000000-0000-0000-0000-0000000003e8:0\""),
+            Some(update_body)
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    let membership_version = updated.2;
+    let (revoke_status, revoked, revoked_version) = revoke_membership(
+        &app,
+        &token,
+        membership_subject,
+        "membership-revoke-one",
+        membership_version.as_deref().unwrap(),
+    )
+    .await;
+    assert_eq!(revoke_status, StatusCode::OK);
+    assert_eq!(revoked["active"], false);
+    assert_ne!(membership_version, revoked_version);
+    assert_eq!(
+        revoke_membership(
+            &app,
+            &token,
+            "00000000-0000-0000-0000-0000000003e8",
+            "membership-self-revoke",
+            "\"v1:membership:00000000-0000-0000-0000-0000000003e8:0\"",
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(revoked["roles"], json!([]));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires disposable PostgreSQL and synthetic test credentials"]
 async fn scoped_organization_http_real_database() {
     let runtime = PgPoolOptions::new()
         .max_connections(3)

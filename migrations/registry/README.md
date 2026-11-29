@@ -98,3 +98,5 @@ Planned entity ownership and invariants: table-ownership.json; validated against
 | 20261129038800 | A00/A01/A11/A18 | Minimal scoped workspace context and actor-owned job list | 20261128038700 | Transaction rollback; forward recovery only |
 
 | 20261130038900 | A00/A05 | Correct S3 version validation and fenced processing-version receipts | 20261129038800 | Transaction rollback; forward recovery only |
+
+| 20261130039000 | A00/A03 | Versioned membership role editing and effective role projection | 20261130038900 | Forward recovery only |

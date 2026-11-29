@@ -1016,7 +1016,11 @@ export interface paths {
         /** getMembership */
         get: operations["getMembership"];
         put?: never;
-        post?: never;
+        /**
+         * updateMembershipRoles
+         * @description Reauthorize before replay; idempotency receipt is immutable and scoped.
+         */
+        post: operations["updateMembershipRoles"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3339,6 +3343,8 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        /** Format: uuid */
+                        actor_id: string;
                         /** Format: uuid */
                         company_id: string;
                         company_name: string;
@@ -8689,6 +8695,114 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Current membership aggregate token after successful operation; clients send it as If-Finance-Version. On idempotent replay returns original receipt token. */
+                    "Finance-Version": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Membership"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found or out of scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict or stale version */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Business guard failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Dependency unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    updateMembershipRoles: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Scoped by verified tenant/company, actor and registered operation. Reuse with a different target/version/payload returns 409. */
+                "Idempotency-Key": string;
+                /** @description Expected membership aggregate version, not an HTTP representation ETag. Wrong target or malformed token: 400; stale version: 409. */
+                "If-Finance-Version": string;
+            };
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                    roles: ("ORG_ADMIN" | "REQUESTER" | "ACCOUNTANT" | "AUDITOR" | "FINANCE_APPROVER" | "POLICY_ADMIN")[];
+                };
+            };
+        };
         responses: {
             /** @description Success */
             200: {

@@ -293,8 +293,11 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [company_id, company_name, can_create_dossier, roles]
+                required: [actor_id, company_id, company_name, can_create_dossier, roles]
                 properties:
+                  actor_id:
+                    type: string
+                    format: uuid
                   company_id:
                     type: string
                     format: uuid
@@ -5467,6 +5470,126 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+    post:
+      operationId: updateMembershipRoles
+      tags:
+      - E03
+      summary: updateMembershipRoles
+      x-release-gate: pilot
+      parameters:
+      - name: item_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: ^[A-Za-z0-9._~-]+$
+        description: Scoped by verified tenant/company, actor and registered operation. Reuse with a different target/version/payload
+          returns 409.
+      - name: If-Finance-Version
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^"v1:(dossier|organization|membership|policy|rule|form|template|workflow|reference|risk|reconciliation):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:(0|[1-9][0-9]{0,15})"$
+          description: Canonical quoted aggregate token; numeric version 0..9007199254740991. Server validates target kind,
+            ID and current version after authorization.
+        description: 'Expected membership aggregate version, not an HTTP representation ETag. Wrong target or malformed token:
+          400; stale version: 409.'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Membership'
+          headers:
+            Finance-Version:
+              required: true
+              description: Current membership aggregate token after successful operation; clients send it as If-Finance-Version.
+                On idempotent replay returns original receipt token.
+              schema:
+                type: string
+                pattern: ^"v1:(dossier|organization|membership|policy|rule|form|template|workflow|reference|risk|reconciliation):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:(0|[1-9][0-9]{0,15})"$
+                description: Canonical quoted aggregate token; numeric version 0..9007199254740991. Server validates target
+                  kind, ID and current version after authorization.
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Not found or out of scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict or stale version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Business guard failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limited
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+                roles:
+                  type: array
+                  minItems: 1
+                  maxItems: 6
+                  uniqueItems: true
+                  items:
+                    type: string
+                    enum: [ORG_ADMIN, REQUESTER, ACCOUNTANT, AUDITOR, FINANCE_APPROVER, POLICY_ADMIN]
+              required:
+              - reason
+              - roles
+      description: Reauthorize before replay; idempotency receipt is immutable and scoped.
   /v1/policies:
     get:
       operationId: listPolicies

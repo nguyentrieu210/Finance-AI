@@ -70,6 +70,13 @@ pub struct Revoke {
     reason: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Update {
+    reason: String,
+    roles: Vec<String>,
+}
+
 fn idempotency(headers: &HeaderMap) -> Option<IdempotencyKey> {
     headers
         .get("idempotency-key")
@@ -235,6 +242,33 @@ pub(super) async fn revoke(
         return error(StatusCode::BAD_REQUEST, correlation);
     };
     match memberships::revoke(&state.runtime, &proof, &key, id, &body.reason).await {
+        Ok(value) => receipt(value, StatusCode::OK),
+        Err(value) => error(dossiers::status(value), correlation),
+    }
+}
+
+pub(super) async fn update(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    body: Result<Json<Update>, JsonRejection>,
+) -> Response {
+    let correlation = random_id();
+    let Some(version) = expected(&headers, id) else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    let proof =
+        match dossiers::authenticate_version(&state, &headers, correlation, Some(version)).await {
+            Ok(proof) => proof,
+            Err(status) => return error(status, correlation),
+        };
+    let Some(key) = idempotency(&headers) else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    let Ok(Json(body)) = body else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    match memberships::update(&state.runtime, &proof, &key, id, &body.reason, &body.roles).await {
         Ok(value) => receipt(value, StatusCode::OK),
         Err(value) => error(dossiers::status(value), correlation),
     }

@@ -21,3 +21,14 @@ test('organization admins can issue or revoke invitations and decide requests',(
  assert.match(decisions,/expected_version:row\.version,approve/);
  assert.match(decisions,/Phê duyệt/);
 });
+
+test('membership management uses named people, email invitations and versioned role edits',()=>{
+ const dialog=read('MembershipDialog.tsx'),admin=read('OrganizationAdmin.tsx');
+ assert.doesNotMatch(dialog,/UUID của danh tính|Mã danh tính nội bộ/);
+ assert.match(dialog,/Mời qua email/);
+ assert.match(dialog,/If-Finance-Version/);
+ assert.match(dialog,/Idempotency-Key/);
+ assert.match(dialog,/Không thể tự nâng quyền/);
+ assert.match(admin,/Thêm thành viên/);
+ assert.match(admin,/Sửa quyền/);
+});
