@@ -17,6 +17,7 @@ struct SessionScope {
     company_id: Uuid,
     company_name: String,
     can_create_dossier: bool,
+    roles: Vec<&'static str>,
 }
 
 pub(super) async fn get(
@@ -56,6 +57,7 @@ pub(super) async fn get(
             company_id,
             company_name,
             can_create_dossier: roles.contains(&Role::Requester),
+            roles: [(Role::OrgAdmin,"ORG_ADMIN"),(Role::Requester,"REQUESTER"),(Role::Accountant,"ACCOUNTANT"),(Role::Auditor,"AUDITOR"),(Role::FinanceApprover,"FINANCE_APPROVER"),(Role::PolicyAdmin,"POLICY_ADMIN")].into_iter().filter_map(|(role,name)|roles.contains(&role).then_some(name)).collect(),
         })
     }.await;
     match result {

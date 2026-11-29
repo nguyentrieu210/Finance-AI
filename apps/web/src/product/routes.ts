@@ -1,7 +1,7 @@
 import {contracts} from './contracts';
 const titles=['Tổng quan','Hồ sơ của tôi','Tạo hồ sơ','Chi tiết hồ sơ','Chứng từ đính kèm','Xem chứng từ','Xác minh dữ liệu AI','Đối chiếu chứng từ','Checklist hồ sơ','Kiểm tra Preflight','Ngoại lệ','Xuất hồ sơ','Bàn giao hồ sơ','Hồ sơ chờ kiểm soát','Không gian kế toán','Trạng thái thanh toán','Chính sách','Soạn chính sách','Thiết kế quy tắc','Mô phỏng quy tắc','Thiết kế biểu mẫu','Mẫu tài liệu','Quy trình','Dữ liệu tham chiếu','Hạn mức & giữ chỗ','Tổ chức & phân quyền','Rủi ro & ngoại lệ','Đối soát tích hợp','Nhật ký kiểm toán','Giám sát vận hành'];
 export const screens=contracts.map((r,i)=>({path:r[1],title:titles[i]??r[0]}));
-export function resolve(path:string){return screens.find(s=>s.path===path)??screens.find(s=>s.path.includes(':id')&&s.path.split('/').length===path.split('/').length&&s.path.split('/').every((p,i)=>p===':id'?Boolean(path.split('/')[i]):p===path.split('/')[i]));}
+export function resolve(path:string){return (path==="/finance/command-queue"?{path,title:"Hồ sơ cần xử lý"}:/^\/dossiers\/[^/]+\/reservations$/.test(path)?{path:"/dossiers/:id/reservations",title:"Giữ hạn mức"}:path==="/admin/rules"?{path:"/admin/rules",title:"Quy tắc"}:path==="/admin/forms"?{path:"/admin/forms",title:"Biểu mẫu"}:undefined)??screens.find(s=>s.path===path)??screens.find(s=>s.path.includes(':id')&&s.path.split('/').length===path.split('/').length&&s.path.split('/').every((p,i)=>p===':id'?Boolean(path.split('/')[i]):p===path.split('/')[i]));}
 
 export type Crumb={title:string;to?:string};
 export function breadcrumbs(location:string):Crumb[]{

@@ -201,3 +201,23 @@ pub(super) async fn list(
         Err(e) => error(dossiers::status(e), correlation),
     }
 }
+
+pub(super) async fn definition(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    Path((id, version)): Path<(Uuid, i64)>,
+) -> Response {
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await {
+        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    };
+    match repository::definition(&state.runtime,&proof,id,version).await {
+        Ok(Some(definition))=>{
+            let mut r=Json(definition).into_response();
+            r.headers_mut().insert(header::CACHE_CONTROL,HeaderValue::from_static("no-store"));
+            r
+        }
+        Ok(None)=>error(StatusCode::NOT_FOUND,correlation),
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}

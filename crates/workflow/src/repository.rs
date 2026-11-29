@@ -526,3 +526,25 @@ pub async fn snapshot_history(
     tx.commit().await?;
     Ok(Some(rows))
 }
+
+/// Exact stored definition for the current visible workflow.
+pub async fn definition(
+    pool: &sqlx::PgPool,
+    proof: &AuthenticatedCommand,
+    workflow: Uuid,
+    version: i64,
+) -> Result<Option<serde_json::Value>, Error> {
+    if workflow.is_nil() || version < 1 {
+        return Err(Error::InvalidInput);
+    }
+    let (t,c,_) = binding(proof)?;
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    allowed_read(&mut tx, proof).await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let result = sqlx::query_scalar::<_,serde_json::Value>(
+        "SELECT definition FROM finance.workflow_version WHERE tenant_id=$1 AND company_id=$2 AND workflow_id=$3 AND version=$4"
+    ).bind(t).bind(c).bind(workflow).bind(version).fetch_optional(&mut *tx).await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    tx.commit().await?;
+    Ok(result)
+}
