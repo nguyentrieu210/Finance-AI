@@ -93,8 +93,10 @@ with sync_playwright() as p:
     draft.locator(":scope > .actions").get_by_role("button", name="Ngắt kết nối", exact=True).click()
     expect(dossier_rows).to_have_count(0)
     page.get_by_role("button", name="E19 Biểu mẫu").click()
-    expect(page.get_by_role("heading", name="Form Designer")).to_be_visible()
-    expect(page.get_by_label("Token PolicyAdmin sandbox")).to_have_value("")
+    expect(page.get_by_role("heading", name="Biểu mẫu", exact=True)).to_be_visible()
+    expect(page.get_by_label("Token PolicyAdmin", exact=True)).to_have_value("")
+    expect(page.get_by_label("Tên biểu mẫu", exact=True)).to_be_disabled()
+    expect(page.get_by_label("Token PolicyAdmin", exact=True)).to_have_attribute("type", "password")
     assert page.evaluate("Object.keys(localStorage).length + Object.keys(sessionStorage).length") == 0
     context.close()
     browser.close()
