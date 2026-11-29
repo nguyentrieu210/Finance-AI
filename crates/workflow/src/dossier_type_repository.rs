@@ -195,6 +195,7 @@ mod tests {
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct Component {
     pub id: Uuid,
+    pub family_id: Uuid,
     pub role: String,
     pub name: String,
     pub version: i64,
@@ -206,12 +207,12 @@ async fn components_in_tx(
     t: Uuid,c: Uuid,a: Uuid,policy: Uuid,
 ) -> Result<Vec<Component>, Error> {
     let rows = sqlx::query_as::<_,Component>(
-        "SELECT id,role,name,version,format FROM (
-            SELECT id,'FORM'::text AS role,name,version,NULL::text AS format FROM finance.form_version WHERE tenant_id=$1 AND company_id=$2 AND author_id=$3 AND policy_id=$4 AND state='DRAFT'
+        "SELECT id,family_id,role,name,version,format FROM (
+            SELECT id,form_id AS family_id,'FORM'::text AS role,name,version,NULL::text AS format FROM finance.form_version WHERE tenant_id=$1 AND company_id=$2 AND author_id=$3 AND policy_id=$4 AND state='DRAFT'
             UNION ALL
-            SELECT id,'WORKFLOW',name,version,NULL::text FROM finance.workflow_version WHERE tenant_id=$1 AND company_id=$2 AND author_id=$3 AND policy_id=$4 AND state='DRAFT'
+            SELECT id,workflow_id,'WORKFLOW',name,version,NULL::text FROM finance.workflow_version WHERE tenant_id=$1 AND company_id=$2 AND author_id=$3 AND policy_id=$4 AND state='DRAFT'
             UNION ALL
-            SELECT id,'TEMPLATE',name,version,format FROM finance.template_version WHERE tenant_id=$1 AND company_id=$2 AND author_id=$3 AND policy_id=$4 AND state='DRAFT'
+            SELECT id,template_id,'TEMPLATE',name,version,format FROM finance.template_version WHERE tenant_id=$1 AND company_id=$2 AND author_id=$3 AND policy_id=$4 AND state='DRAFT'
         ) q ORDER BY role,name,version DESC,id LIMIT 1001"
     ).bind(t).bind(c).bind(a).bind(policy).fetch_all(&mut **tx).await?;
     // Fail closed rather than silently dropping selectable versions.

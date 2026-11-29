@@ -1,11 +1,13 @@
 import {useEffect,useRef,useState} from 'react';
 import {Button} from './Controls';
+import {employeeSupplierV1} from './reference-packages/employee-supplier-v1';
+import type {Blueprint} from './reference-packages/employee-supplier-v1';
 type DocumentRule={code:string;label:string;categories:string[];mode:'any'|'all';minimum:number;required:boolean;condition:{field:string;equals:string|boolean}|null};
 type Stage={code:string;name:string;position_id:string;department_mode:'dossier'|'fixed'|'company';department_id:string|null;minimum:{amount:string;currency:string}|null};
 type Directory={id:string;name:string;kind:'POSITION'|'DEPARTMENT'};
 type Entry={id:string;code:string;version:number;name:string;description:string;kind:string;policy_id:string;archived:boolean;form_version_id:string|null;workflow_version_id:string|null;template_version_ids:string[];document_rules:DocumentRule[];approval_stages:Stage[]};
 type Change=Omit<Entry,'id'|'version'>&{expected_version:number};
-type Component={id:string;role:'FORM'|'WORKFLOW'|'TEMPLATE';name:string;version:number;format:string|null};
+type Component={id:string;family_id:string;role:'FORM'|'WORKFLOW'|'TEMPLATE';name:string;version:number;format:string|null};
 type Policy={id:string;name:string;state:string};
 const blank=():Change=>({code:'',expected_version:0,name:'',description:'',kind:'PAYMENT',policy_id:'',archived:false,form_version_id:null,workflow_version_id:null,template_version_ids:[],document_rules:[],approval_stages:[]});
 const kinds:Record<string,string>={PAYMENT:'Thanh toán',ADVANCE:'Tạm ứng',SETTLEMENT:'Quyết toán'};
@@ -19,6 +21,8 @@ export function DossierTypeAdmin(){
  const [cursor,setCursor]=useState(''),[policyCursor,setPolicyCursor]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
  const [components,setComponents]=useState<Component[]>([]),[loadedPolicy,setLoadedPolicy]=useState('');
  const [directory,setDirectory]=useState<Directory[]>([]);
+ const [preset,setPreset]=useState<Blueprint>(),[presetCode,setPresetCode]=useState('');
+ const formPending=useRef<{body:string;key:string}|null>(null);
  const active=useRef<AbortController|null>(null),pending=useRef<{body:string;key:string}|null>(null);
  useEffect(()=>()=>active.current?.abort(),[]);
  async function run(task:(signal:AbortSignal)=>Promise<void>){
@@ -39,13 +43,38 @@ export function DossierTypeAdmin(){
   if(!policy)return;
   const p=await api<{items:Component[]}>('/product-api/dossier-types/components?'+new URLSearchParams({policy_id:policy}),signal);
   if(!signal.aborted){setComponents(p.items);setLoadedPolicy(policy)}
+  return p.items
  }
- function edit(e:Entry){const {id,version,...rest}=e;void id;setDraft({...rest,expected_version:version});setMessage('')}
+ function edit(e:Entry){setPreset(undefined);setPresetCode('');const {id,version,...rest}=e;void id;setDraft({...rest,expected_version:version});setMessage('')}
  function patch(p:Partial<Change>){setDraft(v=>({...v,...p}));setMessage('')}
  function updateRule(index:number,change:Partial<DocumentRule>){patch({document_rules:draft.document_rules.map((r,i)=>i===index?{...r,...change}:r)})}
  function updateStage(i:number,change:Partial<Stage>){patch({approval_stages:draft.approval_stages.map((v,j)=>i===j?{...v,...change}:v)})}
  function moveStage(i:number,delta:number){const a=[...draft.approval_stages];const j=i+delta;if(j<0||j>=a.length)return;[a[i],a[j]]=[a[j],a[i]];patch({approval_stages:a})}
+ function applyPreset(){
+  const choice=employeeSupplierV1.find(p=>p.code===presetCode);
+  if(!choice||draft.expected_version>0||pending.current||formPending.current)return;
+  if(items.some(i=>i.code===choice.code)){setError('Mã này đã có trong danh mục đang tải. Mở bản hiện hữu để sửa.');return;}
+  setDraft({...blank(),code:choice.code,name:choice.name,description:choice.description,kind:choice.kind,document_rules:structuredClone(choice.rules)});
+  setPreset(choice);setComponents([]);setLoadedPolicy('');setMessage('Đã nạp cấu hình tham chiếu, chưa lưu.');
+ }
+ function createPresetForm(){void run(async signal=>{
+  if(!preset||!draft.policy_id||draft.kind!==preset.kind||draft.code!==preset.code)throw Error('Chọn cấu hình và chính sách phù hợp.');
+  const body=JSON.stringify({policy_id:draft.policy_id,name:preset.code+' – '+preset.name,fields:preset.fields});
+  if(formPending.current&&formPending.current.body!==body)throw Error('Lệnh tạo form trước chưa rõ kết quả.');
+  if(!formPending.current)formPending.current={body,key:crypto.randomUUID()};
+  const receipt=await api<{id:string;policy_id:string;version:number;state:string}>('/product-api/forms',signal,{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':formPending.current.key},body});
+  if(receipt.policy_id!==draft.policy_id||receipt.state!=='DRAFT')throw Error('Biên nhận biểu mẫu không hợp lệ.');
+  const components=await loadComponents(signal,draft.policy_id);
+  const exact=components?.filter(c=>c.role==='FORM'&&c.family_id===receipt.id&&c.version===receipt.version)??[];
+  if(exact.length!==1)throw Error('Đã tạo biểu mẫu nhưng chưa tìm thấy đúng phiên bản. Thử lại cùng lệnh.');
+  if(!signal.aborted){formPending.current=null;patch({form_version_id:exact[0].id});setMessage('Đã tạo và chọn phiên bản biểu mẫu nháp. Chọn workflow và mẫu Office trước khi lưu loại hồ sơ.')}
+ })}
  function save(){void run(async signal=>{
+  if(preset&&!pending.current){
+   if(!draft.form_version_id||!draft.workflow_version_id||draft.template_version_ids.length!==preset.templates.length)throw Error('Cần đủ biểu mẫu, workflow và bộ mẫu xuất theo gói tham chiếu.');
+   const selected=draft.template_version_ids.map(id=>components.find(c=>c.id===id&&c.role==='TEMPLATE'));
+   if(selected.some((c,i)=>!c||c.format!==preset.templates[i].format))throw Error('Thứ tự hoặc định dạng mẫu xuất không phù hợp. Chọn đúng bộ mẫu.');
+  }
   const body=JSON.stringify(draft);
   if(pending.current&&pending.current.body!==body)throw Error('Lệnh trước chưa rõ kết quả; thử lại đúng dữ liệu.');
   if(!pending.current)pending.current={body,key:crypto.randomUUID()};
@@ -55,14 +84,16 @@ export function DossierTypeAdmin(){
  const selectedPolicy=policies.some(p=>p.id===draft.policy_id);
  return <section className="nv-card nv-panel space-y-3">
   <p>Danh mục cấu hình nháp theo công ty. Chưa kích hoạt để lập hồ sơ.</p>
-  <div className="nv-row"><Button disabled={busy} onClick={()=>void run(async s=>{await list(s);await loadPolicies(s)})}>Tải lại</Button><Button disabled={busy||!!pending.current} onClick={()=>{setDraft(blank());setMessage('')}}>＋ Loại hồ sơ mới</Button></div>
+  <div className="nv-row"><Button disabled={busy} onClick={()=>void run(async s=>{await list(s);await loadPolicies(s)})}>Tải lại</Button><Button disabled={busy||!!pending.current||!!formPending.current} onClick={()=>{setDraft(blank());setPreset(undefined);setPresetCode('');setMessage('')}}>＋ Loại hồ sơ mới</Button></div>
   {error&&<p role="alert" className="nv-org-error">{error}</p>}{message&&<p role="status">{message}</p>}
-  <div className="nv-table"><table><thead><tr>{['Mã','Tên nghiệp vụ','Giao dịch lõi','Phiên bản','Trạng thái',''].map((s,i)=><th key={i}>{s}</th>)}</tr></thead><tbody>{items.map(e=><tr key={e.id}><td>{e.code}</td><td>{e.name}</td><td>{kinds[e.kind]??e.kind}</td><td>{e.version}</td><td>{e.archived?'Lưu trữ':'Nháp'}</td><td><Button disabled={busy||!!pending.current} onClick={()=>edit(e)}>Sửa</Button></td></tr>)}{!items.length&&<tr><td colSpan={6}>Chưa có loại hồ sơ được cấu hình.</td></tr>}</tbody></table></div>
+  <div className="nv-table"><table><thead><tr>{['Mã','Tên nghiệp vụ','Giao dịch lõi','Phiên bản','Trạng thái',''].map((s,i)=><th key={i}>{s}</th>)}</tr></thead><tbody>{items.map(e=><tr key={e.id}><td>{e.code}</td><td>{e.name}</td><td>{kinds[e.kind]??e.kind}</td><td>{e.version}</td><td>{e.archived?'Lưu trữ':'Nháp'}</td><td><Button disabled={busy||!!pending.current||!!formPending.current} onClick={()=>edit(e)}>Sửa</Button></td></tr>)}{!items.length&&<tr><td colSpan={6}>Chưa có loại hồ sơ được cấu hình.</td></tr>}</tbody></table></div>
   {cursor&&<Button disabled={busy} onClick={()=>void run(s=>list(s,cursor))}>Tải thêm loại hồ sơ</Button>}
   <form onSubmit={e=>{e.preventDefault();save()}}>
-   <fieldset disabled={busy||!!pending.current} className="space-y-2">
-    <div className="nv-row flex-wrap"><label>Mã loại hồ sơ<input required maxLength={64} pattern="[A-Z][A-Z0-9._-]{0,63}" disabled={draft.expected_version>0} value={draft.code} onChange={e=>patch({code:e.target.value.toUpperCase()})}/></label><label>Tên nghiệp vụ<input required maxLength={100} value={draft.name} onChange={e=>patch({name:e.target.value})}/></label>
-    <label>Giao dịch lõi<select disabled={draft.expected_version>0} value={draft.kind} onChange={e=>patch({kind:e.target.value})}>{Object.entries(kinds).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label></div>
+   <div className="nv-row flex-wrap"><label>Gói nghiệp vụ tham chiếu<select disabled={busy||!!pending.current||!!formPending.current||draft.expected_version>0} value={presetCode} onChange={e=>setPresetCode(e.target.value)}><option value="">Chọn nhóm hồ sơ</option>{employeeSupplierV1.map(p=><option key={p.code} value={p.code}>{p.code} · {p.name}</option>)}</select></label><Button disabled={busy||!!pending.current||!!formPending.current||draft.expected_version>0||!presetCode} onClick={applyPreset}>Nạp vào nháp mới</Button></div>
+   {preset&&<section className="nv-card nv-panel space-y-2"><strong>{preset.code} · cấu hình tham chiếu v1</strong><p>{preset.description}</p><p>Bộ mẫu cần đăng ký theo thứ tự: {preset.templates.map(t=>t.label+' ('+t.format+')').join(' → ')}.</p><p>Không kèm hồ sơ gốc, định mức chi hoặc quyền phê duyệt. Cần đối chiếu chính sách và mẫu Office thật trước khi ban hành.</p><details><summary>Cấu trúc form ({preset.fields.length} trường)</summary><div className="nv-table"><table><tbody>{preset.fields.map(f=><tr key={f.path}><td>{f.label}</td><td>{f.type}</td><td>{f.table?.row_schema.fields.map(c=>c.label).join(' · ')??(f.required?'Bắt buộc':'Tùy chọn')}</td></tr>)}</tbody></table></div></details><Button disabled={busy||!!pending.current||!draft.policy_id||(!formPending.current&&!!draft.form_version_id)} onClick={createPresetForm}>{formPending.current?'Thử lại cùng lệnh tạo form':'Tạo biểu mẫu nháp từ cấu trúc'}</Button></section>}
+   <fieldset disabled={busy||!!pending.current||!!formPending.current} className="space-y-2">
+    <div className="nv-row flex-wrap"><label>Mã loại hồ sơ<input required maxLength={64} pattern="[A-Z][A-Z0-9._-]{0,63}" disabled={draft.expected_version>0||!!preset} value={draft.code} onChange={e=>patch({code:e.target.value.toUpperCase()})}/></label><label>Tên nghiệp vụ<input required maxLength={100} value={draft.name} onChange={e=>patch({name:e.target.value})}/></label>
+    <label>Giao dịch lõi<select disabled={draft.expected_version>0||!!preset} value={draft.kind} onChange={e=>patch({kind:e.target.value})}>{Object.entries(kinds).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label></div>
     <label>Mô tả<input value={draft.description} maxLength={500} onChange={e=>patch({description:e.target.value})}/></label>
     <div className="nv-row"><label>Chính sách nháp<select required value={draft.policy_id} onChange={e=>{patch({policy_id:e.target.value,form_version_id:null,workflow_version_id:null,template_version_ids:[]});setComponents([]);setLoadedPolicy('')}}><option value="">Chọn chính sách</option>{draft.policy_id&&!selectedPolicy&&<option value={draft.policy_id} disabled>Chính sách hiện tại không còn là nháp</option>}{policies.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>{policyCursor&&<Button onClick={()=>void run(s=>loadPolicies(s,policyCursor))}>Tải thêm chính sách</Button>}</div>
     <div className="nv-row"><Button disabled={!selectedPolicy} onClick={()=>void run(s=>loadComponents(s,draft.policy_id))}>Tải phiên bản biểu mẫu và workflow</Button></div>
@@ -87,7 +118,7 @@ export function DossierTypeAdmin(){
           <label>Bằng {typeof r.condition.equals==='boolean'?<select value={String(r.condition.equals)} onChange={e=>updateRule(i,{condition:{field:r.condition!.field,equals:e.target.value==='true'}})}><option value="true">Có</option><option value="false">Không</option></select>:<input required value={r.condition.equals} maxLength={128} onChange={e=>updateRule(i,{condition:{field:r.condition!.field,equals:e.target.value}})}/>}</label></div>}
         <Button onClick={()=>patch({document_rules:draft.document_rules.filter((_,j)=>j!==i)})}>Xóa yêu cầu khỏi bản nháp</Button>
       </div>)}
-      <p>OR đếm số tài liệu khác nhau trong nhóm; AND cần đủ số lượng cho từng loại. Điều kiện thiếu dữ liệu xác minh được xem là chưa xác định. Chưa áp dụng vào preflight thực tế.</p>
+      <p>OR đếm số tài liệu khác nhau trong nhóm; AND cần đủ số lượng cho từng loại. Điều kiện thiếu dữ liệu xác minh được xem là chưa xác định. Quy tắc được áp dụng khi loại hồ sơ đã được kích hoạt và runtime đủ điều kiện.</p>
     </section>
     <section className="space-y-2">
      <div className="nv-row"><strong>Phê duyệt nhiều cấp (cấu hình nháp)</strong><Button onClick={()=>void run(async signal=>{const r=await api<{items:Directory[]}>('/product-api/dossier-types/approval-directory',signal);if(!signal.aborted)setDirectory(r.items)})}>Tải chức vụ và phòng ban</Button><Button disabled={!draft.workflow_version_id||draft.approval_stages.length>=16} onClick={()=>patch({approval_stages:[...draft.approval_stages,{code:'',name:'',position_id:'',department_mode:'dossier',department_id:null,minimum:null}]})}>＋ Cấp</Button></div>
@@ -99,11 +130,11 @@ export function DossierTypeAdmin(){
       {v.department_mode==='fixed'&&<label>Phòng ban<select required value={v.department_id??''} onChange={e=>updateStage(i,{department_id:e.target.value||null})}><option value="">Chọn phòng ban</option>{v.department_id&&!directory.some(d=>d.id===v.department_id)&&<option value={v.department_id} disabled>Phòng ban đã lưu</option>}{directory.filter(d=>d.kind==='DEPARTMENT').map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>}</div>
       <div className="nv-row flex-wrap"><label><input type="checkbox" checked={v.minimum!==null} onChange={e=>updateStage(i,{minimum:e.target.checked?{amount:'',currency:'VND'}:null})}/> Chỉ áp dụng từ mức giá trị</label>{v.minimum&&<><label>Ngưỡng tối thiểu<input required inputMode="decimal" value={v.minimum.amount} onChange={e=>updateStage(i,{minimum:{...v.minimum!,amount:e.target.value}})}/></label><label>Tiền tệ<input required maxLength={3} value={v.minimum.currency} onChange={e=>updateStage(i,{minimum:{...v.minimum!,currency:e.target.value.toUpperCase()}})}/></label></>}</div>
      </div>)}
-     <p>Thứ tự từ trên xuống. Không tự cấp quyền theo chức vụ, không tự phê duyệt. Chưa áp dụng vào hồ sơ thực tế.</p>
+     <p>Thứ tự từ trên xuống. Không tự cấp quyền theo chức vụ, không tự phê duyệt. Chỉ thực thi trên loại hồ sơ đã được kích hoạt.</p>
     </section>
     {draft.expected_version>0&&<label><input type="checkbox" checked={draft.archived} onChange={e=>patch({archived:e.target.checked})}/> Lưu trữ loại hồ sơ (giữ lịch sử)</label>}
    </fieldset>
-   <Button type="submit" variant="primary" disabled={busy||(!pending.current&&(!draft.code||!draft.name.trim()||!selectedPolicy))}>{pending.current?'Thử lại lệnh lưu':'Lưu phiên bản nháp'}</Button>
+   <Button type="submit" variant="primary" disabled={busy||!!formPending.current||(!pending.current&&(!draft.code||!draft.name.trim()||!selectedPolicy))}>{pending.current?'Thử lại lệnh lưu':'Lưu phiên bản nháp'}</Button>
    {pending.current&&!busy&&<Button onClick={()=>{pending.current=null;setDraft(blank());void run(s=>list(s))}}>Bỏ lệnh chờ và kiểm tra danh mục</Button>}
   </form>
  </section>
