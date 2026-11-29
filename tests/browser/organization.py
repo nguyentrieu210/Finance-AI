@@ -58,6 +58,8 @@ with sync_playwright() as p:
         assert receipt["id"] not in created_ids
         created_ids.add(receipt["id"])
         expect(draft.get_by_role("heading", name="Chi tiết hồ sơ", exact=True)).to_be_visible()
+        expect(draft.get_by_role("region", name="Metadata chứng từ", exact=True)).to_have_count(1)
+        expect(draft.locator("#synthetic-document")).to_have_count(1)
         expect(draft.locator(".draft-detail > dl").get_by_text(receipt["code"], exact=True)).to_be_visible()
         expect(draft_status).to_contain_text("hồ sơ từ API.")
         expect(create_button).to_be_enabled()
