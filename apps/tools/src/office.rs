@@ -1096,6 +1096,12 @@ pub fn write_originals(directory: &Path, material: &Value, originals: &[Value]) 
 /// exclusive files and fsynced; neither metadata nor a terminal marker is proof
 /// of the content digest.
 pub fn receive_frame(stream: &mut impl Read, directory: &Path) -> Result<(Value, Vec<u8>)> {
+    let (payload,template,additional)=receive_bundle_frame(stream,directory)?;
+    require(additional.is_empty())?;
+    Ok((payload,template))
+}
+
+fn receive_bundle_frame(stream: &mut impl Read, directory: &Path) -> Result<(Value, Vec<u8>, Vec<Vec<u8>>)> {
     require(exact(stream, 4)? == b"FEX2")?;
     let length = u32::from_be_bytes(exact(stream, 4)?.try_into().map_err(|_| INVALID)?) as usize;
     require(length > 0 && length <= 4 * 1024 * 1024)?;
@@ -1109,6 +1115,37 @@ pub fn receive_frame(stream: &mut impl Read, directory: &Path) -> Result<(Value,
         digest(&template) == text(&payload, "template_sha256")?
             && text(&payload, "template_sha256")? == text(material, "template_digest")?,
     )?;
+    let empty = Vec::new();
+    let packets = match payload.get("additional_templates") {
+        None=>&empty,
+        Some(v)=>v.as_array().ok_or(INVALID)?,
+    };
+    let mut additional=Vec::new();
+    let mut total=size;
+    match material.get("template_plan") {
+        None=>require(packets.is_empty())?,
+        Some(value)=>{
+            let plan=value.as_array().ok_or(INVALID)?;
+            require(!plan.is_empty() && plan.len()<=32 && packets.len()+1==plan.len())?;
+            require(plan[0]["id"]==material["template"] && plan[0]["sha256"]==material["template_digest"]
+                && plan[0]["format"]==payload["format"])?;
+            let mut seen=BTreeSet::new();
+            for (i,pin) in plan.iter().enumerate(){
+                require(seen.insert(uid(text(pin,"id")?)?) && integer(pin,"version")?>0)?;
+                require(matches!(text(pin,"format")?,"DOCX"|"XLSX"|"PDF"))?;
+                if i==0 {continue}
+                let packet=&packets[i-1];
+                for k in ["id","version","format","sha256"] {require(packet[k]==pin[k])?;}
+                let bytes=integer(packet,"bytes")?;
+                require(bytes>0 && bytes<=INPUT_LIMIT as u64)?;
+                total=total.checked_add(bytes).ok_or(INVALID)?;
+                require(total<=64*1024*1024)?;
+                let source=exact(stream,bytes as usize)?;
+                require(digest(&source)==text(pin,"sha256")?)?;
+                additional.push(source);
+            }
+        }
+    }
     let originals = list(&payload, "originals")?;
     let mut expected = expected_documents(material, originals)?;
     let mut index = vec![];
@@ -1139,7 +1176,7 @@ pub fn receive_frame(stream: &mut impl Read, directory: &Path) -> Result<(Value,
     let mut trailing = [0u8; 1];
     require(io(stream.read(&mut trailing))? == 0)?;
     original_index(directory, material, index)?;
-    Ok((payload, template))
+    Ok((payload, template, additional))
 }
 
 fn command(
@@ -1301,35 +1338,54 @@ pub fn export_cli(args: &[String], stdin: &mut impl Read, stdout: &mut impl Writ
     directory.push(fence.to_string());
     mkdir(&directory)?;
     let result = (|| {
-        let (payload, source) = receive_frame(stdin, &directory)?;
+        let (payload, source, additional) = receive_bundle_frame(stdin, &directory)?;
         let material = payload.get("material").ok_or(INVALID)?;
         let values = mapping_values(material)?;
-        let format = text(&payload, "format")?;
-        require(matches!(format, "DOCX" | "XLSX" | "PDF"))?;
-        let name = format!("request.{}", format.to_ascii_lowercase());
-        if format == "PDF" {
-            require(source.starts_with(b"%PDF-") && values.is_empty())?;
-            put(&directory.join(&name), &source)?;
-        } else {
-            let config =
-                PathBuf::from(std::env::var_os("FINANCE_EXPORT_ADAPTER_CONFIG").ok_or(INVALID)?);
-            require(config.is_absolute())?;
-            let settings: Value =
-                serde_json::from_slice(&checked(&config, 65536)?).map_err(|_| INVALID)?;
-            let approved = font_settings(&settings)?;
-            let output = render_ooxml(
-                &source,
-                &values,
-                format,
-                &document_rows(material)?,
-                Some(&approved),
-            )?;
-            let target = directory.join(&name);
-            put(&target, &output)?;
-            let converter = Path::new(text(&settings, "libreoffice")?);
-            let tmp = io(tempfile::Builder::new().prefix("finance-render-").tempdir())?;
-            let pdf = convert_pdf(&target, converter, tmp.path(), LIMIT, 90)?;
-            put(&directory.join("request.pdf"), &pdf)?;
+        let rows=document_rows(material)?;
+        let format=text(&payload,"format")?;
+        let mut rendered=Vec::new();
+        let mut output_total=0usize;
+        for (i,source) in std::iter::once(source).chain(additional).enumerate() {
+            let pin=material.get("template_plan").and_then(Value::as_array).and_then(|v|v.get(i));
+            let format=if i==0 {format}else{text(pin.ok_or(INVALID)?,"format")?};
+            require(matches!(format,"DOCX"|"XLSX"|"PDF"))?;
+            let stem=if i==0 {"request".into()}else{format!("template-{:02}",i+1)};
+            let name=format!("{stem}.{}",format.to_ascii_lowercase());
+            let output=if format=="PDF" {
+                require(source.starts_with(b"%PDF-") && values.is_empty())?;
+                source
+            } else {
+                let config=PathBuf::from(std::env::var_os("FINANCE_EXPORT_ADAPTER_CONFIG").ok_or(INVALID)?);
+                require(config.is_absolute())?;
+                let settings:Value=serde_json::from_slice(&checked(&config,65536)?).map_err(|_|INVALID)?;
+                let approved=font_settings(&settings)?;
+                let output=render_ooxml(&source,&values,format,&rows,Some(&approved))?;
+                put(&directory.join(&name),&output)?;
+                let converter=Path::new(text(&settings,"libreoffice")?);
+                let tmp=io(tempfile::Builder::new().prefix("finance-render-").tempdir())?;
+                let pdf=convert_pdf(&directory.join(&name),converter,tmp.path(),LIMIT,90)?;
+                output_total=output_total.checked_add(pdf.len()).ok_or(INVALID)?;
+                require(output_total<=64*1024*1024)?;
+                let pdf_name=format!("{stem}.pdf");
+                put(&directory.join(&pdf_name),&pdf)?;
+                if let Some(pin)=pin {rendered.push(json!({"filename":pdf_name,"source":"template","template_id":pin["id"],"version":pin["version"],"source_sha256":pin["sha256"],"sha256":digest(&pdf),"bytes":pdf.len()}));}
+                output
+            };
+            output_total=output_total.checked_add(output.len()).ok_or(INVALID)?;
+            require(output_total<=64*1024*1024)?;
+            if format=="PDF" {put(&directory.join(&name),&output)?;}
+            if let Some(pin)=pin {
+                let index=if format=="PDF" {rendered.len()}else{rendered.len()-1};
+                rendered.insert(index,json!({"filename":name,"source":"template","template_id":pin["id"],"version":pin["version"],"source_sha256":pin["sha256"],"sha256":digest(&output),"bytes":output.len()}));
+            }
+        }
+        if material.get("template_plan").and_then(Value::as_array).is_some_and(|v|v.len()>1) {
+            let originals:Value=serde_json::from_slice(&checked(&directory.join("originals-index.json"),LIMIT)?).map_err(|_|INVALID)?;
+            for doc in list(&originals,"documents")? {
+                rendered.push(json!({"filename":doc["name"],"source":"original","document_id":doc["document_id"],"sha256":doc["sha256"],"bytes":doc["bytes"]}));
+            }
+            for (i,item) in rendered.iter_mut().enumerate(){item["order"]=json!(i+1);}
+            put(&directory.join("bundle-manifest.json"),&serde_json::to_vec(&json!({"schema":"finance.bundle.manifest.v1","dossier":material["dossier"],"revision":material["revision"],"snapshot":material["snapshot"],"members":rendered})).map_err(|_|INVALID)?)?;
         }
         put(
             &directory.join("evidence-manifest.json"),
@@ -1339,6 +1395,11 @@ pub fn export_cli(args: &[String], stdin: &mut impl Read, stdout: &mut impl Writ
             .map(|e| io(e).and_then(|e| e.file_name().into_string().map_err(|_| INVALID.into())))
             .collect::<Result<Vec<_>>>()?;
         names.sort();
+        let mut total=0u64;
+        for name in &names {
+            total=total.checked_add(io(fs::symlink_metadata(directory.join(name)))?.len()).ok_or(INVALID)?;
+            require(total<=LIMIT as u64)?;
+        }
         let entries = names
             .iter()
             .map(|name| Ok((name.clone(), checked(&directory.join(name), LIMIT)?)))
@@ -1873,6 +1934,37 @@ mod tests {
             assert!(receive_frame(&mut Cursor::new(bad), tmp.path()).is_err());
         }
     }
+    #[test]
+    fn bundle_frame_rejects_missing_or_altered_template() {
+        let primary=b"%PDF-1.7 primary";
+        let extra=b"%PDF-1.7 extra";
+        let (mut material,packet,original)=original_fixture();
+        let primary_id="00000000-0000-0000-0000-000000000011";
+        let extra_id="00000000-0000-0000-0000-000000000012";
+        material["schema"]=json!("finance.export.material.v1");
+        material["template"]=json!(primary_id);
+        material["template_digest"]=json!(digest(primary));
+        material["template_plan"]=json!([
+            {"id":primary_id,"version":1,"format":"PDF","sha256":digest(primary)},
+            {"id":extra_id,"version":2,"format":"PDF","sha256":digest(extra)}
+        ]);
+        let header=serde_json::to_vec(&json!({"material":material,"format":"PDF",
+            "template_bytes":primary.len(),"template_sha256":digest(primary),
+            "additional_templates":[{"id":extra_id,"version":2,"format":"PDF","sha256":digest(extra),"bytes":extra.len()}],
+            "originals":[packet]})).unwrap();
+        let mut prefix=b"FEX2".to_vec();
+        prefix.extend((header.len() as u32).to_be_bytes());
+        prefix.extend(header);
+        prefix.extend(primary);
+        for (body,ok) in [(extra.as_slice(),true),(b"wrong".as_slice(),false),(b"".as_slice(),false)] {
+            let mut frame=prefix.clone();frame.extend(body);frame.extend(&original);frame.extend(b"DONE");
+            let tmp=tempfile::tempdir().unwrap();
+            let result=receive_bundle_frame(&mut Cursor::new(frame),tmp.path());
+            assert_eq!(result.is_ok(),ok);
+            if ok {assert_eq!(result.unwrap().2,vec![extra.to_vec()]);}
+        }
+    }
+
     #[test]
     fn guard_and_ingest_positive_and_negative_fixtures() {
         let valid = synthetic_docx().unwrap();

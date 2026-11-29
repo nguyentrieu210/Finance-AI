@@ -39,6 +39,15 @@ struct Source {
     format: String,
 }
 
+#[derive(sqlx::FromRow)]
+struct AdditionalSource {
+    template_id: Uuid,
+    template_version: i64,
+    format: String,
+    #[sqlx(flatten)]
+    blob: Blob,
+}
+
 struct Expected {
     name: String,
     sha256: String,
@@ -51,6 +60,7 @@ pub(super) struct Material {
     originals: Vec<Expected>,
     manifests: Vec<Expected>,
     format: String,
+    additional_names: Vec<String>,
 }
 
 impl Material {
@@ -75,7 +85,7 @@ impl Material {
                 != self.originals.len()
                     + self.manifests.len()
                     + 2
-                    + usize::from(self.format != "PDF")
+                    + usize::from(self.format != "PDF") + self.additional_names.len()
             || (self.format != "PDF"
                 && !by_name
                     .contains_key(format!("request.{}", self.format.to_ascii_lowercase()).as_str()))
@@ -85,6 +95,7 @@ impl Material {
                 .filter(|a| a.name.starts_with("original-"))
                 .count()
                 != self.originals.len()
+            || self.additional_names.iter().any(|n| !by_name.contains_key(n.as_str()))
             || self.originals.iter().chain(&self.manifests).any(|e| {
                 by_name.get(e.name.as_str()).is_none_or(|a| {
                     a.expected_sha256 != e.sha256
@@ -277,6 +288,20 @@ pub(super) async fn load(pool: &PgPool, lease: Lease) -> Result<Material, RunFai
             .fetch_all(&mut *tx)
             .await
             .map_err(preflight_error)?;
+    let plan = row.material.get("template_plan").and_then(Value::as_array);
+    let expected_additional = plan.map_or(0, |p|p.len().saturating_sub(1));
+    if let Some(p)=plan {
+        if p.is_empty() || p.len()>32 || p[0]["id"]!=row.material["template"]
+            || p[0]["sha256"]!=row.material["template_digest"] || p[0]["format"]!=row.format {
+            return Err(RunFailure::Permanent);
+        }
+    }
+    let extra = if expected_additional>0 {
+        sqlx::query_as::<_,AdditionalSource>("SELECT * FROM finance.runtime_export_additional_templates($1,$2,$3,$4,$5)")
+            .bind(t).bind(c).bind(lease.job_id).bind(lease.fence).bind(lease.worker_id())
+            .fetch_all(&mut *tx).await.map_err(preflight_error)?
+    } else {Vec::new()};
+    if extra.len()!=expected_additional {return Err(RunFailure::Permanent);}
     tx.commit().await.map_err(preflight_error)?;
     if sources.len() != sealed.len() {
         return Err(RunFailure::Permanent);
@@ -284,6 +309,27 @@ pub(super) async fn load(pool: &PgPool, lease: Lease) -> Result<Material, RunFai
     let template_digest = row.blob.sha256.clone();
     let template_bytes = row.blob.byte_count;
     let mut blobs = vec![row.blob];
+    let mut additional_names = Vec::new();
+    let mut additional_packets = Vec::new();
+    let mut template_total=template_bytes;
+    for (i, source) in extra.into_iter().enumerate() {
+        let pin=&plan.ok_or(RunFailure::Permanent)?[i+1];
+        if pin["id"].as_str()!=Some(source.template_id.to_string().as_str())
+            || pin["version"].as_i64()!=Some(source.template_version)
+            || pin["format"]!=source.format || pin["sha256"]!=source.blob.sha256
+            || !matches!(source.format.as_str(),"DOCX"|"XLSX"|"PDF")
+            || !(1..=MAX_TEMPLATE).contains(&source.blob.byte_count) {
+            return Err(RunFailure::Permanent);
+        }
+        template_total=template_total.checked_add(source.blob.byte_count).ok_or(RunFailure::Permanent)?;
+        if template_total>64*1024*1024 {return Err(RunFailure::Permanent);}
+        let stem=format!("template-{:02}",i+2);
+        additional_names.push(format!("{stem}.{}",source.format.to_ascii_lowercase()));
+        if source.format!="PDF" {additional_names.push(format!("{stem}.pdf"));}
+        additional_packets.push(json!({"id":source.template_id,"version":source.template_version,"format":source.format,"sha256":source.blob.sha256,"bytes":source.blob.byte_count}));
+        blobs.push(source.blob);
+    }
+    if expected_additional>0 {additional_names.push("bundle-manifest.json".into());}
     let mut seen = BTreeSet::new();
     let mut originals = Vec::new();
     let mut packets = Vec::new();
@@ -331,7 +377,7 @@ pub(super) async fn load(pool: &PgPool, lease: Lease) -> Result<Material, RunFai
     }
     let format = row.format.clone();
     let header = serde_json::to_vec(&json!({"material":row.material,"format":row.format,
-        "template_bytes":template_bytes,"template_sha256":template_digest,"originals":packets}))
+        "template_bytes":template_bytes,"template_sha256":template_digest,"additional_templates":additional_packets,"originals":packets}))
     .map_err(|_| RunFailure::Permanent)?;
     if header.len() > MAX_HEADER || !(1..=MAX_TEMPLATE).contains(&template_bytes) {
         return Err(RunFailure::Permanent);
@@ -342,5 +388,6 @@ pub(super) async fn load(pool: &PgPool, lease: Lease) -> Result<Material, RunFai
         originals,
         manifests,
         format,
+        additional_names,
     })
 }

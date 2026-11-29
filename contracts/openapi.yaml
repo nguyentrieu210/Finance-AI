@@ -3630,6 +3630,10 @@ paths:
                   format: uuid
                 template_ids:
                   type: array
+                  minItems: 1
+                  maxItems: 32
+                  uniqueItems: true
+                  description: Ordered sealed template set, or its primary ID as a compatibility shorthand for the complete set.
                   items:
                     type: string
                     format: uuid

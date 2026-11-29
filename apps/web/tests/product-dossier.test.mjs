@@ -100,3 +100,17 @@ test('supplemental document rules are pinned and cannot replace core policy',asy
  assert.match(engine,/Mode::All/);
  assert.match(engine,/Outcome::Unknown/);
 });
+
+test('export runtime seals template sets and rejects incomplete multi-template receipts',async()=>{
+ const migration=await readFile(new URL('../../../migrations/20261128039300_sealed_export_template_plan.sql',import.meta.url),'utf8');
+ const worker=await readFile(new URL('../../../apps/worker/src/render_material.rs',import.meta.url),'utf8');
+ const adapter=await readFile(new URL('../../../apps/tools/src/office.rs',import.meta.url),'utf8');
+ const exportRepo=await readFile(new URL('../../../crates/templates/src/export.rs',import.meta.url),'utf8');
+ assert.match(migration,/'template_plan',template_plan/);
+ assert.match(migration,/runtime_export_additional_templates/);
+ assert.match(migration,/incomplete template set receipt/);
+ assert.match(worker,/extra.len\(\)!=expected_additional/);
+ assert.match(adapter,/receive_bundle_frame/);
+ assert.match(adapter,/bundle-manifest.json/);
+ assert.match(exportRepo,/template_ids.len\(\)>32/);
+});
