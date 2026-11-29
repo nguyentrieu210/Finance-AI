@@ -88,3 +88,15 @@ test('dossier draft binds exact component versions without activating runtime po
  assert.match(repository,/components_in_tx/);
  assert.match(repository,/state='DRAFT'/);
 });
+
+test('supplemental document rules are pinned and cannot replace core policy',async()=>{
+ const ui=await readFile(new URL('../src/product/DossierTypeAdmin.tsx',import.meta.url),'utf8');
+ const migration=await readFile(new URL('../../../migrations/20261128039200_dossier_document_requirements.sql',import.meta.url),'utf8');
+ const engine=await readFile(new URL('../../../crates/documents/src/requirements.rs',import.meta.url),'utf8');
+ assert.match(ui,/document_rules/);
+ assert.match(ui,/OR · chứng từ thay thế/);
+ assert.match(ui,/AND · đủ từng loại/);
+ assert.match(migration,/condition must match pinned form field/);
+ assert.match(engine,/Mode::All/);
+ assert.match(engine,/Outcome::Unknown/);
+});

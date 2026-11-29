@@ -1,10 +1,11 @@
 import {useEffect,useRef,useState} from 'react';
 import {Button} from './Controls';
-type Entry={id:string;code:string;version:number;name:string;description:string;kind:string;policy_id:string;archived:boolean;form_version_id:string|null;workflow_version_id:string|null;template_version_ids:string[]};
+type DocumentRule={code:string;label:string;categories:string[];mode:'any'|'all';minimum:number;required:boolean;condition:{field:string;equals:string|boolean}|null};
+type Entry={id:string;code:string;version:number;name:string;description:string;kind:string;policy_id:string;archived:boolean;form_version_id:string|null;workflow_version_id:string|null;template_version_ids:string[];document_rules:DocumentRule[]};
 type Change=Omit<Entry,'id'|'version'>&{expected_version:number};
 type Component={id:string;role:'FORM'|'WORKFLOW'|'TEMPLATE';name:string;version:number;format:string|null};
 type Policy={id:string;name:string;state:string};
-const blank=():Change=>({code:'',expected_version:0,name:'',description:'',kind:'PAYMENT',policy_id:'',archived:false,form_version_id:null,workflow_version_id:null,template_version_ids:[]});
+const blank=():Change=>({code:'',expected_version:0,name:'',description:'',kind:'PAYMENT',policy_id:'',archived:false,form_version_id:null,workflow_version_id:null,template_version_ids:[],document_rules:[]});
 const kinds:Record<string,string>={PAYMENT:'Thanh toán',ADVANCE:'Tạm ứng',SETTLEMENT:'Quyết toán'};
 async function api<T>(path:string,signal:AbortSignal,init:RequestInit={}){
  const r=await fetch(path,{...init,signal,credentials:'same-origin',cache:'no-store',redirect:'error'});
@@ -38,6 +39,7 @@ export function DossierTypeAdmin(){
  }
  function edit(e:Entry){const {id,version,...rest}=e;void id;setDraft({...rest,expected_version:version});setMessage('')}
  function patch(p:Partial<Change>){setDraft(v=>({...v,...p}));setMessage('')}
+ function updateRule(index:number,change:Partial<DocumentRule>){patch({document_rules:draft.document_rules.map((r,i)=>i===index?{...r,...change}:r)})}
  function save(){void run(async signal=>{
   const body=JSON.stringify(draft);
   if(pending.current&&pending.current.body!==body)throw Error('Lệnh trước chưa rõ kết quả; thử lại đúng dữ liệu.');
@@ -64,7 +66,24 @@ export function DossierTypeAdmin(){
       <label>Workflow<select value={draft.workflow_version_id??''} onChange={e=>patch({workflow_version_id:e.target.value||null})}><option value="">Chưa chọn</option>{draft.workflow_version_id&&!components.some(v=>v.id===draft.workflow_version_id)&&<option value={draft.workflow_version_id} disabled>Phiên bản đã lưu (không còn nháp)</option>}{components.filter(v=>v.role==='WORKFLOW').map(v=><option key={v.id} value={v.id}>{v.name} · v{v.version}</option>)}</select></label>
       <div><strong>Bộ mẫu xuất (tối đa 32)</strong>{components.filter(v=>v.role==='TEMPLATE').map(v=><label key={v.id} className="nv-row"><input type="checkbox" checked={draft.template_version_ids.includes(v.id)} disabled={!draft.template_version_ids.includes(v.id)&&draft.template_version_ids.length>=32} onChange={e=>patch({template_version_ids:e.target.checked?[...draft.template_version_ids,v.id]:draft.template_version_ids.filter(id=>id!==v.id)})}/>{v.name} · v{v.version} · {v.format}</label>)}<Button onClick={()=>patch({template_version_ids:[]})}>Bỏ toàn bộ mẫu đã chọn</Button></div>
     </>}
-    <p>Đã chọn: biểu mẫu {draft.form_version_id?'Có':'Chưa'} · workflow {draft.workflow_version_id?'Có':'Chưa'} · {draft.template_version_ids.length} mẫu xuất. Yêu cầu chứng từ vẫn thuộc chính sách đã chọn. Chỉ lưu cấu hình nháp, chưa kích hoạt.</p>
+    <p>Đã chọn: biểu mẫu {draft.form_version_id?'Có':'Chưa'} · workflow {draft.workflow_version_id?'Có':'Chưa'} · {draft.template_version_ids.length} mẫu xuất. Yêu cầu chứng từ bổ sung không thay thế chính sách đã chọn. Chỉ lưu cấu hình nháp, chưa kích hoạt.</p>
+    <section className="space-y-2">
+      <div className="nv-row"><strong>Yêu cầu chứng từ bổ sung theo nghiệp vụ</strong><Button disabled={draft.document_rules.length>=64} onClick={()=>patch({document_rules:[...draft.document_rules,{code:'',label:'',categories:[''],mode:'any',minimum:1,required:true,condition:null}]})}>＋ Yêu cầu</Button></div>
+      {draft.document_rules.map((r,i)=><div key={i} className="nv-card nv-panel space-y-2">
+        <div className="nv-row flex-wrap"><label>Mã<input required maxLength={64} value={r.code} onChange={e=>updateRule(i,{code:e.target.value.toUpperCase()})}/></label>
+        <label>Tên yêu cầu<input required maxLength={100} value={r.label} onChange={e=>updateRule(i,{label:e.target.value})}/></label>
+        <label>Loại chứng từ (mã, cách nhau bằng dấu phẩy)<input required value={r.categories.join(',')} onChange={e=>updateRule(i,{categories:e.target.value.toUpperCase().split(',').map(v=>v.trim())})}/></label></div>
+        <div className="nv-row flex-wrap"><label>Nhóm<select value={r.mode} onChange={e=>updateRule(i,{mode:e.target.value==='all'?'all':'any'})}><option value="any">OR · chứng từ thay thế</option><option value="all">AND · đủ từng loại</option></select></label>
+        <label>Số lượng tối thiểu<input type="number" min={1} max={64} required value={r.minimum||''} onChange={e=>updateRule(i,{minimum:Number(e.target.value)})}/></label>
+        <label><input type="checkbox" checked={r.required} onChange={e=>updateRule(i,{required:e.target.checked})}/> Bắt buộc</label>
+        <label><input type="checkbox" checked={r.condition!==null} onChange={e=>updateRule(i,{condition:e.target.checked?{field:'',equals:''}:null})}/> Có điều kiện</label></div>
+        {r.condition&&<div className="nv-row flex-wrap"><label>Trường biểu mẫu<input required value={r.condition.field} onChange={e=>updateRule(i,{condition:{field:e.target.value,equals:r.condition!.equals}})}/></label>
+          <label>Kiểu giá trị<select value={typeof r.condition.equals==='boolean'?'boolean':'text'} onChange={e=>updateRule(i,{condition:{field:r.condition!.field,equals:e.target.value==='boolean'?true:''}})}><option value="text">Văn bản / danh mục</option><option value="boolean">Có / không</option></select></label>
+          <label>Bằng {typeof r.condition.equals==='boolean'?<select value={String(r.condition.equals)} onChange={e=>updateRule(i,{condition:{field:r.condition!.field,equals:e.target.value==='true'}})}><option value="true">Có</option><option value="false">Không</option></select>:<input required value={r.condition.equals} maxLength={128} onChange={e=>updateRule(i,{condition:{field:r.condition!.field,equals:e.target.value}})}/>}</label></div>}
+        <Button onClick={()=>patch({document_rules:draft.document_rules.filter((_,j)=>j!==i)})}>Xóa yêu cầu khỏi bản nháp</Button>
+      </div>)}
+      <p>OR đếm số tài liệu khác nhau trong nhóm; AND cần đủ số lượng cho từng loại. Điều kiện thiếu dữ liệu xác minh được xem là chưa xác định. Chưa áp dụng vào preflight thực tế.</p>
+    </section>
     {draft.expected_version>0&&<label><input type="checkbox" checked={draft.archived} onChange={e=>patch({archived:e.target.checked})}/> Lưu trữ loại hồ sơ (giữ lịch sử)</label>}
    </fieldset>
    <Button type="submit" variant="primary" disabled={busy||(!pending.current&&(!draft.code||!draft.name.trim()||!selectedPolicy))}>{pending.current?'Thử lại lệnh lưu':'Lưu phiên bản nháp'}</Button>

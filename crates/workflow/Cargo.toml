@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 chrono.workspace = true
 finance-core = { path = "../core" }
+finance-documents = { path = "../documents" }
 finance-identity = { path = "../identity" }
 finance-permissions = { path = "../permissions" }
 serde.workspace = true

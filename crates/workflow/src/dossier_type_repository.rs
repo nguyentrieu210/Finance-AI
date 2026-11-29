@@ -1,6 +1,7 @@
 //! Immutable administrative dossier-type metadata; not a policy selector.
 use finance_core::prototype::{Error, recheck_authenticated, scoped_transaction};
 use finance_identity::AuthenticatedCommand;
+use finance_documents::requirements::{Rule, Scalar, valid_rules};
 use finance_permissions::{GrantError, Role, require_role};
 use finance_shared::{contracts::Principal, http_contract::IdempotencyKey, ids::{CompanyScope, ResourceScope}};
 use serde::{Deserialize, Serialize};
@@ -21,6 +22,8 @@ pub struct Entry {
     pub form_version_id: Option<Uuid>,
     pub workflow_version_id: Option<Uuid>,
     pub template_version_ids: Vec<Uuid>,
+    #[sqlx(json)]
+    pub document_rules: Vec<Rule>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -39,6 +42,8 @@ pub struct Change {
     pub workflow_version_id: Option<Uuid>,
     #[serde(default)]
     pub template_version_ids: Vec<Uuid>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub document_rules: Vec<Rule>,
 }
 impl Change {
     fn valid(&self) -> bool {
@@ -54,10 +59,12 @@ impl Change {
             && self.template_version_ids.len() <= 32
             && self.template_version_ids.iter().all(|id| !id.is_nil())
             && self.template_version_ids.iter().collect::<std::collections::BTreeSet<_>>().len() == self.template_version_ids.len()
+            && valid_rules(&self.document_rules)
+            && (self.form_version_id.is_some() || self.document_rules.iter().all(|r|r.condition.is_none()))
             && !self.policy_id.is_nil() && (!self.archived || self.expected_version > 0)
     }
 }
-const PROJECTION: &str = "id,code,version,name,description,kind,policy_id,archived,form_version_id,workflow_version_id,template_version_ids";
+const PROJECTION: &str = "id,code,version,name,description,kind,policy_id,archived,form_version_id,workflow_version_id,template_version_ids,document_rules";
 fn binding(proof: &AuthenticatedCommand) -> Result<(Uuid, Uuid, Uuid), Error> {
     let ResourceScope::Company(CompanyScope { tenant, company }) = proof.context().scope else { return Err(Error::Forbidden); };
     let Principal::User(actor) = proof.context().actor else { return Err(Error::Forbidden); };
@@ -121,9 +128,23 @@ pub async fn save(pool: &PgPool, proof: &AuthenticatedCommand, key: &Idempotency
         || change.template_version_ids.iter().any(|id| !has(*id,"TEMPLATE")) {
         return Err(Error::Conflict);
     }
+    if change.document_rules.iter().any(|r|r.condition.is_some()) {
+        let schema: Option<serde_json::Value>=sqlx::query_scalar("SELECT schema_json FROM finance.form_version WHERE tenant_id=$1 AND company_id=$2 AND id=$3 AND policy_id=$4 AND author_id=$5 AND state='DRAFT'")
+            .bind(t).bind(c).bind(change.form_version_id).bind(change.policy_id).bind(a).fetch_optional(&mut *tx).await?;
+        let schema=schema.ok_or(Error::Conflict)?;
+        let fields=schema["fields"].as_array().ok_or(Error::Conflict)?;
+        for condition in change.document_rules.iter().filter_map(|r|r.condition.as_ref()) {
+            let field=fields.iter().find(|f|f["key"].as_str()==Some(condition.field.as_str())).ok_or(Error::InvalidInput)?;
+            let valid=match &condition.equals {
+                Scalar::Boolean(_)=>field["type"]=="boolean",
+                Scalar::Text(value)=>field["type"]=="text" || (field["type"]=="enum" && field["options"].as_array().is_some_and(|opts|opts.iter().any(|o|o.as_str()==Some(value.as_str())))),
+            };
+            if !valid { return Err(Error::InvalidInput); }
+        }
+    }
     let next=change.expected_version+1;
-    let receipt=sqlx::query_as::<_,Entry>(&format!("INSERT INTO finance.dossier_type_version(tenant_id,company_id,id,code,version,name,description,kind,policy_id,archived,author_id,request_key,request_hash,form_version_id,workflow_version_id,template_version_ids) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING {PROJECTION}"))
-        .bind(t).bind(c).bind(id).bind(&change.code).bind(next).bind(&change.name).bind(&change.description).bind(&change.kind).bind(change.policy_id).bind(change.archived).bind(a).bind(key.as_str()).bind(hash).bind(change.form_version_id).bind(change.workflow_version_id).bind(&change.template_version_ids).fetch_one(&mut *tx).await?;
+    let receipt=sqlx::query_as::<_,Entry>(&format!("INSERT INTO finance.dossier_type_version(tenant_id,company_id,id,code,version,name,description,kind,policy_id,archived,author_id,request_key,request_hash,form_version_id,workflow_version_id,template_version_ids,document_rules) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING {PROJECTION}"))
+        .bind(t).bind(c).bind(id).bind(&change.code).bind(next).bind(&change.name).bind(&change.description).bind(&change.kind).bind(change.policy_id).bind(change.archived).bind(a).bind(key.as_str()).bind(hash).bind(change.form_version_id).bind(change.workflow_version_id).bind(&change.template_version_ids).bind(sqlx::types::Json(&change.document_rules)).fetch_one(&mut *tx).await?;
     let command: Uuid=proof.context().command.into();
     let correlation: Uuid=proof.context().correlation.into();
     sqlx::query("INSERT INTO finance.audit_event(tenant_id,company_id,id,actor_id,command_id,correlation_id,resource_id,action) VALUES($1,$2,$3,$4,$3,$5,$6,'DOSSIER_TYPE_VERSION_CREATED')")
@@ -140,7 +161,7 @@ mod tests {
     use super::*;
     #[test]
     fn rejects_invalid_codes_and_implicit_archive() {
-        let mut c=Change{code:"TRAVEL-01".into(),expected_version:0,name:"Travel".into(),description:"".into(),kind:"ADVANCE".into(),policy_id:Uuid::from_u128(1),archived:false,form_version_id:None,workflow_version_id:None,template_version_ids:vec![]};
+        let mut c=Change{code:"TRAVEL-01".into(),expected_version:0,name:"Travel".into(),description:"".into(),kind:"ADVANCE".into(),policy_id:Uuid::from_u128(1),archived:false,form_version_id:None,workflow_version_id:None,template_version_ids:vec![],document_rules:vec![]};
         assert!(c.valid());
         c.archived=true; assert!(!c.valid());
         c.expected_version=1; assert!(c.valid());
