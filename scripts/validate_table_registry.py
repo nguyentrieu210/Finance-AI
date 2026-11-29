@@ -19,6 +19,19 @@ assert expected<=set(tables),sorted(expected-set(tables))
 assert {'upload_intent','upload_grant'}<=set(tables)
 assert all(g['invariants'] for g in r['groups'])
 assert (root/'migrations'/f"{r['migration_baseline']}_foundation.sql").exists()
+# SQLx uses the numeric prefix as its primary key. Reject collisions before
+# any build or disposable database run; filenames alone are not unique IDs.
+migration_versions={}
+for migration in sorted((root/'migrations').glob('*.sql')):
+    match=re.fullmatch(r'([0-9]+)_[^/]+\.sql',migration.name)
+    assert match is not None, f'invalid migration filename: {migration.name}'
+    version=int(match.group(1))
+    assert version not in migration_versions, (
+        f'duplicate migration version {version}: '
+        f'{migration_versions.get(version)} and {migration.name}'
+    )
+    migration_versions[version]=migration.name
+print(f'PASS: {len(migration_versions)} unique SQLx migration versions.')
 created=set()
 for migration in (root/'migrations').glob('*.sql'):
     text=migration.read_text()
