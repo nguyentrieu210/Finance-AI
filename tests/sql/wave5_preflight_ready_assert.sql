@@ -21,7 +21,7 @@ BEGIN
   OR NOT EXISTS(SELECT 1 FROM finance.job j JOIN finance.inbox i
    ON (i.tenant_id,i.company_id,i.event_id,i.fence)=(j.tenant_id,j.company_id,j.id,j.fence)
    WHERE (j.tenant_id,j.company_id,j.id)=(t,c,pre.job_id) AND j.state='SUCCEEDED')
-  OR NOT EXISTS(SELECT 1 FROM finance.check_result x WHERE (x.tenant_id,x.company_id,x.run_id,x.rule_key)=(t,c,pre.run_id,'dsl.w5_budget_cap') AND x.outcome='PASS')
+  OR NOT EXISTS(SELECT 1 FROM finance.check_result x WHERE (x.tenant_id,x.company_id,x.run_id,x.rule_key)=(t,c,pre.run_id,('dsl.w5_budget_cap_'||lower(ds.kind))) AND x.outcome='PASS')
   THEN RAISE EXCEPTION 'real preflight failed for %',ds.kind; END IF;
   snap:=gen_random_uuid();
   PERFORM finance.workflow_ready(t,c,ds.id,ds.version,a,pre.run_id,snap,gen_random_uuid(),gen_random_uuid());

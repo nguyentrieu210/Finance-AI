@@ -47,8 +47,8 @@ BEGIN
   INSERT INTO finance.checklist_item(tenant_id,company_id,policy_id,id,clause_id,document_kind,mandatory)
   VALUES(t,c,p,gen_random_uuid(),cl,upper(prefix),true);
   INSERT INTO finance.rule_version(tenant_id,company_id,id,policy_id,clause_id,rule_key,version,severity,waivable,state,definition,author_id,checker_id,published_at)
-  VALUES(t,c,rule,p,cl,'w5_budget_cap',1,'BLOCK',false,'PUBLISHED',
-   jsonb_build_object('rule_id','w5_budget_cap','version',1,'severity','BLOCK','waivable',false,'clause_id',cl,
+  VALUES(t,c,rule,p,cl,('w5_budget_cap_'||lower(k)),1,'BLOCK',false,'PUBLISHED',
+   jsonb_build_object('rule_id',('w5_budget_cap_'||lower(k)),'version',1,'severity','BLOCK','waivable',false,'clause_id',cl,
    'condition',jsonb_build_object('op','lte','args',jsonb_build_array(jsonb_build_object('ref','finance.requested'),jsonb_build_object('ref','budget.remaining')))),
    maker,approver,clock_timestamp());
   UPDATE finance.policy_version SET state='IN_REVIEW' WHERE id=p;
