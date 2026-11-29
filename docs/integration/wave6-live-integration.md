@@ -29,8 +29,8 @@ Before G05: rerun every gate on the integrated candidate, complete G04 owner evi
 Copy `docs/integration/wave6-evidence.template.json` to an approved restricted evidence location. Populate only opaque artifact/review references, SHA-256 digests and the exact candidate commit. It is an inventory of review materials, not a trusted signature or approval mechanism. Do not put actual secrets or business data in it.
 
 ```sh
-python3 -m unittest discover -s scripts -p test_wave6_evidence_inventory.py
-python3 scripts/wave6_evidence_inventory.py docs/integration/wave6-evidence.template.json
+cargo test --locked -p finance-tools --bin finance-wave6-evidence
+cargo run --locked -p finance-tools --bin finance-wave6-evidence -- docs/integration/wave6-evidence.template.json
 ```
 
 The template intentionally returns exit 1 (blocked). Complete references return exit 0 for inventory completeness ONLY, still `release_authorized: false`. The reviewer must independently verify actual artifacts, hashes, scope, approval and dependencies. A synthetic test cannot satisfy X01/X02/X03 or G05. E23-06 remains an additional prerequisite checked by integration lead; this helper never declares a task DONE.

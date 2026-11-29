@@ -1,7 +1,7 @@
 name: Targeted development checks
 on:
   pull_request:
-    branches: [main, completion/wave6-live-integration]
+    branches: [main, completion/wave6-live-integration, completion/release-artifacts-vps1]
     types: [opened, synchronize, reopened]
     paths:
       - 'Cargo.toml'
@@ -39,27 +39,23 @@ jobs:
           BEFORE: ${{ github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          python3 - <<'PY'
-          import os, subprocess
-          from pathlib import Path
-          before, head = os.environ['BEFORE'], os.environ['HEAD']
-          backend = frontend = True
-          if before and head:
-              result = subprocess.run(['git', 'diff', '--name-only', '--no-renames', '-z', before, head], capture_output=True)
-              if result.returncode == 0 and result.stdout:
-                  paths = result.stdout.decode('utf-8', 'surrogateescape').strip('\0').split('\0')
-                  # Web-only and backend-only changes get their respective smoke.
-                  # Mixed, unknown, contracts, test infrastructure and CI changes get both.
-                  web = lambda p: p.startswith('apps/web/')
-                  rust = lambda p: p.startswith(('apps/api/', 'apps/worker/', 'apps/migrate/', 'crates/', 'migrations/')) or p in ('Cargo.toml', 'Cargo.lock')
-                  if all(web(p) for p in paths):
-                      backend = False
-                  elif all(rust(p) for p in paths):
-                      frontend = False
-          with Path(os.environ['GITHUB_OUTPUT']).open('a') as out:
-              print(f'backend={str(backend).lower()}', file=out)
-              print(f'frontend={str(frontend).lower()}', file=out)
-          PY
+          backend=true; frontend=true
+          paths="$(mktemp)"
+          trap 'rm -f "$paths"' EXIT
+          if [[ "$BEFORE" =~ ^[0-9a-f]{40}$ && "$HEAD" =~ ^[0-9a-f]{40}$ ]] && git diff --name-only --no-renames -z "$BEFORE" "$HEAD" > "$paths" && [[ -s "$paths" ]]; then
+            web=true; rust=true
+            while IFS= read -r -d '' path; do
+              case "$path" in
+                # Browser smoke exercises React, HTTP and PostgreSQL together.
+                apps/web/tests/browser/*|apps/web/src/features/workflow/*|apps/web/src/main.tsx) web=false ;;
+                apps/web/*) ;;
+                *) web=false ;;
+              esac
+              case "$path" in apps/api/*|apps/worker/*|apps/migrate/*|apps/tools/*|crates/*|migrations/*|Cargo.toml|Cargo.lock) ;; *) rust=false ;; esac
+            done < "$paths"
+            if [[ "$web" == true ]]; then backend=false; elif [[ "$rust" == true ]]; then frontend=false; fi
+          fi
+          printf 'backend=%s\nfrontend=%s\n' "$backend" "$frontend" >> "$GITHUB_OUTPUT"
   backend-smoke:
     needs: changes
     if: needs.changes.outputs.backend == 'true'
@@ -88,6 +84,8 @@ jobs:
             finance-rust-debug-${{ runner.os }}-${{ runner.arch }}-1.85.1-
       - name: Format
         run: cargo fmt --all -- --check
+      - name: Rust-native tools regression
+        run: cargo test --locked -p finance-tools
       - name: Build database and API binaries
         id: rust-build
         run: cargo build --locked -p finance-migrate -p finance-api -p finance-worker
@@ -102,15 +100,13 @@ jobs:
           npm ci --include=dev
           VITE_FINANCE_SYNTHETIC=1 npm run build
       - name: Install browser integration dependencies
-        run: |
-          python3 -m venv .venv
-          .venv/bin/pip install playwright==1.51.0
-          .venv/bin/python -m playwright install --with-deps chromium
+        working-directory: apps/web
+        run: npx --no-install playwright install --with-deps chromium
       - name: Targeted real DB, HTTP and Chromium boundary smoke
         env:
-          FINANCE_BROWSER_PYTHON: ${{ github.workspace }}/.venv/bin/python
+          FINANCE_BROWSER_NODE: node
           FINANCE_BROWSER_DIST: ${{ github.workspace }}/apps/web/dist
-          FINANCE_BROWSER_SCRIPT: ${{ github.workspace }}/tests/browser/organization.py
+          FINANCE_BROWSER_SCRIPT: ${{ github.workspace }}/apps/web/tests/browser/organization.ts
         run: bash scripts/test_prototype_foundation.sh --api-smoke
       - name: Save Rust debug cache
         if: ${{ !cancelled() && steps.rust-build.outcome == 'success' && steps.rust-cache.outputs.cache-hit != 'true' }}

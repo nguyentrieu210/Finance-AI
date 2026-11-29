@@ -2113,7 +2113,7 @@ async fn scoped_organization_http_real_database() {
         StatusCode::FORBIDDEN
     );
 
-    if let Ok(python) = std::env::var("FINANCE_BROWSER_PYTHON") {
+    if let Ok(node) = std::env::var("FINANCE_BROWSER_NODE") {
         let root = PathBuf::from(std::env::var("FINANCE_BROWSER_DIST").unwrap());
         let static_router = Router::new()
             .route("/", get(index))
@@ -2128,7 +2128,8 @@ async fn scoped_organization_http_real_database() {
         });
         let script = std::env::var("FINANCE_BROWSER_SCRIPT").unwrap();
         let result = tokio::task::spawn_blocking(move || {
-            std::process::Command::new(python)
+            std::process::Command::new(node)
+                .arg("--experimental-strip-types")
                 .arg(script)
                 .env("FINANCE_TEST_ORIGIN", format!("http://{address}"))
                 .env("FINANCE_TEST_TOKEN", token)
