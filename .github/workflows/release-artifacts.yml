@@ -39,8 +39,31 @@ jobs:
           node-version-file: apps/web/.nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
+      - name: Restore release-profile cache
+        id: release-cache
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/release
+          key: finance-rust-release-ubuntu24-${{ runner.os }}-${{ runner.arch }}-1.85.1-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/**') }}-${{ github.event.workflow_run.head_sha }}
+          restore-keys: |
+            finance-rust-release-ubuntu24-${{ runner.os }}-${{ runner.arch }}-1.85.1-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/**') }}-
       - name: Build release binaries
+        id: release-build
         run: cargo build --release --locked -p finance-api -p finance-migrate -p finance-worker -p finance-tools
+      - name: Save release-profile cache
+        if: ${{ !cancelled() && steps.release-build.outcome == 'success' && steps.release-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/release
+          key: ${{ steps.release-cache.outputs.cache-primary-key }}
       - name: Build production frontend
         working-directory: apps/web
         env:

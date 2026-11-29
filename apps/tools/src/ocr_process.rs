@@ -82,7 +82,19 @@ where
         .status()
         .map_err(|_| "external execution failed")?;
     if !status.success() {
-        return Err("external engine rejected input or exceeded limits");
+        return Err(match status.code() {
+            Some(124 | 137) => "external engine exceeded time limit",
+            Some(65) => "native probe rejected argument contract",
+            Some(66) => "native Paddle runtime version mismatch",
+            Some(67) => "synthetic raster load or dimensions failed",
+            Some(68) => "native inference returned empty or oversized result",
+            Some(69) => "native inference row validation failed",
+            Some(70) => "native inference text limit exceeded",
+            Some(71) => "native inference geometry validation failed",
+            Some(72) => "native inference output size limit exceeded",
+            Some(73) => "native inference result write failed",
+            _ => "external engine failed outside recognized probe stages",
+        });
     }
     output
         .seek(SeekFrom::Start(0))

@@ -1,0 +1,82 @@
+name: Native Paddle build and inference (candidate)
+on:
+  push:
+    branches: [fix/native-paddle-provider]
+    paths:
+      - '.github/workflows/native-paddle-build.yml'
+      - 'scripts/build_native_paddle_candidate.sh'
+      - 'tests/ocr/paddle/**'
+      - 'apps/tools/src/bin/finance-paddle-probe.rs'
+      - 'apps/tools/src/ocr_models.rs'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-paddle-build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  real-native-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: '0'
+      FINANCE_PADDLE_BASE_IMAGE: ${{ vars.FINANCE_PADDLE_BASE_IMAGE }}
+      FINANCE_PADDLE_SDK_SHA256: ${{ vars.FINANCE_PADDLE_SDK_SHA256 }}
+      FINANCE_PADDLE_MODEL_MANIFEST_SHA256: ${{ vars.FINANCE_PADDLE_MODEL_MANIFEST_SHA256 }}
+      REVIEWED_MODEL_MANIFEST: ${{ vars.FINANCE_PADDLE_MODEL_MANIFEST_JSON }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate independently reviewed input pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${FINANCE_PADDLE_BASE_IMAGE:?reviewed Ubuntu image digest required}"
+          : "${FINANCE_PADDLE_SDK_SHA256:?reviewed SDK SHA256 required}"
+          : "${FINANCE_PADDLE_MODEL_MANIFEST_SHA256:?reviewed manifest SHA256 required}"
+          : "${REVIEWED_MODEL_MANIFEST:?reviewed model manifest JSON required}"
+          [[ "$FINANCE_PADDLE_BASE_IMAGE" =~ ^[a-z0-9./:_-]+@sha256:[0-9a-f]{64}$ ]]
+          [[ "$FINANCE_PADDLE_SDK_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$FINANCE_PADDLE_MODEL_MANIFEST_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          mkdir -p "$RUNNER_TEMP/paddle-reviewed/archives"
+          printf '%s' "$REVIEWED_MODEL_MANIFEST" > "$RUNNER_TEMP/paddle-reviewed/manifest.json"
+          echo "$FINANCE_PADDLE_MODEL_MANIFEST_SHA256  $RUNNER_TEMP/paddle-reviewed/manifest.json" | sha256sum -c -
+          jq -e '.schema == "finance.ocr.model-pins.v1" and ([.models[].name] | sort) == ["PP-OCRv5_mobile_det","latin_PP-OCRv3_mobile_rec","latin_PP-OCRv5_mobile_rec"]' "$RUNNER_TEMP/paddle-reviewed/manifest.json"
+      - name: Download and verify reviewed SDK and model archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/paddle-reviewed"
+          download() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 240 --retry 2 --retry-max-time 300 --max-filesize "$3" --output "$2" "$1"
+            test -s "$2"
+          }
+          download 'https://paddle-inference-lib.bj.bcebos.com/3.0.0/cxx_c/Linux/CPU/gcc8.2_avx_mkl/paddle_inference.tgz' "$work/sdk.tgz" 800000000
+          echo "$FINANCE_PADDLE_SDK_SHA256  $work/sdk.tgz" | sha256sum -c -
+          base='https://paddle-model-ecology.bj.bcebos.com/paddlex/official_inference_model/paddle3.0.0'
+          for model in PP-OCRv5_mobile_det latin_PP-OCRv5_mobile_rec latin_PP-OCRv3_mobile_rec; do
+            expected=$(jq -er --arg name "$model" '.models[] | select(.name == $name) | .archive_sha256' "$work/manifest.json")
+            [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+            download "$base/${model}_infer.tar" "$work/archives/$model.tar" 104857600
+            echo "$expected  $work/archives/$model.tar" | sha256sum -c -
+          done
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install 1.85.1 --profile minimal
+          rustup override set 1.85.1
+      - name: Build real native candidate and run both Vietnamese inference tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          export FINANCE_PADDLE_SDK_ARCHIVE="$RUNNER_TEMP/paddle-reviewed/sdk.tgz"
+          export FINANCE_PADDLE_MODEL_MANIFEST="$RUNNER_TEMP/paddle-reviewed/manifest.json"
+          export FINANCE_PADDLE_MODEL_ARCHIVES="$RUNNER_TEMP/paddle-reviewed/archives"
+          bash scripts/build_native_paddle_candidate.sh 2>&1 | tee "$RUNNER_TEMP/native-paddle-qualification.log"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() }}
+        with:
+          name: native-paddle-qualification-log
+          path: ${{ runner.temp }}/native-paddle-qualification.log
+          if-no-files-found: ignore
+          retention-days: 7

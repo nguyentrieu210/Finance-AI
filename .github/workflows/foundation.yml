@@ -2,7 +2,7 @@ name: Foundation
 on:
   pull_request:
     branches: [main, completion/wave6-live-integration]
-    types: [ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
   workflow_dispatch:
@@ -14,7 +14,24 @@ concurrency:
   group: foundation-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  preflight:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Cheap shell, manifest and Rust format checks before heavy gates
+        run: |
+          set -euo pipefail
+          find scripts -type f -name '*.sh' -print0 | xargs -0 -r -n 1 bash -n
+          rustup toolchain install 1.85.1 --profile minimal --component rustfmt
+          rustup override set 1.85.1
+          cargo metadata --locked --no-deps --format-version 1 > /dev/null
+          cargo fmt --all -- --check
   verify:
+    needs: preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -32,8 +49,7 @@ jobs:
           cargo --version
           cargo fmt --version
           cargo clippy --version
-      # Independently report every Rust gate, even when formatting fails.
-      # A failed step still fails the job; no acceptance gate is weakened.
+      # Preflight rejects malformed candidates before provisioning heavy jobs.
       - name: Restore Rust debug cache
         id: rust-cache
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
@@ -46,9 +62,7 @@ jobs:
           key: finance-rust-debug-${{ runner.os }}-${{ runner.arch }}-1.85.1-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}-${{ github.sha }}
           restore-keys: |
             finance-rust-debug-${{ runner.os }}-${{ runner.arch }}-1.85.1-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}-
-            finance-rust-debug-${{ runner.os }}-${{ runner.arch }}-1.85.1-
-      - name: Rust format
-        run: cargo fmt --all -- --check
+
       - name: Rust compilation
         id: rust-build
         if: ${{ !cancelled() }}
@@ -120,6 +134,7 @@ jobs:
             target/debug
           key: ${{ steps.rust-cache.outputs.cache-primary-key }}
   s3-capability:
+    needs: preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -128,6 +143,7 @@ jobs:
         run: |
           bash scripts/test_s3_provider.sh
   ocr-vietnamese-baseline:
+    needs: preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
@@ -139,6 +155,7 @@ jobs:
       - name: Real Vietnamese OCR and Rust TSV parser
         run: bash scripts/test_ocr_vietnamese.sh
   pdf-renderer:
+    needs: preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -146,6 +163,7 @@ jobs:
       - name: Real isolated PDF rendering
         run: bash scripts/test_pdf_renderer.sh
   paddle-ocr:
+    needs: preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -155,6 +173,7 @@ jobs:
           FINANCE_NATIVE_PADDLE_IMAGE: ${{ vars.FINANCE_NATIVE_PADDLE_IMAGE }}
         run: bash scripts/test_paddle_probe.sh
   ocr-quality:
+    needs: preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -162,6 +181,7 @@ jobs:
       - name: Real image quality and deskew synthetic probe
         run: bash scripts/test_ocr_quality.sh
   office-export:
+    needs: preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -169,6 +189,7 @@ jobs:
       - name: Real isolated office export and Rust manifest probe
         run: bash scripts/test_office_export.sh
   paddle-ocr-v3-candidate:
+    needs: preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -180,6 +201,7 @@ jobs:
         run: bash scripts/test_paddle_probe.sh
 
   restore-drill:
+    needs: preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -193,8 +215,9 @@ jobs:
         run: bash scripts/test_restore_drill.sh
 
   system-gates:
-    if: ${{ always() }}
+    if: ${{ always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     needs:
+      - preflight
       - verify
       - restore-drill
       - s3-capability
@@ -207,6 +230,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
+      PREFLIGHT_RESULT: ${{ needs.preflight.result }}
       VERIFY_RESULT: ${{ needs.verify.result }}
       RESTORE_RESULT: ${{ needs['restore-drill'].result }}
       S3_RESULT: ${{ needs['s3-capability'].result }}
@@ -219,7 +243,7 @@ jobs:
     steps:
       - name: Require every pilot technical gate on this commit
         run: |
-          for result in "$VERIFY_RESULT" "$RESTORE_RESULT" "$S3_RESULT" "$OCR_RESULT" "$PDF_RESULT" "$PADDLE_RESULT" "$QUALITY_RESULT" "$OFFICE_RESULT" "$PADDLE_V3_RESULT"; do
+          for result in "$PREFLIGHT_RESULT" "$VERIFY_RESULT" "$RESTORE_RESULT" "$S3_RESULT" "$OCR_RESULT" "$PDF_RESULT" "$PADDLE_RESULT" "$QUALITY_RESULT" "$OFFICE_RESULT" "$PADDLE_V3_RESULT"; do
             test "$result" = success
           done
           echo 'PASS: same-commit foundation, DB/browser, restore, storage, OCR, PDF and office technical gates'

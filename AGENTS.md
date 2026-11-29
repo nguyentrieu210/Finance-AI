@@ -20,3 +20,5 @@
 ## Rust-native — yêu cầu chủ dự án
 - Tất cả mã Python tự viết phải được chuyển sang Rust; chỉ kiểm thử trình duyệt dùng TypeScript. Không viết Python mới. Engine bên ngoài chỉ qua adapter giới hạn quyền, tài nguyên và dữ liệu.
 - Thực hiện theo docs/integration/rust-native-port.md. Theo yêu cầu chủ dự án, mã .py cũ đã xóa trên nhánh Draft; không merge/deploy khi chưa có kiểm thử tương đương. Không giảm gate hoặc đổi hành vi bảo mật để đạt CI. Thiếu native Paddle provider phải báo BLOCKED, không bỏ gate.
+
+- CI fail-fast: kiểm tra định dạng Rust, manifest và cú pháp shell trước các job nặng. Draft chạy targeted; Ready nhận commit mới phải chạy lại Foundation trên SHA mới (không dùng xanh cũ). Không chạy targeted trùng Foundation trên cùng PR đủ điều kiện. Cache release tách debug, giới hạn đúng profile/toolchain/lockfile; Cargo kiểm tra và build phần cần thiết. Gate `system-gates` phải xác nhận mọi job, gồm preflight, thành công.
