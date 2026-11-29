@@ -1608,6 +1608,37 @@ async fn scoped_organization_http_real_database() {
         .0,
         StatusCode::CONFLICT
     );
+    // Execute the same SQL boundary under the runtime role in the isolated
+    // test database. Roll back even on success; the HTTP test below must
+    // still exercise the real mutation, idempotency and receipt path.
+    // This exposes SQLSTATE/DETAIL/CONTEXT for synthetic failures only.
+    let mut seal_probe = runtime.begin().await.unwrap();
+    sqlx::query("SELECT set_config('finance.tenant_id',$1,true),set_config('finance.company_id',$2,true),set_config('finance.actor_id',$3,true)")
+        .bind(id(1).to_string())
+        .bind(id(10).to_string())
+        .bind(id(1001).to_string())
+        .execute(&mut *seal_probe)
+        .await
+        .unwrap();
+    let probe_snapshot = id(0x7f001);
+    let seal_result: Result<Uuid, sqlx::Error> =
+        sqlx::query_scalar("SELECT finance.workflow_ready($1,$2,$3,$4,$5,$6,$7,$8,$9)")
+            .bind(id(1))
+            .bind(id(10))
+            .bind(Uuid::parse_str(ready_id).unwrap())
+            .bind(0_i64)
+            .bind(id(1001))
+            .bind(Uuid::parse_str(check_id).unwrap())
+            .bind(probe_snapshot)
+            .bind(id(0x7f002))
+            .bind(id(0x7f003))
+            .fetch_one(&mut *seal_probe)
+            .await;
+    seal_probe.rollback().await.unwrap();
+    assert_eq!(
+        seal_result.expect("synthetic READY SQL boundary failed"),
+        probe_snapshot
+    );
     let (ready_status, ready_body, ready_receipt) = ready_dossier(
         &app,
         &requester,
@@ -1617,7 +1648,7 @@ async fn scoped_organization_http_real_database() {
         check_id,
     )
     .await;
-    assert_eq!(ready_status, StatusCode::OK);
+    assert_eq!(ready_status, StatusCode::OK, "{ready_body}");
     assert_eq!(ready_body["status"], "READY");
     assert_eq!(ready_body["version"], 1);
     assert_eq!(
