@@ -37,14 +37,51 @@ with sync_playwright() as p:
     dossier_rows = draft.get_by_role("table", name="Danh sách hồ sơ", exact=True).locator("tbody tr")
     initial_dossiers = dossier_rows.count()
     assert initial_dossiers >= 3
-    # Exercise the real browser creation path for all three dossier kinds.
+    # Each list page is limited to ten rows, ordered by ID, not creation time.
+    # Verify the actual POST receipt, detail, and discoverability through
+    # pagination instead of expecting an unbounded first-page row count.
+    created_ids = set()
+    next_page = draft.get_by_role("button", name="Trang tiếp", exact=True)
+    create_button = draft.get_by_role("button", name="Tạo hồ sơ nháp", exact=True)
     for offset, kind in enumerate(("PAYMENT", "ADVANCE", "SETTLEMENT"), 1):
         draft.get_by_label("UUID đơn vị sandbox", exact=True).fill("00000000-0000-0000-0000-00000000000a")
         draft.locator("#kind").select_option(kind)
-        draft.get_by_role("button", name="Tạo hồ sơ nháp", exact=True).click()
+        with page.expect_response(
+            lambda response: response.url == origin + "/v1/dossiers"
+            and response.request.method == "POST"
+        ) as submitted:
+            create_button.click()
+        response = submitted.value
+        assert response.ok, f"create {kind}: HTTP {response.status}"
+        receipt = response.json()
+        assert receipt["kind"] == kind and receipt["status"] == "DRAFT"
+        assert receipt["id"] not in created_ids
+        created_ids.add(receipt["id"])
         expect(draft.get_by_role("heading", name="Chi tiết hồ sơ", exact=True)).to_be_visible()
-        expect(dossier_rows).to_have_count(initial_dossiers + offset)
+        expect(draft.locator(".draft-detail > dl").get_by_text(receipt["code"], exact=True)).to_be_visible()
         expect(draft_status).to_contain_text("hồ sơ từ API.")
+        expect(create_button).to_be_enabled()
+        expect(dossier_rows).to_have_count(min(10, initial_dossiers + offset))
+        # The freshly created dossier can be on any cursor page.
+        code_cell = dossier_rows.get_by_role("cell", name=receipt["code"], exact=True)
+        visited = set()
+        while code_cell.count() == 0:
+            signature = tuple(dossier_rows.all_text_contents())
+            assert signature not in visited, f"pagination repeated for {kind}"
+            visited.add(signature)
+            assert len(visited) <= 100, "unexpected synthetic dossier volume"
+            expect(next_page).to_be_enabled()
+            with page.expect_response(
+                lambda response: response.url.startswith(origin + "/v1/dossiers?")
+                and response.request.method == "GET"
+                and "cursor=" in response.url
+            ) as listing:
+                next_page.click()
+            assert listing.value.ok, f"pagination: HTTP {listing.value.status}"
+            expect(draft_status).to_contain_text("hồ sơ từ API.")
+            expect(create_button).to_be_enabled()
+        expect(code_cell).to_be_visible()
+        expect(code_cell).to_have_count(1)
     docs = draft.get_by_role("region", name="Metadata chứng từ", exact=True)
     docs.get_by_label("File tổng hợp").set_input_files({"name":"browser-synthetic.pdf","mimeType":"application/pdf","buffer":b"%PDF-1.7 synthetic browser metadata"})
     expect(docs.locator(".document-status")).to_contain_text("Đã tính SHA-256")
