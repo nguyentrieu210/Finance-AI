@@ -30,6 +30,7 @@ jobs:
           .venv/bin/python scripts/validate_http_contract.py
           .venv/bin/python scripts/validate_table_registry.py
           .venv/bin/python scripts/validate_system_gates.py
+          .venv/bin/python -m unittest discover -s scripts -p 'test_wave6_evidence_inventory.py'
       - name: Independent audit anchor synthetic regression
         if: ${{ !cancelled() }}
         run: python3 scripts/test_audit_anchor.py
