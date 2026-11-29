@@ -37,3 +37,16 @@ test('table designer previews via narrow authenticated route without storing fin
  assert.match(source,/\/product-api\/forms\/table-preview/);
  assert.doesNotMatch(source,/localStorage|sessionStorage/);
 });
+
+test('repeatable forms use versioned draft save and stable row identities',async()=>{
+ const form=await readFile(new URL('../src/features/workflow/RevisionForm.tsx',import.meta.url),'utf8');
+ const designer=await readFile(new URL('../src/product/TableDesigner.tsx',import.meta.url),'utf8');
+ const migration=await readFile(new URL('../../../migrations/20261128038800_repeatable_form_rows.sql',import.meta.url),'utf8');
+ assert.match(form,/id:crypto\.randomUUID\(\),values:\{\}/);
+ assert.match(form,/rows\.length>=spec\.max_rows/);
+ assert.match(designer,/receipt\.state!=='DRAFT'/);
+ assert.match(designer,/Idempotency-Key/);
+ assert.match(migration,/CREATE OR REPLACE FUNCTION finance\.form_values_valid/);
+ assert.match(migration,/row_id=ANY\(row_ids\)/);
+ assert.match(migration,/finance\.form_values_valid\(row_schema,row_value->'values'\)/);
+});

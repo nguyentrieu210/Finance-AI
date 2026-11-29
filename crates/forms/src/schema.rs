@@ -13,6 +13,7 @@ enum Type {
     Date,
     Boolean,
     Enum,
+    Table,
 }
 
 #[derive(Deserialize)]
@@ -30,6 +31,14 @@ struct Layout {
     width: u8,
 }
 
+#[derive(Clone, Debug, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TableSpec {
+    pub row_schema: Value,
+    pub min_rows: usize,
+    pub max_rows: usize,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Field {
@@ -43,6 +52,9 @@ struct Field {
     options: Option<Vec<String>>,
     source_path: Option<String>,
     layout: Option<Layout>,
+    table: Option<TableSpec>,
+    #[serde(skip)]
+    row_schema: Option<Box<Schema>>,
 }
 
 #[derive(Deserialize)]
@@ -99,6 +111,22 @@ fn typed(field: &Field, value: &Value) -> bool {
                 && chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d")
                     .is_ok_and(|d| d.to_string() == s)
         }),
+        Type::Table => {
+            let (Some(spec), Some(schema)) = (&field.table, &field.row_schema) else {
+                return false;
+            };
+            let Some(rows) = value.as_array() else { return false; };
+            if rows.len() < spec.min_rows || rows.len() > spec.max_rows {
+                return false;
+            }
+            let Ok(parsed) = serde_json::from_value::<Vec<crate::table::Row>>(value.clone()) else {
+                return false;
+            };
+            if rows.iter().zip(&parsed).any(|(raw, row)| raw["id"].as_str() != Some(row.id.to_string().as_str())) {
+                return false;
+            }
+            crate::table::validate_rows(schema, &parsed, spec.min_rows, spec.max_rows).is_ok()
+        }
         Type::Boolean => value.is_boolean(),
         Type::Enum => value.as_str().is_some_and(|s| {
             field
@@ -110,6 +138,10 @@ fn typed(field: &Field, value: &Value) -> bool {
 }
 
 pub fn compile(bytes: &[u8]) -> Result<Schema, Error> {
+    compile_level(bytes, true)
+}
+
+fn compile_level(bytes: &[u8], allow_table: bool) -> Result<Schema, Error> {
     if bytes.is_empty() || bytes.len() > 65_536 {
         return Err(Error::InvalidSchema);
     }
@@ -124,7 +156,17 @@ pub fn compile(bytes: &[u8]) -> Result<Schema, Error> {
     let mut fields = BTreeMap::new();
     let mut order = Vec::new();
     let mut occupied = BTreeSet::new();
-    for field in raw.fields {
+    for mut field in raw.fields {
+        match (&field.ty, &field.table) {
+            (Type::Table, Some(spec)) if allow_table
+                && spec.max_rows > 0 && spec.max_rows <= 5000
+                && spec.min_rows <= spec.max_rows => {
+                let bytes = serde_json::to_vec(&spec.row_schema).map_err(|_| Error::InvalidSchema)?;
+                field.row_schema = Some(Box::new(compile_level(&bytes, false)?));
+            }
+            (Type::Table, _) | (_, Some(_)) => return Err(Error::InvalidSchema),
+            _ => {}
+        }
         if !key_valid(&field.key) {
             return Err(Error::InvalidSchema);
         }
@@ -439,5 +481,47 @@ mod preview_tests {
         .unwrap();
         assert_eq!(p.renamed, vec![("a".to_owned(), "purpose".to_owned())]);
         assert!(!p.validation.valid);
+    }
+}
+
+#[cfg(test)]
+mod table_schema_tests {
+    use super::*;
+    use serde_json::json;
+    fn definition() -> Value {
+        json!({"version":1,"fields":[{
+            "key":"expenses","type":"table","required":true,"required_when_visible":false,
+            "table":{"min_rows":1,"max_rows":100,"row_schema":{"version":1,"fields":[
+                {"key":"quantity","type":"decimal","required":true,"required_when_visible":false},
+                {"key":"description","type":"text","required":true,"required_when_visible":false}
+            ]}}
+        }]})
+    }
+    fn row() -> Value {
+        json!({"id":"00000000-0000-0000-0000-000000000001","values":{"quantity":"2.5","description":"Travel"}})
+    }
+    #[test]
+    fn table_schema_validates_rows_and_rejects_unknown_cells() {
+        let schema = compile(&serde_json::to_vec(&definition()).unwrap()).unwrap();
+        let mut values = BTreeMap::from([("expenses".into(), json!([row()]))]);
+        assert!(schema.validate(&values).is_ok());
+        assert!(schema.inspect(&values).valid);
+        values.insert("expenses".into(),json!([row(),row()]));
+        assert_eq!(schema.validate(&values),Err(Error::InvalidType));
+        values.insert("expenses".into(),json!([]));
+        assert!(!schema.inspect(&values).valid);
+        let mut bad = row();
+        bad["values"]["extra"] = json!("untrusted");
+        values.insert("expenses".into(),json!([bad]));
+        assert!(!schema.inspect(&values).valid);
+    }
+    #[test]
+    fn nested_table_and_invalid_bounds_are_rejected() {
+        let mut def = definition();
+        def["fields"][0]["table"]["row_schema"] = definition();
+        assert!(matches!(compile(&serde_json::to_vec(&def).unwrap()),Err(Error::InvalidSchema)));
+        let mut def = definition();
+        def["fields"][0]["table"]["max_rows"] = json!(0);
+        assert!(matches!(compile(&serde_json::to_vec(&def).unwrap()),Err(Error::InvalidSchema)));
     }
 }

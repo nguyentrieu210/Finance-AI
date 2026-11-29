@@ -68,6 +68,9 @@ pub fn preview(input: &Request) -> Result<Preview, &'static str> {
     table::validate_rows(&compiled, &input.rows, input.min_rows, input.max_rows)
         .map_err(|_| "INVALID_ROWS")?;
     let fields = input.schema["fields"].as_array().ok_or("INVALID_SCHEMA")?;
+    if fields.iter().any(|f| f["type"] == "table") {
+        return Err("NESTED_TABLE");
+    }
     let reserved: BTreeSet<&str> = fields.iter().filter_map(|f| f["key"].as_str()).collect();
     let decimal: BTreeSet<&str> = fields.iter().filter(|f| f["type"] == "decimal")
         .filter_map(|f| f["key"].as_str()).collect();

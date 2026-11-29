@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-type Field = {key:string;label?:string;type:'text'|'decimal'|'money'|'date'|'boolean'|'enum';required:boolean;required_when_visible:boolean;visible_if?:{field:string;equals:unknown}|null;options?:string[]|null;source_path?:string;layout?:{row:number;column:number;width:number}};
+type Field = {key:string;label?:string;type:'text'|'decimal'|'money'|'date'|'boolean'|'enum'|'table';table?:{row_schema:{fields:Field[]};min_rows:number;max_rows:number};required:boolean;required_when_visible:boolean;visible_if?:{field:string;equals:unknown}|null;options?:string[]|null;source_path?:string;layout?:{row:number;column:number;width:number}};
 type Pin = {revision_id:string;policy_id:string;form_version_id:string;schema_hash:string;schema:{version:number;fields:Field[]};origin:string;bound_on:string;policy_current:boolean};
 type Report = {revision_id:string;schema_hash:string;preview_only:boolean;validation:{valid:boolean;fields:{key:string;issue:string|null}[]}};
 type Values=Record<string,unknown>;
@@ -99,6 +99,7 @@ export function RevisionForm({dossierId,token,session,version,onSaved,readOnly=f
      const value=values[f.key];const issue=report?.validation.fields.find(x=>x.key===f.key)?.issue;
      const label=(f.label??f.key)+((f.required||f.required_when_visible)?' *':'');
      const money=value&&typeof value==='object'?value as {amount?:string;currency?:string}:{};
+     if(f.type==='table')return <div key={f.key} className="space-y-1 md:col-span-2"><strong>{label}</strong><RepeatableRows field={f} value={value} onChange={v=>change(f.key,v)}/>{issue&&<p role="alert">{issue}</p>}</div>;
      return <div key={f.key} className="space-y-1">
       <label>{label}
        {f.type==='boolean'?<select value={value===true?'true':value===false?'false':''} onChange={e=>change(f.key,e.target.value===''?undefined:e.target.value==='true')}><option value="">Chọn</option><option value="true">Có</option><option value="false">Không</option></select>:
@@ -117,4 +118,26 @@ export function RevisionForm({dossierId,token,session,version,onSaved,readOnly=f
   </>}
   <p role="status">{message}</p>
  </details>;
+}
+
+type TableRow={id:string;values:Values};
+function RepeatableRows({field,value,onChange}:{field:Field;value:unknown;onChange:(value:TableRow[])=>void}){
+ const spec=field.table;
+ if(!spec||!Array.isArray(spec.row_schema.fields))return <p role="alert">Cấu hình bảng không hợp lệ.</p>;
+ const rows=Array.isArray(value)?value as TableRow[]:[];
+ const columns=spec.row_schema.fields;
+ function setCell(row:TableRow,key:string,v:unknown){
+  const values={...row.values};if(v===undefined)delete values[key];else values[key]=v;
+  const allowed=visibleFields(columns,values);
+  for(const k of Object.keys(values))if(!allowed.has(k))delete values[k];
+  onChange(rows.map(r=>r.id===row.id?{...r,values}:r));
+ }
+ return <div className="nv-table"><table><thead><tr><th>STT</th>{columns.map(c=><th key={c.key}>{c.label??c.key}{c.required||c.required_when_visible?' *':''}</th>)}<th/></tr></thead><tbody>{rows.map((row,i)=>{
+  const visible=visibleFields(columns,row.values);
+  return <tr key={row.id}><td>{i+1}</td>{columns.map(c=>{
+   const v=row.values[c.key];const label=(c.label??c.key)+' dòng '+(i+1);
+   const money=v&&typeof v==='object'?v as {amount?:string;currency?:string}:{};
+   return <td key={c.key}>{!visible.has(c.key)?'—':c.type==='boolean'?<select aria-label={label} value={v===true?'true':v===false?'false':''} onChange={e=>setCell(row,c.key,e.target.value===''?undefined:e.target.value==='true')}><option value="">Chọn</option><option value="true">Có</option><option value="false">Không</option></select>:c.type==='enum'?<select aria-label={label} value={typeof v==='string'?v:''} onChange={e=>setCell(row,c.key,e.target.value||undefined)}><option value="">Chọn</option>{(c.options??[]).map(o=><option key={o}>{o}</option>)}</select>:c.type==='money'?<span className="flex gap-1"><input aria-label={label+' số tiền'} inputMode="decimal" value={money.amount??''} onChange={e=>setCell(row,c.key,{amount:e.target.value,currency:money.currency??'VND'})}/><input aria-label={label+' tiền tệ'} maxLength={3} value={money.currency??'VND'} onChange={e=>setCell(row,c.key,{amount:money.amount??'',currency:e.target.value.toUpperCase()})}/></span>:c.type==='table'?<span role="alert">Không hỗ trợ bảng lồng.</span>:<input aria-label={label} type={c.type==='date'?'date':'text'} inputMode={c.type==='decimal'?'decimal':'text'} value={typeof v==='string'?v:''} maxLength={4096} onChange={e=>setCell(row,c.key,e.target.value||undefined)}/>}</td>
+  })}<td><button type="button" onClick={()=>onChange(rows.filter(r=>r.id!==row.id))}>Xóa</button></td></tr>
+ })}</tbody></table><button type="button" disabled={rows.length>=spec.max_rows} onClick={()=>onChange([...rows,{id:crypto.randomUUID(),values:{}}])}>＋ Thêm dòng</button><small> Tối thiểu {spec.min_rows}, tối đa {spec.max_rows} dòng.</small></div>;
 }

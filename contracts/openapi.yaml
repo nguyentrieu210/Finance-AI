@@ -11590,6 +11590,23 @@ components:
           - money
           - boolean
           - enum
+          - table
+        table:
+          type: object
+          additionalProperties: false
+          required: [row_schema, min_rows, max_rows]
+          properties:
+            row_schema:
+              type: object
+              additionalProperties: true
+            min_rows:
+              type: integer
+              minimum: 0
+              maximum: 5000
+            max_rows:
+              type: integer
+              minimum: 1
+              maximum: 5000
         required: *id008
         source_path:
           type: string

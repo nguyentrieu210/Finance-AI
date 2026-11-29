@@ -772,6 +772,8 @@ pub fn router(state: OrganizationState) -> Router {
             "/product-api/forms/table-preview",
             axum::routing::post(forms::table_preview),
         )
+        .route("/product-api/forms", get(forms::list).post(forms::create))
+        .route("/product-api/policies", get(policies::list))
         .route(
             "/product-api/dossiers/{dossier_id}/documents",
             get(documents::list),

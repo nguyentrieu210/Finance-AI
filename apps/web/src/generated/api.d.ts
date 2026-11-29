@@ -2299,7 +2299,14 @@ export interface components {
             path: string;
             label: string;
             /** @enum {string} */
-            type: "text" | "date" | "decimal" | "money" | "boolean" | "enum";
+            type: "text" | "date" | "decimal" | "money" | "boolean" | "enum" | "table";
+            table?: {
+                row_schema: {
+                    [key: string]: unknown;
+                };
+                min_rows: number;
+                max_rows: number;
+            };
             required: boolean;
             source_path?: string;
             options?: string[];
