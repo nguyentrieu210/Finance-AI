@@ -272,13 +272,22 @@ pub(super) async fn content(
         Ok(Some(row)) if row.sha256 == digest => {
             match export::bundle(&state.runtime, &proof, dossier, package).await {
                 Ok(Some(bundle)) => {
-                    let Some(root) = std::env::var_os("FINANCE_EXPORT_ARTIFACT_ROOT") else {
-                        return error(StatusCode::SERVICE_UNAVAILABLE, correlation);
-                    };
+                    let socket = std::env::var_os("FINANCE_EXPORT_ARTIFACT_SOCKET");
+                    let root = std::env::var_os("FINANCE_EXPORT_ARTIFACT_ROOT");
                     let scope = state.scope;
                     let digest = bundle.sha256.clone();
                     let bytes = tokio::task::spawn_blocking(move || {
-                        export::read_bundle(std::path::Path::new(&root), scope, &bundle)
+                        if let Some(socket) = socket {
+                            #[cfg(unix)]
+                            return finance_templates::artifact_reader::read_remote(
+                                std::path::Path::new(&socket), scope, &bundle,
+                            );
+                            #[cfg(not(unix))]
+                            return None;
+                        }
+                        // Existing isolated/local mode. Never fall back when the
+                        // dedicated socket is configured but unavailable.
+                        export::read_bundle(std::path::Path::new(&root?), scope, &bundle)
                     })
                     .await;
                     let Ok(Some(bytes)) = bytes else {
