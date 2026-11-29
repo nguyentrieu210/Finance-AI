@@ -11,6 +11,14 @@ RUN mkdir /opt/paddle && tar -xf /tmp/paddle-sdk.tar --strip-components=1 -C /op
  && test -f /opt/paddle/paddle/include/paddle_inference_api.h \
  && test -f /opt/paddle/paddle/lib/libpaddle_inference.so \
  && rm /tmp/paddle-sdk.tar
+# The SDK includes versioned OpenVINO shared libraries in intel64, not lib.
+# Register all SDK library directories before linking, not after compilation.
+RUN test -f /opt/paddle/third_party/install/openvino/intel64/libopenvino.so.2500 \
+ && test -f /opt/paddle/third_party/install/openvino/intel64/libopenvino_paddle_frontend.so.2500 \
+ && find /opt/paddle -type f -name '*.so*' -printf '%h\n' | sort -u > /etc/ld.so.conf.d/paddle-native.conf \
+ && ldconfig \
+ && ldd /opt/paddle/paddle/lib/libpaddle_inference.so > /tmp/paddle-sdk-ldd \
+ && cat /tmp/paddle-sdk-ldd && ! grep -q 'not found' /tmp/paddle-sdk-ldd
 RUN git init /src && git -C /src remote add origin https://github.com/PaddlePaddle/PaddleOCR.git \
  && git -C /src fetch --depth=1 origin 376035da4aa679c83a713afe9ca8b53b9df90042 \
  && git -C /src checkout --detach FETCH_HEAD \
@@ -25,12 +33,12 @@ RUN sed -i 's/model_name != "PP-OCRv5_server_rec")/model_name != "PP-OCRv5_serve
  && sed -i 's/GIT_TAG        main/GIT_TAG        ba37c37b7d20607e5f675b57a6aa1202c60593e4/' external-cmake/auto-log.cmake \
  && sed -i 's|find_package(OpenCV REQUIRED PATHS ${OPENCV_DIR}/share/OpenCV NO_DEFAULT_PATH)|find_package(OpenCV REQUIRED)|' CMakeLists.txt \
  && cmake -S . -B /tmp/build -DPADDLE_LIB=/opt/paddle -DOPENCV_DIR=/usr -DWITH_MKL=ON -DWITH_GPU=OFF -DWITH_STATIC_LIB=OFF -DWITH_TENSORRT=OFF \
+   -DCMAKE_EXE_LINKER_FLAGS='-Wl,-rpath-link,/opt/paddle/third_party/install/openvino/intel64' \
  && test -f /tmp/build/third-party/extern_autolog-src/auto_log/autolog.h \
  && sed -i '1i#include <numeric>' /tmp/build/third-party/extern_autolog-src/auto_log/autolog.h \
  && cmake --build /tmp/build --parallel 2 \
  && install -m 0555 /tmp/build/ppocr /usr/local/bin/finance-paddle-native
-RUN find /opt/paddle -type f -name '*.so*' -printf '%h\n' | sort -u > /etc/ld.so.conf.d/paddle-native.conf \
- && ldconfig && ldd /usr/local/bin/finance-paddle-native > /tmp/native-ldd \
+RUN ldd /usr/local/bin/finance-paddle-native > /tmp/native-ldd \
  && ! grep -q 'not found' /tmp/native-ldd
 COPY --chmod=0555 finance-paddle-probe /usr/local/bin/finance-paddle-probe
 COPY models /models
