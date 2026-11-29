@@ -402,13 +402,10 @@ pub fn mapping_values(material: &Value) -> Result<Values> {
     require(fields.len() <= 256)?;
     let mut keys = BTreeSet::new();
     static KEY: OnceLock<Regex> = OnceLock::new();
+    let key_pattern = KEY.get_or_init(|| Regex::new(r"^[A-Za-z][A-Za-z0-9_]{0,63}$").unwrap());
     for field in fields {
         let key = text(field, "key")?;
-        require(
-            KEY.get_or_init(|| Regex::new(r"^[A-Za-z][A-Za-z0-9_]{0,63}$").unwrap())
-                .is_match(key)
-                && keys.insert(key.to_string()),
-        )?;
+        require(key_pattern.is_match(key) && keys.insert(key.to_string()))?;
         if let Some(path) = field.get("source_path").and_then(Value::as_str) {
             if let Some(value) = values.get(path).cloned() {
                 values.insert(format!("form.{key}"), value);

@@ -412,11 +412,13 @@ async fn settle_failure(pool: &PgPool, lease: Lease, failure: RunFailure) {
 }
 
 fn preflight_error(error: sqlx::Error) -> RunFailure {
-    match error
-        .as_database_error()
-        .and_then(|db| db.code())
-        .as_deref()
-    {
+    let code = error.as_database_error().and_then(|db| db.code());
+    // SQLSTATE only: never expose SQL values, credentials or tenant material.
+    eprintln!(
+        "finance-worker: database operation failed (SQLSTATE {})",
+        code.as_deref().unwrap_or("unavailable")
+    );
+    match code.as_deref() {
         Some("40001") => RunFailure::Stale,
         Some("42501" | "23514" | "23505" | "P0002") => RunFailure::Permanent,
         _ => RunFailure::Transient,
@@ -556,8 +558,12 @@ async fn cycle(pool: &PgPool, config: &Config) -> Result<bool, RunFailure> {
             };
         }
     }
-    let assessed = policy::assess_pending(pool, config.scope).await?;
-    let previewed = policy::preview_pending(pool, config.scope).await?;
+    let assessed = policy::assess_pending(pool, config.scope)
+        .await
+        .inspect_err(|_| eprintln!("finance-worker: policy assessment failed"))?;
+    let previewed = policy::preview_pending(pool, config.scope)
+        .await
+        .inspect_err(|_| eprintln!("finance-worker: policy preview failed"))?;
     jobs::dispatch_event(pool, config.scope, EXPORT_EVENT, 100)
         .await
         .map_err(job_failure)?;

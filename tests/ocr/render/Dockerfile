@@ -1,5 +1,8 @@
 FROM ubuntu:24.04
-RUN apt-get update -qq && apt-get install -y --no-install-recommends poppler-utils util-linux coreutils && rm -rf /var/lib/apt/lists/*
+COPY runner-ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+RUN sed -i 's#http://archive.ubuntu.com#https://archive.ubuntu.com#g; s#http://security.ubuntu.com#https://security.ubuntu.com#g' /etc/apt/sources.list.d/ubuntu.sources \
+    && apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update -qq \
+    && apt-get -o Acquire::Retries=3 install -y --no-install-recommends poppler-utils util-linux coreutils && rm -rf /var/lib/apt/lists/*
 COPY --chmod=0555 finance-ocr /usr/local/bin/finance-ocr
 WORKDIR /app
 USER 65534:65534

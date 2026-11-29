@@ -91,7 +91,13 @@ pub fn read_bounded(path: &Path, cap: usize) -> Checked<Vec<u8>> {
     Ok(raw)
 }
 pub fn hex(raw: &[u8]) -> String {
-    raw.iter().map(|b| format!("{b:02x}")).collect()
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(raw.len() * 2);
+    for &byte in raw {
+        out.push(char::from(HEX[usize::from(byte >> 4)]));
+        out.push(char::from(HEX[usize::from(byte & 15)]));
+    }
+    out
 }
 pub fn digest(v: &Value) -> Checked<[u8; 32]> {
     let s = v.as_str().ok_or("invalid digest")?;

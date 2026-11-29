@@ -132,10 +132,11 @@ impl Probe {
         let host = format!("127.0.0.1:{}", self.endpoint.port().ok_or("provider port")?);
         headers.insert("host".into(), host);
         let names = headers.keys().cloned().collect::<Vec<_>>().join(";");
-        let canonical_headers = headers
-            .iter()
-            .map(|(k, v)| format!("{k}:{}\n", v.trim()))
-            .collect::<String>();
+        use std::fmt::Write as _;
+        let mut canonical_headers = String::new();
+        for (k, v) in &headers {
+            writeln!(canonical_headers, "{k}:{}", v.trim()).expect("write to string");
+        }
         let date = &stamp[..8];
         let scope = format!("{date}/us-east-1/s3/aws4_request");
         let mut q = query;

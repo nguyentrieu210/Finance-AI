@@ -138,10 +138,7 @@ pub fn free_port() -> Checked<u16> {
         .map_err(|_| "loopback port query failed")
 }
 pub fn clamd_fixture(path: &Path) -> Checked<()> {
-    let hex = b"FINANCE_SYNTHETIC_SCAN_PROBE_2026"
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect::<String>();
+    let hex = crate::audit_anchor::hex(b"FINANCE_SYNTHETIC_SCAN_PROBE_2026");
     fs::write(path, format!("Finance.SyntheticProbe:0:*:{hex}\n"))
         .map_err(|_| "synthetic signature write failed")
 }
@@ -221,7 +218,7 @@ pub fn random_hex(bytes: usize) -> Checked<String> {
     }
     let mut raw = vec![0; bytes];
     getrandom::getrandom(&mut raw).map_err(|_| "OS entropy unavailable")?;
-    Ok(raw.iter().map(|byte| format!("{byte:02x}")).collect())
+    Ok(crate::audit_anchor::hex(&raw))
 }
 pub fn cli() -> Checked<()> {
     let mut args = std::env::args_os().skip(1);
