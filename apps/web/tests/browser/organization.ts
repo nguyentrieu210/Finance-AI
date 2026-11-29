@@ -47,7 +47,7 @@ try {
   const initial = await rows.count();
   assert(initial >= 3);
   const created = new Set<string>();
-  const next = draft.getByRole('button', { name: 'Trang tiếp', exact: true });
+  const next = draft.locator(':scope > .actions').getByRole('button', { name: 'Trang tiếp', exact: true });
   const create = draft.getByRole('button', { name: 'Tạo hồ sơ nháp', exact: true });
   for (const [index, kind] of ['PAYMENT', 'ADVANCE', 'SETTLEMENT'].entries()) {
     await draft.getByLabel('UUID đơn vị sandbox', { exact: true }).fill('00000000-0000-0000-0000-00000000000a');

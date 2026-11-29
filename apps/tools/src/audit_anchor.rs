@@ -346,7 +346,7 @@ mod tests {
         body.extend_from_slice(&1u64.to_be_bytes());
         body.extend_from_slice(&123u64.to_be_bytes());
         body.extend_from_slice(b"AUDIT_READ");
-        let hash = Sha256::digest(&body).into();
+        let hash: [u8; 32] = Sha256::digest(&body).into();
         e["digest"] = json!(hex(&hash));
         (e, (1, hash), *ids[0].as_bytes())
     }

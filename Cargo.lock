@@ -1069,6 +1069,7 @@ dependencies = [
  "tar",
  "tempfile",
  "tokio",
+ "url",
  "uuid",
  "zip",
 ]
