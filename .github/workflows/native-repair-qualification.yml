@@ -6,6 +6,8 @@ on:
     paths-ignore:
       - '.github/workflows/native-repair-qualification.yml'
       - '.github/workflows/native-paddle-build.yml'
+      - '.github/workflows/native-paddle-diagnostic.yml'
+      - 'scripts/build_native_paddle_candidate.sh'
   workflow_dispatch:
 permissions:
   contents: read

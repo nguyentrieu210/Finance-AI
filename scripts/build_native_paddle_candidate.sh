@@ -1,12 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-# Build/qualify on an authorized Linux CI runner, never the production VPS.
-: "${FINANCE_PADDLE_BASE_IMAGE:?reviewed Ubuntu 24.04 image digest required}"
-: "${FINANCE_PADDLE_SDK_ARCHIVE:?reviewed Paddle Inference 3.0.0 MKL CPU SDK archive required}"
-: "${FINANCE_PADDLE_SDK_SHA256:?reviewed SDK SHA256 required}"
-: "${FINANCE_PADDLE_MODEL_MANIFEST:?reviewed model manifest required}"
-: "${FINANCE_PADDLE_MODEL_MANIFEST_SHA256:?reviewed model manifest SHA256 required}"
+# Run on an authorized Linux CI runner, never the production VPS.
+# Observed-input diagnostics are not release qualification.
+case "${FINANCE_PADDLE_INPUT_MODE:-reviewed}" in
+  reviewed) ;;
+  observed-diagnostic)
+    [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || { echo 'Diagnostic requires disposable GitHub-hosted runner' >&2; exit 65; }
+    echo 'OBSERVED INPUTS: diagnostic only; no approval or release evidence' ;;
+  *) exit 65 ;;
+esac
+: "${FINANCE_PADDLE_BASE_IMAGE:?pinned Ubuntu 24.04 image digest required}"
+: "${FINANCE_PADDLE_SDK_ARCHIVE:?pinned Paddle Inference 3.0.0 MKL CPU SDK archive required}"
+: "${FINANCE_PADDLE_SDK_SHA256:?pinned SDK SHA256 required}"
+: "${FINANCE_PADDLE_MODEL_MANIFEST:?pinned model manifest required}"
+: "${FINANCE_PADDLE_MODEL_MANIFEST_SHA256:?pinned model manifest SHA256 required}"
 : "${FINANCE_PADDLE_MODEL_ARCHIVES:?directory containing the three pinned model archives required}"
 [[ "$FINANCE_PADDLE_BASE_IMAGE" =~ ^[a-z0-9./:_-]+@sha256:[0-9a-f]{64}$ ]]
 [[ "$FINANCE_PADDLE_SDK_SHA256" =~ ^[0-9a-f]{64}$ ]]
@@ -35,4 +43,8 @@ for model in latin_PP-OCRv5_mobile_rec latin_PP-OCRv3_mobile_rec; do
   FINANCE_PADDLE_RECOGNIZER="$model" FINANCE_PADDLE_JSON="$work/result.json" cargo test --locked -p finance-ocr --test real_paddle -- --ignored --exact real_paddle_vietnamese
 done
 docker image inspect "$image" --format 'Candidate image ID: {{.Id}}'
-echo 'Candidate inference qualification completed; independent review and immutable registry digest still required.'
+if [[ "${FINANCE_PADDLE_INPUT_MODE:-reviewed}" == observed-diagnostic ]]; then
+  echo 'DIAGNOSTIC ONLY: native inference tests completed; independent input/image review and release qualification remain required.'
+else
+  echo 'Candidate inference qualification completed; independent review and immutable registry digest still required.'
+fi
