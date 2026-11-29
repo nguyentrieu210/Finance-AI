@@ -1,0 +1,126 @@
+name: Targeted development checks
+on:
+  pull_request:
+    branches: [main, completion/wave6-live-integration]
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'apps/**'
+      - 'crates/**'
+      - 'migrations/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - 'contracts/**'
+      - 'infra/**'
+      - '.github/workflows/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: '0'
+concurrency:
+  group: finance-targeted-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      backend: ${{ steps.scope.outputs.backend }}
+      frontend: ${{ steps.scope.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify latest changes conservatively
+        id: scope
+        env:
+          BEFORE: ${{ github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 - <<'PY'
+          import os, subprocess
+          from pathlib import Path
+          before, head = os.environ['BEFORE'], os.environ['HEAD']
+          backend = frontend = True
+          if before and head:
+              result = subprocess.run(['git', 'diff', '--name-only', '--no-renames', '-z', before, head], capture_output=True)
+              if result.returncode == 0 and result.stdout:
+                  paths = result.stdout.decode('utf-8', 'surrogateescape').strip('\0').split('\0')
+                  # Web-only and backend-only changes get their respective smoke.
+                  # Mixed, unknown, contracts, test infrastructure and CI changes get both.
+                  web = lambda p: p.startswith('apps/web/')
+                  rust = lambda p: p.startswith(('apps/api/', 'apps/worker/', 'apps/migrate/', 'crates/', 'migrations/')) or p in ('Cargo.toml', 'Cargo.lock')
+                  if all(web(p) for p in paths):
+                      backend = False
+                  elif all(rust(p) for p in paths):
+                      frontend = False
+          with Path(os.environ['GITHUB_OUTPUT']).open('a') as out:
+              print(f'backend={str(backend).lower()}', file=out)
+              print(f'frontend={str(frontend).lower()}', file=out)
+          PY
+  backend-smoke:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install 1.85.1 --profile minimal --component rustfmt
+          rustup override set 1.85.1
+      - name: Restore Rust debug cache
+        id: rust-cache
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/debug
+          key: finance-rust-debug-${{ runner.os }}-${{ runner.arch }}-1.85.1-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}-${{ github.sha }}
+          restore-keys: |
+            finance-rust-debug-${{ runner.os }}-${{ runner.arch }}-1.85.1-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}-
+            finance-rust-debug-${{ runner.os }}-${{ runner.arch }}-1.85.1-
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Build database and API binaries
+        id: rust-build
+        run: cargo build --locked -p finance-migrate -p finance-api -p finance-worker
+      - name: Targeted real DB and HTTP boundary smoke
+        run: bash scripts/test_prototype_foundation.sh --api-smoke
+      - name: Save Rust debug cache
+        if: ${{ !cancelled() && steps.rust-build.outcome == 'success' && steps.rust-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/debug
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
+  frontend-smoke:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: apps/web/.nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Frontend contract and unit checks
+        working-directory: apps/web
+        run: |
+          npm ci --include=dev
+          npm run check:api
+          npm run typecheck
+          npm test
