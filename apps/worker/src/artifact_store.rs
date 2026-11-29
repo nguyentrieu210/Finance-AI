@@ -3,6 +3,7 @@
 //! names. The root must be owned by the isolated renderer/worker trust domain;
 //! never point it at a directory writable by users or other applications.
 use super::{Lease, OwnedArtifact, RunFailure};
+use rand::{RngCore, rngs::OsRng};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
@@ -12,6 +13,15 @@ use std::{
 };
 
 const MAX_TOTAL: u64 = 512 * 1024 * 1024;
+
+// Match the API's existing UUID generation, without changing UUID features.
+fn random_id() -> uuid::Uuid {
+    let mut bytes = [0_u8; 16];
+    OsRng.fill_bytes(&mut bytes);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    uuid::Uuid::from_bytes(bytes)
+}
 
 fn private_directory(path: &Path) -> bool {
     let Ok(metadata) = fs::symlink_metadata(path) else {
@@ -387,13 +397,7 @@ mod bundle_tests {
 
     #[test]
     fn independent_bundle_verifier_rejects_tampering_and_missing_members() {
-        let path = {
-            let nonce = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos();
-            std::env::temp_dir().join(format!("finance-zip-{}-{nonce}", std::process::id()))
-        };
+        let path = std::env::temp_dir().join(format!("finance-zip-{}", random_id()));
         fs::create_dir(&path).unwrap();
         let bytes = b"synthetic original";
         let name = "original-test.pdf";
@@ -450,7 +454,7 @@ fn reclaim_fence(
             if !private_directory(&path) {
                 return Err(RunFailure::Permanent);
             }
-            let tombstone = parent.join(format!(".failed-{fence}-{}", uuid::Uuid::new_v4()));
+            let tombstone = parent.join(format!(".failed-{fence}-{}", random_id()));
             match fs::rename(&path, &tombstone) {
                 Ok(()) => fs::remove_dir_all(&tombstone).map_err(|_| RunFailure::Transient)?,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -580,16 +584,10 @@ mod janitor_tests {
     #[test]
     fn reclaims_only_selected_fence_and_its_tombstones() {
         use std::os::unix::fs::PermissionsExt;
-        let root = {
-            let nonce = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos();
-            std::env::temp_dir().join(format!("finance-janitor-{}-{nonce}", std::process::id()))
-        };
-        let t = uuid::Uuid::new_v4();
-        let c = uuid::Uuid::new_v4();
-        let j = uuid::Uuid::new_v4();
+        let root = std::env::temp_dir().join(format!("finance-janitor-{}", random_id()));
+        let t = random_id();
+        let c = random_id();
+        let j = random_id();
         let parent = root
             .join(t.to_string())
             .join(c.to_string())
@@ -605,8 +603,8 @@ mod janitor_tests {
         }
         let old = parent.join("1");
         let current = parent.join("2");
-        let tomb = parent.join(format!(".failed-1-{}", uuid::Uuid::new_v4()));
-        let other = parent.join(format!(".failed-2-{}", uuid::Uuid::new_v4()));
+        let tomb = parent.join(format!(".failed-1-{}", random_id()));
+        let other = parent.join(format!(".failed-2-{}", random_id()));
         for path in [&old, &current, &tomb, &other] {
             fs::create_dir(path).unwrap();
             fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
