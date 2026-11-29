@@ -35,8 +35,12 @@ fn csv(events: &[Event]) -> Result<String, Error> {
         for b in e.digest {
             write!(hash, "{b:02x}").map_err(|_| Error::Conflict)?;
         }
-        write!(output, "{},{},{},{}\r\n", e.sequence, e.unix_micros, e.action, hash)
-            .map_err(|_| Error::Conflict)?;
+        write!(
+            output,
+            "{},{},{},{}\r\n",
+            e.sequence, e.unix_micros, e.action, hash
+        )
+        .map_err(|_| Error::Conflict)?;
     }
     Ok(output)
 }

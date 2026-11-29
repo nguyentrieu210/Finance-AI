@@ -256,10 +256,11 @@ pub async fn company_review_period(
     let report=sqlx::query_as::<_,ReviewPeriod>("SELECT * FROM finance.runtime_company_review_period($1,$2,$3,$4::text::timestamptz,$5::text::timestamptz)")
         .bind(t).bind(c).bind(a).bind(start.to_rfc3339()).bind(end.to_rfc3339()).fetch_one(&mut *tx).await
         .map_err(|e|match e.as_database_error().and_then(|db|db.code()).as_deref(){Some("42501")=>Error::Forbidden,Some("22023")=>Error::InvalidInput,_=>Error::Database(e)})?;
-    let cmd:Uuid=ctx.command.into();let corr:Uuid=ctx.correlation.into();
+    let cmd: Uuid = ctx.command.into();
+    let corr: Uuid = ctx.correlation.into();
     sqlx::query("INSERT INTO finance.audit_event(tenant_id,company_id,id,actor_id,command_id,correlation_id,resource_id,action) VALUES($1,$2,$3,$4,$3,$5,$2,'AUDIT_READ')")
         .bind(t).bind(c).bind(cmd).bind(a).bind(corr).execute(&mut *tx).await?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
     tx.commit().await?;
     Ok(report)
 }

@@ -58,7 +58,28 @@ SELECT version||'|'||description||'|'||success||'|'||encode(checksum,'hex')
 SELECT schemaname||'.'||tablename||'|'||tableowner FROM pg_tables WHERE schemaname='finance' ORDER BY tablename;
 SELECT p.oid::regprocedure::text||'|'||pg_get_userbyid(p.proowner)||'|'||p.prosecdef||'|'||COALESCE(p.proacl::text,'') FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='finance' ORDER BY p.oid::regprocedure::text;
 SELECT c.relname||'|'||c.relrowsecurity||'|'||c.relforcerowsecurity||'|'||COALESCE(c.relacl::text,'') FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='finance' AND c.relkind IN ('r','p') ORDER BY c.relname;
+SELECT tablename||'|'||policyname||'|'||permissive||'|'||roles::text||'|'||cmd FROM pg_policies WHERE schemaname='finance' ORDER BY tablename,policyname;
+SQL
+}
+# pg_dump/pg_restore reparses stored expressions, flattening nested AND/OR
+# nodes in the PostgreSQL parse tree. Compare canonical expressions by using
+# PostgreSQL itself to reparse BOTH inventories, inside a rolled-back transaction.
+# Do not strip parentheses or ignore expression differences.
+policy_inventory() {
+  docker exec -i "$cid" psql -X -q -A -t -U finance_migrator -d "$1" -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+DO $$
+DECLARE p record; stmt text;
+BEGIN
+ FOR p IN SELECT * FROM pg_policies WHERE schemaname='finance' ORDER BY tablename,policyname LOOP
+  stmt:=format('ALTER POLICY %I ON %I.%I',p.policyname,p.schemaname,p.tablename);
+  IF p.qual IS NOT NULL THEN stmt:=stmt||format(' USING (%s)',p.qual); END IF;
+  IF p.with_check IS NOT NULL THEN stmt:=stmt||format(' WITH CHECK (%s)',p.with_check); END IF;
+  IF p.qual IS NOT NULL OR p.with_check IS NOT NULL THEN EXECUTE stmt; END IF;
+ END LOOP;
+END $$;
 SELECT tablename||'|'||policyname||'|'||permissive||'|'||roles::text||'|'||cmd||'|'||COALESCE(qual,'')||'|'||COALESCE(with_check,'') FROM pg_policies WHERE schemaname='finance' ORDER BY tablename,policyname;
+ROLLBACK;
 SQL
 }
 # Compare exact audit chain contents rather than just the maximum sequence.
@@ -72,6 +93,8 @@ audit_inventory finance_restore_source > "$work/source.audit"
 test -s "$work/source.audit"
 inventory finance_restore_source > "$work/source.inventory"
 test -s "$work/source.inventory"
+policy_inventory finance_restore_source > "$work/source.policies"
+test -s "$work/source.policies"
 expected_migrations="$(find migrations -maxdepth 1 -type f -name '*.sql' | wc -l)"
 actual_migrations="$(docker exec "$cid" psql -X -A -t -U finance_migrator -d finance_restore_source -c 'SELECT count(*) FROM public._sqlx_migrations WHERE success')"
 test "$actual_migrations" -eq "$expected_migrations"
@@ -88,6 +111,8 @@ docker exec -i "$cid" pg_restore -U finance_migrator -d finance_restore --exit-o
 FINANCE_MIGRATION_DATABASE_URL="$restore_url" "$migrator" --apply
 inventory finance_restore > "$work/restored.inventory"
 diff -u "$work/source.inventory" "$work/restored.inventory"
+policy_inventory finance_restore > "$work/restored.policies"
+diff -u "$work/source.policies" "$work/restored.policies"
 audit_inventory finance_restore > "$work/restored.audit"
 diff -u "$work/source.audit" "$work/restored.audit"
 

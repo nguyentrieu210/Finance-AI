@@ -135,31 +135,55 @@ pub async fn verify_and_stage(
     signature: &[u8],
 ) -> Result<String, Error> {
     let snapshot = verify_snapshot(enabled, key, scope, now, body, signature)?;
-    let rows:Vec<_>=snapshot.events.iter().map(|e|json!({
-        "id":Uuid::from(e.external_id),"sequence":e.sequence,
-        "kind":match e.kind {ErpEventKind::Payment=>"PAYMENT",ErpEventKind::Settlement=>"SETTLEMENT",ErpEventKind::Reversal=>"REVERSAL"},
-        "amount":e.amount.amount.decimal().to_string(),"currency":e.amount.currency.as_str(),
-        "digest":{
+    let rows: Vec<_> = snapshot
+        .events
+        .iter()
+        .map(|e| {
             use std::fmt::Write;
             let mut digest = String::with_capacity(64);
             for b in e.source_digest.as_bytes() {
                 write!(digest, "{b:02x}").expect("write to String");
             }
-            digest
-        },
-        "reverses":e.reverses.map(Uuid::from)
-    })).collect();
-    let (t,c)=(Uuid::from(scope.tenant),Uuid::from(scope.company));
-    let mut tx=pool.begin().await.map_err(Error::Database)?;
-    sqlx::query("SELECT set_config('finance.tenant_id',$1,true),set_config('finance.company_id',$2,true)")
-        .bind(t.to_string()).bind(c.to_string()).execute(&mut *tx).await.map_err(Error::Database)?;
-    let result:String=sqlx::query_scalar("SELECT finance.runtime_stage_erp_snapshot($1,$2,$3,$4,$5,$6,$7)")
-        .bind(t).bind(c).bind(Uuid::from(snapshot.snapshot_id))
-        .bind(i64::try_from(snapshot.as_of_unix_s).map_err(|_|Error::InvalidEnvelope)?)
-        .bind(i64::try_from(snapshot.fresh_until_unix_s).map_err(|_|Error::InvalidEnvelope)?)
-        .bind(snapshot.source_digest.as_bytes().to_vec()).bind(serde_json::Value::Array(rows))
-        .fetch_one(&mut *tx).await.map_err(Error::Database)?;
-    if !matches!(result.as_str(),"STAGED"|"REPLAYED"){return Err(Error::InvalidEnvelope);}
+            json!({
+                "id": Uuid::from(e.external_id),
+                "sequence": e.sequence,
+                "kind": match e.kind {
+                    ErpEventKind::Payment => "PAYMENT",
+                    ErpEventKind::Settlement => "SETTLEMENT",
+                    ErpEventKind::Reversal => "REVERSAL",
+                },
+                "amount": e.amount.amount.decimal().to_string(),
+                "currency": e.amount.currency.as_str(),
+                "digest": digest,
+                "reverses": e.reverses.map(Uuid::from),
+            })
+        })
+        .collect();
+    let (t, c) = (Uuid::from(scope.tenant), Uuid::from(scope.company));
+    let mut tx = pool.begin().await.map_err(Error::Database)?;
+    sqlx::query(
+        "SELECT set_config('finance.tenant_id',$1,true),set_config('finance.company_id',$2,true)",
+    )
+    .bind(t.to_string())
+    .bind(c.to_string())
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::Database)?;
+    let result: String =
+        sqlx::query_scalar("SELECT finance.runtime_stage_erp_snapshot($1,$2,$3,$4,$5,$6,$7)")
+            .bind(t)
+            .bind(c)
+            .bind(Uuid::from(snapshot.snapshot_id))
+            .bind(i64::try_from(snapshot.as_of_unix_s).map_err(|_| Error::InvalidEnvelope)?)
+            .bind(i64::try_from(snapshot.fresh_until_unix_s).map_err(|_| Error::InvalidEnvelope)?)
+            .bind(snapshot.source_digest.as_bytes().to_vec())
+            .bind(serde_json::Value::Array(rows))
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(Error::Database)?;
+    if !matches!(result.as_str(), "STAGED" | "REPLAYED") {
+        return Err(Error::InvalidEnvelope);
+    }
     tx.commit().await.map_err(Error::Database)?;
     Ok(result)
 }

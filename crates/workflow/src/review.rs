@@ -350,9 +350,18 @@ pub async fn decide_with_category(
     .execute(&mut *tx)
     .await?;
     if let Some(category) = category {
-        let _: Uuid = sqlx::query_scalar("SELECT finance.runtime_classify_review_return($1,$2,$3,$4,$5,gen_random_uuid(),$6)")
-            .bind(t).bind(c).bind(a).bind(current.id).bind(category).bind(correlation)
-            .fetch_one(&mut *tx).await.map_err(map_guard)?;
+        let _: Uuid = sqlx::query_scalar(
+            "SELECT finance.runtime_classify_review_return($1,$2,$3,$4,$5,gen_random_uuid(),$6)",
+        )
+        .bind(t)
+        .bind(c)
+        .bind(a)
+        .bind(current.id)
+        .bind(category)
+        .bind(correlation)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_guard)?;
     }
     let mut row = review_by_dossier(&mut tx, t, c, dossier, a)
         .await?

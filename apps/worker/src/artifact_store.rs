@@ -387,7 +387,13 @@ mod bundle_tests {
 
     #[test]
     fn independent_bundle_verifier_rejects_tampering_and_missing_members() {
-        let path = std::env::temp_dir().join(format!("finance-zip-{}", uuid::Uuid::new_v4()));
+        let path = {
+            let nonce = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            std::env::temp_dir().join(format!("finance-zip-{}-{nonce}", std::process::id()))
+        };
         fs::create_dir(&path).unwrap();
         let bytes = b"synthetic original";
         let name = "original-test.pdf";
@@ -574,7 +580,13 @@ mod janitor_tests {
     #[test]
     fn reclaims_only_selected_fence_and_its_tombstones() {
         use std::os::unix::fs::PermissionsExt;
-        let root = std::env::temp_dir().join(format!("finance-janitor-{}", uuid::Uuid::new_v4()));
+        let root = {
+            let nonce = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            std::env::temp_dir().join(format!("finance-janitor-{}-{nonce}", std::process::id()))
+        };
         let t = uuid::Uuid::new_v4();
         let c = uuid::Uuid::new_v4();
         let j = uuid::Uuid::new_v4();
