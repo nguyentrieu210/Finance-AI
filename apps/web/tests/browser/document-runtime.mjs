@@ -1,0 +1,58 @@
+// Explicit local integration probe, no live credentials or business documents.
+import assert from 'node:assert/strict';
+import {generateKeyPairSync,createHash,sign} from 'node:crypto';
+import {readFileSync,writeFileSync} from 'node:fs';
+import {spawn,execFileSync} from 'node:child_process';
+import {setTimeout as delay} from 'node:timers/promises';
+const e=process.env;
+const origin='http://'+e.FINANCE_BIND;
+assert.match(origin,/^http:\/\/127\.0\.0\.1:\d+$/);
+assert.match(e.FINANCE_S3_ENDPOINT,/^http:\/\/127\.0\.0\.1:\d+$/);
+assert.match(e.FINANCE_RUNTIME_DATABASE_URL,/\/finance_document_probe\?sslmode=disable$/);
+const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
+const jwk=publicKey.export({format:'jwk'});Object.assign(jwk,{kid:'probe',alg:'RS256',use:'sig'});
+writeFileSync(e.FINANCE_OIDC_JWKS_FILE,JSON.stringify({keys:[jwk]}),{mode:0o600});
+const b64=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+const now=Math.floor(Date.now()/1000),p=b64({alg:'RS256',typ:'at+jwt',kid:'probe'})+'.'+b64({iss:e.FINANCE_OIDC_ISSUER,aud:e.FINANCE_OIDC_AUDIENCE,sub:'requester',iat:now,exp:now+600});
+const token=p+'.'+sign('RSA-SHA256',Buffer.from(p),privateKey).toString('base64url');
+const child=spawn(e.FINANCE_PROBE_API,['--pilot'],{env:e,stdio:['ignore','ignore','inherit']});
+let version;
+async function api(path,method='GET',body,key,expected=200){
+ const headers={Authorization:'Bearer '+token};
+ if(body!==undefined)headers['Content-Type']='application/json';
+ if(key){headers['Idempotency-Key']=key;if(version)headers['If-Finance-Version']=version}
+ const r=await fetch(origin+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(30000)});
+ assert.equal(r.status,expected,method+' '+path+' status');
+ if(r.headers.get('finance-version'))version=r.headers.get('finance-version');
+ return r.json();
+}
+function work(){execFileSync('bash',[e.FINANCE_PROBE_WORKER_SCRIPT],{stdio:'inherit',env:e,timeout:90000})}
+try{
+ let healthy=false;for(let i=0;i<40;i++){try{if((await fetch(origin+'/health/ready',{signal:AbortSignal.timeout(1500)})).ok){healthy=true;break}}catch{}await delay(250)}assert(healthy,'API not ready');
+ assert.equal((await fetch(origin+'/v1/dossiers')).status,401);
+ const d=await api('/v1/dossiers','POST',{company_id:e.FINANCE_COMPANY_ID,kind:'PAYMENT'},'document-probe-dossier',201);
+ const path='/v1/dossiers/'+d.id;
+ const file=readFileSync(e.FINANCE_PROBE_PNG),hash=createHash('sha256').update(file).digest('hex');
+ const doc=await api(path+'/documents','POST',{file_name:'synthetic-invoice.png',mime:'image/png',bytes:file.length,sha256:hash,kind:'INVOICE'},'document-probe-metadata',201);
+ const dp=path+'/documents/'+doc.document_id;
+ const g=await api(dp+'/upload-grants','POST',undefined,'document-probe-grant',201);
+ assert.equal(new URL(g.upload_url).origin,e.FINANCE_S3_ENDPOINT);
+ const put=await fetch(g.upload_url,{method:'PUT',headers:{'content-type':g.content_type,'if-none-match':'*','x-amz-checksum-sha256':g.checksum_sha256_base64},body:file,redirect:'error'});
+ assert(put.ok,'signed PUT failed '+put.status);
+ const scan=await api(dp+'/finalize','POST',{sha256:hash,generation:g.generation},'document-probe-finalize',202);
+ assert.equal((await api(path+'/documents')).items.find(x=>x.id===doc.document_id).state,'QUARANTINED');
+ work();
+ assert.equal((await api('/v1/jobs/'+scan.id)).state,'SUCCEEDED');
+ assert.equal((await api(path+'/documents')).items.find(x=>x.id===doc.document_id).state,'CLEAN');
+ console.log('PASS: API signed upload, versioned S3 finalize, real ClamAV worker and persisted CLEAN state');
+ const download=await api(dp+'/download');
+ const res=await fetch(origin+download.url,{headers:{Authorization:'Bearer '+token},redirect:'error'});
+ assert.equal(res.status,200);assert.equal(createHash('sha256').update(Buffer.from(await res.arrayBuffer())).digest('hex'),hash);
+ await api(path);
+ const ocr=await api(dp+'/ocr','POST',{reason:'Synthetic document integration test'},'document-probe-ocr',202);
+ work();
+ assert.equal((await api('/v1/jobs/'+ocr.id)).state,'SUCCEEDED');
+ const fields=await api(path+'/fields');
+ assert(fields.items.length>0,'OCR has no persisted fields');
+ console.log('PASS: original download digest, real Vietnamese OCR worker and '+fields.items.length+' persisted fields');
+}finally{child.kill('SIGTERM');await new Promise(resolve=>{if(child.exitCode!==null||child.signalCode!==null)resolve();else child.once('exit',resolve)})}

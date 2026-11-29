@@ -96,3 +96,5 @@ A synthetic-only G02 prototype adds restricted runtime role, company-scoped RLS 
 Planned entity ownership and invariants: table-ownership.json; validated against the logical data model. Only the explicitly authorized synthetic prototype migration below is allocated; production schema remains subject to owner review. Decision register: architecture/g01-decisions.md.
 
 | 20261129038800 | A00/A01/A11/A18 | Minimal scoped workspace context and actor-owned job list | 20261128038700 | Transaction rollback; forward recovery only |
+
+| 20261130038900 | A00/A05 | Correct S3 version validation and fenced processing-version receipts | 20261129038800 | Transaction rollback; forward recovery only |
