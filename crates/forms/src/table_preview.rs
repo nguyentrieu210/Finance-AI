@@ -10,7 +10,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case", tag = "op", deny_unknown_fields)]
 pub enum Operation {
     Add { left: String, right: String },
@@ -18,7 +18,7 @@ pub enum Operation {
     Multiply { left: String, right: String },
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Calculation {
     pub target: String,
@@ -56,18 +56,18 @@ fn key_valid(key: &str) -> bool {
         && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-pub fn preview(input: &Request) -> Result<Preview, &'static str> {
-    if input.calculations.len() > 64 || input.totals.len() > 64
-        || input.rows.len() > 5000
-        || serde_json::to_vec(&input.rows).map_err(|_| "INVALID_ROWS")?.len() > 262144
-    {
+pub(crate) type Plan<'a> = (BTreeSet<&'a str>, Vec<Formula<'a>>);
+
+/// Validate ordered formula references independently of sample rows.
+pub(crate) fn plan<'a>(
+    row_schema: &'a Value,
+    calculations: &'a [Calculation],
+    totals: &'a [String],
+) -> Result<Plan<'a>, &'static str> {
+    if calculations.len() > 64 || totals.len() > 64 {
         return Err("LIMIT");
     }
-    let schema_bytes = serde_json::to_vec(&input.schema).map_err(|_| "INVALID_SCHEMA")?;
-    let compiled: Schema = schema::compile(&schema_bytes).map_err(|_| "INVALID_SCHEMA")?;
-    table::validate_rows(&compiled, &input.rows, input.min_rows, input.max_rows)
-        .map_err(|_| "INVALID_ROWS")?;
-    let fields = input.schema["fields"].as_array().ok_or("INVALID_SCHEMA")?;
+    let fields = row_schema["fields"].as_array().ok_or("INVALID_SCHEMA")?;
     if fields.iter().any(|f| f["type"] == "table") {
         return Err("NESTED_TABLE");
     }
@@ -76,7 +76,7 @@ pub fn preview(input: &Request) -> Result<Preview, &'static str> {
         .filter_map(|f| f["key"].as_str()).collect();
     let mut available = decimal.clone();
     let mut formulas = Vec::new();
-    for calc in &input.calculations {
+    for calc in calculations {
         let target = calc.target.as_str();
         if !key_valid(target) || reserved.contains(target) || available.contains(target) {
             return Err("DUPLICATE_TARGET");
@@ -93,18 +93,42 @@ pub fn preview(input: &Request) -> Result<Preview, &'static str> {
         formulas.push(Formula { target, expression });
     }
     let mut requested = BTreeSet::new();
-    for name in &input.totals {
+    for name in totals {
         if !available.contains(name.as_str()) || !requested.insert(name.as_str()) {
             return Err("INVALID_TOTAL");
         }
     }
+    Ok((decimal, formulas))
+}
+
+pub fn preview(input: &Request) -> Result<Preview, &'static str> {
+    if input.rows.len() > 5000
+        || serde_json::to_vec(&input.rows).map_err(|_| "INVALID_ROWS")?.len() > 262144
+    {
+        return Err("LIMIT");
+    }
+    let schema_bytes = serde_json::to_vec(&input.schema).map_err(|_| "INVALID_SCHEMA")?;
+    let compiled: Schema = schema::compile(&schema_bytes).map_err(|_| "INVALID_SCHEMA")?;
+    table::validate_rows(&compiled, &input.rows, input.min_rows, input.max_rows)
+        .map_err(|_| "INVALID_ROWS")?;
+    calculate(&input.schema, &input.rows, &input.calculations, &input.totals)
+}
+
+/// Caller must validate row structure against the pinned schema first.
+pub(crate) fn calculate(
+    schema: &Value,
+    input_rows: &[Row],
+    calculations: &[Calculation],
+    requested_totals: &[String],
+) -> Result<Preview, &'static str> {
+    let (decimal, formulas) = plan(schema, calculations, requested_totals)?;
     let mut totals = BTreeMap::new();
     let zero = Amount::parse("0").map_err(|_| "OVERFLOW")?;
-    for name in &input.totals {
+    for name in requested_totals {
         totals.insert(name.clone(), zero);
     }
-    let mut rows = Vec::with_capacity(input.rows.len());
-    for row in &input.rows {
+    let mut rows = Vec::with_capacity(input_rows.len());
+    for row in input_rows {
         let mut values = BTreeMap::new();
         for (key, value) in &row.values {
             if decimal.contains(key.as_str()) {

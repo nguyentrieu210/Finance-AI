@@ -395,9 +395,18 @@ pub(super) async fn validate_revision_form(
     let Ok(compiled) = finance_forms::schema::compile(&bytes) else {
         return error(StatusCode::CONFLICT, correlation);
     };
+    let validation = compiled.inspect(&body.values);
+    let computed = if validation.valid {
+        match compiled.computed_tables(&body.values) {
+            Ok(result) => Some(result),
+            Err(_) => return error(StatusCode::BAD_REQUEST, correlation),
+        }
+    } else {
+        None
+    };
     private_json(
         serde_json::json!({"revision_id":pin.revision_id,"schema_hash":pin.schema_hash,
-      "preview_only":true,"validation":compiled.inspect(&body.values)}),
+      "preview_only":true,"validation":validation,"computed_tables":computed}),
     )
 }
 

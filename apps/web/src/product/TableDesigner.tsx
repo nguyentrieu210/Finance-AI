@@ -30,7 +30,7 @@ export function TableDesigner(){
   if(active.current||!policy||!name.trim())return;
   const keys=columns.map(c=>c.key);
   if(keys.some(k=>!validKey(k))||new Set(keys).size!==keys.length||columns.some(c=>!c.label.trim())){setError('Mã cột không hợp lệ.');return}
-  const body={policy_id:policy,name:name.trim(),fields:[{path:'lines',label:name.trim(),type:'table',required:true,table:{min_rows:1,max_rows:100,row_schema:{version:1,fields:columns.map(col=>({key:col.key,label:col.label,type:col.type,required:col.required,required_when_visible:false}))}}}]};
+  const body={policy_id:policy,name:name.trim(),fields:[{path:'lines',label:name.trim(),type:'table',required:true,table:{min_rows:1,max_rows:100,calculations:calculations.map(f=>({target:f.target,expression:{op:f.op,left:f.left,right:f.right}})),totals:calculations.filter(f=>f.total).map(f=>f.target),row_schema:{version:1,fields:columns.map(col=>({key:col.key,label:col.label,type:col.type,required:col.required,required_when_visible:false}))}}}]};
   const fingerprint=JSON.stringify(body);
   if(pending.current?.fingerprint!==fingerprint)pending.current={fingerprint,key:uid()};
   const key=pending.current.key,c=new AbortController();active.current=c;setBusy(true);setError('');setSaved('');
@@ -72,7 +72,7 @@ export function TableDesigner(){
   finally{if(active.current===c){active.current=null;if(!c.signal.aborted)setBusy(false)}}
  }
  return <section className="nv-card nv-panel space-y-2">
-  <p>Dữ liệu tính thử chỉ dùng giả lập. Có thể lưu cấu trúc cột thành biểu mẫu DRAFT theo chính sách; công thức xem thử và dữ liệu mẫu chưa được lưu.</p>
+  <p>Dữ liệu tính thử chỉ dùng giả lập. Có thể lưu cấu trúc và công thức thành biểu mẫu DRAFT theo chính sách; dữ liệu mẫu không được lưu.</p>
   <fieldset disabled={busy} className="space-y-2">
    <div className="nv-row"><strong>Cột nhập liệu</strong><Button disabled={columns.length>=32} onClick={()=>{invalidate();setColumns(prev=>[...prev,{id:uid(),key:'',label:'',type:'text',required:false}])}}>＋ Cột</Button></div>
    <div className="nv-table"><table><thead><tr><th>Mã</th><th>Tên cột</th><th>Kiểu</th><th>Bắt buộc</th><th/></tr></thead><tbody>{columns.map(col=><tr key={col.id}><td><input aria-label="Mã cột" value={col.key} maxLength={64} onChange={e=>updateColumn(col.id,{key:e.target.value})}/></td><td><input aria-label="Tên cột" value={col.label} maxLength={100} onChange={e=>updateColumn(col.id,{label:e.target.value})}/></td><td><select aria-label="Kiểu cột" value={col.type} onChange={e=>updateColumn(col.id,{type:e.target.value==='decimal'?'decimal':'text'})}><option value="text">Văn bản</option><option value="decimal">Decimal</option></select></td><td><input aria-label="Bắt buộc" type="checkbox" checked={col.required} onChange={e=>updateColumn(col.id,{required:e.target.checked})}/></td><td><Button disabled={columns.length===1} onClick={()=>removeColumn(col.id)}>Xóa</Button></td></tr>)}</tbody></table></div>
@@ -87,7 +87,7 @@ export function TableDesigner(){
    <div className="nv-row flex-wrap"><label>Tên bảng kê<input value={name} maxLength={100} onChange={e=>setName(e.target.value)}/></label>
     <label>Chính sách nháp<select value={policy} onChange={e=>setPolicy(e.target.value)}><option value="">Chọn chính sách</option>{policies.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select></label>
     <Button disabled={policyBusy} onClick={()=>{setPolicy('');void loadPolicies()}}>Tải chính sách</Button>{policyCursor&&<Button disabled={policyBusy} onClick={()=>void loadPolicies(policyCursor)}>Tải thêm</Button>}
-    <Button variant="primary" disabled={!policy||!name.trim()||policyBusy} onClick={()=>void saveStructure()}>Lưu cấu trúc bảng (nháp)</Button></div>
+    <Button variant="primary" disabled={!policy||!name.trim()||policyBusy} onClick={()=>void saveStructure()}>Lưu bảng và công thức (nháp)</Button></div>
   </fieldset>
   {policyError&&<p role="alert">{policyError}</p>}{saved&&<p role="status">{saved}</p>}
   {busy&&<p role="status">Đang tính…</p>}{error&&<p role="alert" className="nv-org-error">{error}</p>}

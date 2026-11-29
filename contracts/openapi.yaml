@@ -11607,6 +11607,33 @@ components:
               type: integer
               minimum: 1
               maximum: 5000
+            calculations:
+              type: array
+              maxItems: 64
+              items:
+                type: object
+                additionalProperties: false
+                required: [target, expression]
+                properties:
+                  target:
+                    type: string
+                  expression:
+                    type: object
+                    additionalProperties: false
+                    required: [op, left, right]
+                    properties:
+                      op:
+                        type: string
+                        enum: [add, subtract, multiply]
+                      left:
+                        type: string
+                      right:
+                        type: string
+            totals:
+              type: array
+              maxItems: 64
+              items:
+                type: string
         required: *id008
         source_path:
           type: string

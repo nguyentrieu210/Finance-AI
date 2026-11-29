@@ -50,3 +50,13 @@ test('repeatable forms use versioned draft save and stable row identities',async
  assert.match(migration,/row_id=ANY\(row_ids\)/);
  assert.match(migration,/finance\.form_values_valid\(row_schema,row_value->'values'\)/);
 });
+
+test('saved table formulas are pinned and server outputs are displayed separately',async()=>{
+ const designer=await readFile(new URL('../src/product/TableDesigner.tsx',import.meta.url),'utf8');
+ const form=await readFile(new URL('../src/features/workflow/RevisionForm.tsx',import.meta.url),'utf8');
+ const migration=await readFile(new URL('../../../migrations/20261128038900_pinned_table_formula_validation.sql',import.meta.url),'utf8');
+ assert.match(designer,/table:\{min_rows:1,max_rows:100,calculations:/);
+ assert.match(form,/computed=\{report\?\.computed_tables\?\.\[f.key\]\}/);
+ assert.match(migration,/finance\.form_table_calculations_valid\(spec,x\)/);
+ assert.match(migration,/scale\(result\)>8/);
+});

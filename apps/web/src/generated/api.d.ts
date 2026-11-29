@@ -2306,6 +2306,16 @@ export interface components {
                 };
                 min_rows: number;
                 max_rows: number;
+                calculations?: {
+                    target: string;
+                    expression: {
+                        /** @enum {string} */
+                        op: "add" | "subtract" | "multiply";
+                        left: string;
+                        right: string;
+                    };
+                }[];
+                totals?: string[];
             };
             required: boolean;
             source_path?: string;
