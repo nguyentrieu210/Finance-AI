@@ -338,3 +338,17 @@ pub async fn approval_detail(pool:&PgPool,proof:&AuthenticatedCommand,dossier:Uu
     tx.commit().await?;
     Ok(detail)
 }
+
+/// Live structural checklist preview, not a replacement for the sealed check.
+pub async fn document_requirements(pool:&PgPool,proof:&AuthenticatedCommand,dossier:Uuid)->Result<serde_json::Value,Error>{
+    if dossier.is_nil(){return Err(Error::InvalidInput)}
+    let (t,c,a)=binding(proof)?;
+    let mut tx=scoped_transaction(pool,proof.context()).await?;
+    require_role(&mut tx,proof.context(),Role::Requester).await.map_err(grant)?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    let view=sqlx::query_scalar("SELECT finance.runtime_type_document_requirements($1,$2,$3,$4)")
+        .bind(t).bind(c).bind(a).bind(dossier).fetch_one(&mut *tx).await.map_err(approval_error)?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    tx.commit().await?;
+    Ok(view)
+}

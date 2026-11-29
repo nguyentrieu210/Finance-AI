@@ -179,3 +179,20 @@ test('approval runtime binds actual decisions to current verified facts and seal
  assert.ok(re.test('/product-api/approvals/00000000-0000-0000-0000-000000000001/decide'));
  assert.ok(!re.test('/product-api/approvals/00000000-0000-0000-0000-000000000001/pay'));
 });
+
+test('supplemental document rules are evaluated and sealed without replacing core checks',async()=>{
+ const migration=await readFile(new URL('../../../migrations/20261128039700_runtime_document_requirements.sql',import.meta.url),'utf8');
+ const ui=await readFile(new URL('../src/product/DossierWorkspace.tsx',import.meta.url),'utf8');
+ const gateway=await readFile(new URL('../../../deploy/finance-pilot/organization-gateway.conf',import.meta.url),'utf8');
+ assert.match(migration,/structural:=structural\|\|supplemental/);
+ assert.match(migration,/DOCUMENT_CONDITION_UNVERIFIED/);
+ assert.match(migration,/count\(DISTINCT j->>'sha256'\)/);
+ assert.match(migration,/b.sha256_digest=u.declared_sha256/);
+ assert.match(migration,/cr.document_requirements_digest IS DISTINCT FROM/);
+ assert.match(migration,/invalid sealed document requirements/);
+ assert.match(migration,/ds.owner_id|z.owner_id/);
+ assert.match(ui,/type-requirements/);
+ assert.match(ui,/chưa thay thế kết quả Preflight/);
+ const re=new RegExp(gateway.match(/^location ~ (.+) \{$/m)[1]);
+ assert.ok(re.test('/product-api/dossiers/00000000-0000-0000-0000-000000000001/type-requirements'));
+});
