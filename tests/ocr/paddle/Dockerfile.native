@@ -1,0 +1,38 @@
+# Candidate only. Inputs are reviewed, hash-pinned before the build.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE} AS build
+ARG UBUNTU_MIRROR=http://archive.ubuntu.com/ubuntu
+RUN sed -i -E "s#http://(archive|security)\.ubuntu\.com/ubuntu/?#${UBUNTU_MIRROR}#g" /etc/apt/sources.list.d/ubuntu.sources \
+ && apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o APT::Update::Error-Mode=any update -qq \
+ && apt-get install -y --no-install-recommends build-essential cmake git ca-certificates libopencv-dev nlohmann-json3-dev fonts-dejavu-core \
+ && rm -rf /var/lib/apt/lists/*
+COPY paddle-sdk.tar /tmp/paddle-sdk.tar
+RUN mkdir /opt/paddle && tar -xf /tmp/paddle-sdk.tar --strip-components=1 -C /opt/paddle \
+ && test -f /opt/paddle/paddle/include/paddle_inference_api.h \
+ && test -f /opt/paddle/paddle/lib/libpaddle_inference.so \
+ && rm /tmp/paddle-sdk.tar
+RUN git init /src && git -C /src remote add origin https://github.com/PaddlePaddle/PaddleOCR.git \
+ && git -C /src fetch --depth=1 origin 376035da4aa679c83a713afe9ca8b53b9df90042 \
+ && git -C /src checkout --detach FETCH_HEAD \
+ && test "$(git -C /src rev-parse HEAD)" = 376035da4aa679c83a713afe9ca8b53b9df90042
+WORKDIR /src/deploy/cpp_infer
+COPY native_main.cpp src/main.cpp
+# Upstream v3.1.1 restricts recognizer names to Chinese v5 models.
+# Allow exactly the two Latin CTC candidates; fail closed on label dimension mismatch.
+RUN sed -i 's/model_name != "PP-OCRv5_server_rec")/model_name != "PP-OCRv5_server_rec" \&\& model_name != "latin_PP-OCRv5_mobile_rec" \&\& model_name != "latin_PP-OCRv3_mobile_rec")/' include/ocr_rec.h \
+ && grep -q latin_PP-OCRv3_mobile_rec include/ocr_rec.h \
+ && sed -i '/auto predict_shape = output_t->shape();/a\    if (predict_shape.size() != 3 || predict_shape[2] != static_cast<int>(label_list_.size())) std::exit(EXIT_FAILURE);' src/ocr_rec.cpp \
+ && sed -i 's/GIT_TAG        main/GIT_TAG        ba37c37b7d20607e5f675b57a6aa1202c60593e4/' external-cmake/auto-log.cmake \
+ && sed -i 's|find_package(OpenCV REQUIRED PATHS ${OPENCV_DIR}/share/OpenCV NO_DEFAULT_PATH)|find_package(OpenCV REQUIRED)|' CMakeLists.txt \
+ && cmake -S . -B /tmp/build -DPADDLE_LIB=/opt/paddle -DOPENCV_DIR=/usr -DWITH_MKL=ON -DWITH_GPU=OFF -DWITH_STATIC_LIB=OFF -DWITH_TENSORRT=OFF \
+ && cmake --build /tmp/build --parallel 2 \
+ && install -m 0555 /tmp/build/ppocr /usr/local/bin/finance-paddle-native
+RUN find /opt/paddle -type f -name '*.so*' -printf '%h\n' | sort -u > /etc/ld.so.conf.d/paddle-native.conf \
+ && ldconfig && ldd /usr/local/bin/finance-paddle-native > /tmp/native-ldd \
+ && ! grep -q 'not found' /tmp/native-ldd
+COPY --chmod=0555 finance-paddle-probe /usr/local/bin/finance-paddle-probe
+COPY models /models
+RUN chmod -R a+rX /models
+WORKDIR /tmp
+USER 65534:65534
+ENTRYPOINT ["/usr/local/bin/finance-paddle-probe"]
