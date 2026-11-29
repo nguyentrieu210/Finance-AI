@@ -3,6 +3,7 @@ gates:
   G02:
     kind: technical
     evidence:
+      - preflight
       - verify
     proves:
       - restricted identity and permission revocation
@@ -12,6 +13,7 @@ gates:
   G03:
     kind: technical
     evidence:
+      - preflight
       - verify
       - s3-capability
       - ocr-vietnamese-baseline
@@ -27,6 +29,7 @@ gates:
   G04_TECHNICAL:
     kind: technical
     evidence:
+      - preflight
       - verify
       - restore-drill
       - s3-capability

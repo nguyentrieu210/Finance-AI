@@ -676,7 +676,8 @@ pub fn validate_table_registry(
     })
 }
 
-const RESULTS: [(&str, &str); 9] = [
+const RESULTS: [(&str, &str); 10] = [
+    ("PREFLIGHT_RESULT", "preflight"),
     ("VERIFY_RESULT", "verify"),
     ("RESTORE_RESULT", "restore-drill"),
     ("S3_RESULT", "s3-capability"),
@@ -691,7 +692,7 @@ fn required_gate_jobs(name: &str) -> BTreeSet<String> {
     set(RESULTS
         .iter()
         .filter(|(_, job)| match name {
-            "G02" => *job == "verify",
+            "G02" => *job == "verify" || *job == "preflight",
             "G03" => *job != "restore-drill" && *job != "paddle-ocr-v3-candidate",
             _ => true,
         })
@@ -781,8 +782,12 @@ pub fn validate_system_gates(manifest: &Value, workflow: &Value) -> Check<()> {
         "aggregate dependencies do not match mandatory jobs",
     )?;
     require(
-        aggregate["if"] == "${{ always() }}",
-        "aggregate must run on failure",
+        aggregate["if"]
+            == concat!(
+                "${{ always() && (github.event_name != 'pull_request' ",
+                "|| !github.event.pull_request.draft) }}"
+            ),
+        "aggregate must run on failure for every non-draft qualification",
     )?;
     require(
         !truthy(aggregate.get("continue-on-error")),
@@ -790,6 +795,18 @@ pub fn validate_system_gates(manifest: &Value, workflow: &Value) -> Check<()> {
     )?;
     for name in required_gate_jobs("G04_TECHNICAL") {
         let job = field(jobs, &name)?;
+        if name == "preflight" {
+            require(
+                job["if"]
+                    == "github.event_name != 'pull_request' || !github.event.pull_request.draft",
+                "preflight must run for every non-draft qualification",
+            )?;
+        } else {
+            require(
+                job["needs"] == "preflight",
+                format!("{name}: mandatory preflight dependency missing"),
+            )?;
+        }
         require(
             !truthy(job.get("continue-on-error")),
             format!("{name}: ignored job failure"),
@@ -1459,6 +1476,19 @@ mod tests {
                 "gate mutation {index}"
             );
         }
+    }
+    #[test]
+    fn preflight_is_mandatory_on_every_qualification() {
+        let (manifest, mut workflow) = gate_documents();
+        workflow["jobs"]["verify"]["needs"] = json!([]);
+        assert!(validate_system_gates(&manifest, &workflow).is_err());
+        let (manifest, mut workflow) = gate_documents();
+        workflow["jobs"]["preflight"]["if"] = "${{ false }}".into();
+        assert!(validate_system_gates(&manifest, &workflow).is_err());
+        let (manifest, mut workflow) = gate_documents();
+        workflow["jobs"]["system-gates"]["env"]["PREFLIGHT_RESULT"] =
+            "${{ needs.verify.result }}".into();
+        assert!(validate_system_gates(&manifest, &workflow).is_err());
     }
     #[test]
     fn system_gate_requires_exact_bindings_unconditional_steps_and_shell_grammar() {
