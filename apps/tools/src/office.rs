@@ -24,6 +24,8 @@ const INPUT_LIMIT: usize = 25 * 1024 * 1024;
 const WORD: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const INVALID: &str = "invalid render material or template";
 type Values = BTreeMap<String, String>;
+#[path = "office_tables.rs"]
+mod office_tables;
 
 fn require(ok: bool) -> Result<()> {
     if ok { Ok(()) } else { Err(INVALID.into()) }
@@ -299,7 +301,7 @@ fn walk(node: &Element, action: &mut impl FnMut(&Element) -> Result<()>) -> Resu
 fn placeholder() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"\{\{([A-Za-z][A-Za-z0-9_.]{0,127})(?:\|(decimal_vi|date_vi|money_vnd))?\}\}")
+        Regex::new(r"\{\{([A-Za-z][A-Za-z0-9_.]{0,191})(?:\|(decimal_vi|date_vi|money_vnd))?\}\}")
             .unwrap()
     })
 }
@@ -375,7 +377,7 @@ pub fn mapping_values(material: &Value) -> Result<Values> {
         let value = text(field, "value")?;
         require(value.chars().count() <= 16384 && field.get("evidence").is_some_and(truthy))?;
         require(
-            !["form.", "declared.", "document."]
+            !["form.", "declared.", "document.", "declared_table."]
                 .iter()
                 .any(|prefix| key.starts_with(prefix)),
         )?;
@@ -423,6 +425,10 @@ pub fn mapping_values(material: &Value) -> Result<Values> {
             .ok_or(INVALID)?
         {
             require(keys.contains(key))?;
+            if value.is_array() {
+                require(fields.iter().any(|f| f["key"].as_str()==Some(key.as_str()) && f["type"]=="table"))?;
+                continue;
+            }
             let label = match value {
                 Value::String(s) => s.clone(),
                 Value::Bool(v) => if *v { "Có" } else { "Không" }.into(),
@@ -504,7 +510,7 @@ fn row_text(e: &mut Element, row: &Values) -> Result<()> {
                 for cap in placeholder().captures_iter(&original) {
                     let m = cap.get(0).ok_or(INVALID)?;
                     out.push_str(&original[at..m.start()]);
-                    if cap[1].starts_with("document.") {
+                    if cap[1].starts_with("document.") || cap[1].starts_with("declared_table.") && cap[1].contains(".row.") {
                         let value = row.get(&cap[1]).ok_or(INVALID)?;
                         let mode = cap.get(2).map(|m| m.as_str());
                         require(
@@ -530,7 +536,7 @@ fn row_text(e: &mut Element, row: &Values) -> Result<()> {
     }
     Ok(())
 }
-fn expand_tables(e: &mut Element, rows: &[Values]) -> Result<()> {
+fn expand_tables(e: &mut Element, rows: &[Values], tables: &office_tables::Tables, budget:&mut usize) -> Result<()> {
     if word_element(e, "tbl") {
         let direct = e
             .children
@@ -541,23 +547,25 @@ fn expand_tables(e: &mut Element, rows: &[Values]) -> Result<()> {
                 _ => None,
             })
             .collect::<Vec<_>>();
-        let repeat = direct
-            .iter()
-            .copied()
-            .filter(|i| matches!(&e.children[*i], Node::Element(e) if has_document_marker(e)))
-            .collect::<Vec<_>>();
+        let mut repeat=Vec::new();
+        let mut group=None;
+        for i in &direct{
+            let Node::Element(row)=&e.children[*i] else{return fail()};
+            let key=office_tables::row_group(row,tables)?;
+            if has_document_marker(row)||key.is_some(){
+                require(!(has_document_marker(row)&&key.is_some()))?;
+                repeat.push(*i);group=key;
+            }
+        }
         if !repeat.is_empty() {
-            require(
-                repeat.len() == 1
-                    && direct.len() >= 2
-                    && repeat[0] != direct[0]
-                    && !rows.is_empty()
-                    && rows.len() <= 64,
-            )?;
+            let items=match &group{Some(key)=>office_tables::rows(tables,key)?,None=>rows};
+            require(repeat.len()==1&&direct.len()>=2&&repeat[0]!=direct[0]
+                && !items.is_empty() && items.len()<=if group.is_some(){5000}else{64})?;
             let Node::Element(row) = &e.children[repeat[0]] else {
                 return fail();
             };
-            walk(row, &mut |n| require(!word_element(n, "tbl")))?;
+            walk(row, &mut |n| require(!word_element(n, "tbl")
+                && (group.is_none()||!["bookmarkStart","bookmarkEnd","commentRangeStart","commentRangeEnd","drawing","vMerge","sdt","footnoteReference","endnoteReference"].contains(&local(&n.name)))))?;
             for child in &row.children {
                 if let Node::Element(p) = child {
                     if word_element(p, "trPr") {
@@ -596,7 +604,10 @@ fn expand_tables(e: &mut Element, rows: &[Values]) -> Result<()> {
                 p.children.push(Node::Element(new_word(p, "tblHeader")));
             }
             e.children.remove(repeat[0]);
-            for (offset, item) in rows.iter().enumerate() {
+            let seed_size=xml_bytes(&row).len();
+            for (offset, item) in items.iter().enumerate() {
+                *budget=budget.checked_add(seed_size).and_then(|v|v.checked_add(item.values().map(String::len).sum::<usize>().saturating_mul(6))).ok_or(INVALID)?;
+                require(*budget<=INPUT_LIMIT)?;
                 let mut clone = row.clone();
                 row_text(&mut clone, item)?;
                 e.children.insert(repeat[0] + offset, Node::Element(clone));
@@ -605,7 +616,7 @@ fn expand_tables(e: &mut Element, rows: &[Values]) -> Result<()> {
     }
     for child in &mut e.children {
         if let Node::Element(e) = child {
-            expand_tables(e, rows)?;
+            expand_tables(e, rows, tables,budget)?;
         }
     }
     Ok(())
@@ -853,8 +864,28 @@ pub fn render_ooxml(
     rows: &[Values],
     approved: Option<&BTreeSet<String>>,
 ) -> Result<Vec<u8>> {
+    render_ooxml_tables(source,values,format,rows,approved,&office_tables::Tables::default())
+}
+fn render_ooxml_tables(
+    source:&[u8], values:&Values, format:&str, rows:&[Values],
+    approved:Option<&BTreeSet<String>>, tables:&office_tables::Tables,
+)->Result<Vec<u8>>{
     require(matches!(format, "DOCX" | "XLSX"))?;
     let mut entries = archive_entries(source, &format.to_ascii_lowercase(), Admission::Export)?;
+    let mut global=values.clone();
+    for (k,v) in &tables.totals {require(global.insert(k.clone(),v.clone()).is_none())?;}
+    let values=&global;
+    let dynamic=office_tables::active(tables);
+    let shared=if format=="XLSX"&&dynamic {
+        if let Some((_,bytes))=entries.iter().find(|(n,_)|n.eq_ignore_ascii_case("xl/sharedStrings.xml")){
+            let root=xml_root(bytes)?;validate_xml(&root,true)?;
+            if let Some(approved)=approved{check_fonts(&root,approved)?;}
+            Some(office_tables::shared_items(&root)?)
+        }else{None}
+    }else{None};
+    let mut budget=0usize;
+    let mut expanded_sheet=false;
+    let mut workbook_has_names=false;
     let members = entries
         .iter()
         .map(|(name, _)| name.clone())
@@ -884,8 +915,23 @@ pub fn render_ooxml(
                     }
                 }
             }
+            if format=="XLSX"&&dynamic {
+                if lower=="xl/workbook.xml"{
+                    walk(&root,&mut |e|{if local(&e.name)=="definedName"{workbook_has_names=true;}Ok(())})?;
+                }
+                if lower=="xl/sharedstrings.xml"&&shared.is_some(){
+                    root.children.clear();root.attrs.insert("count".into(),"0".into());root.attrs.insert("uniqueCount".into(),"0".into());
+                }
+                if lower.starts_with("xl/worksheets/")&&lower.ends_with(".xml")&&!lower.contains("/_rels/"){
+                    if let Some(strings)=&shared{office_tables::inline_shared(&mut root,strings)?;}
+                    office_tables::validate_placement(&root,tables)?;
+                    expanded_sheet|=office_tables::expand_sheet(&mut root,tables)?;
+                }else{office_tables::validate_placement(&root,tables)?;}
+            }else{
+                office_tables::validate_placement(&root,tables)?;
+            }
             if format == "DOCX" && lower == "word/document.xml" {
-                expand_tables(&mut root, rows)?;
+                expand_tables(&mut root, rows,tables,&mut budget)?;
             }
             fn replace(e: &mut Element, values: &Values) -> Result<()> {
                 for value in e.attrs.values() {
@@ -905,8 +951,11 @@ pub fn render_ooxml(
             }
             replace(&mut root, values)?;
             *bytes = xml_bytes(&root);
+            require(bytes.len()<=INPUT_LIMIT)?;
         }
     }
+    require(!(expanded_sheet&&workbook_has_names))?;
+    require(entries.iter().map(|(_,b)|b.len()).sum::<usize>()<=LIMIT)?;
     zip_entries(&entries, false)
 }
 pub fn validate_ingest(source: &[u8], format: &str) -> Result<()> {
@@ -1342,6 +1391,7 @@ pub fn export_cli(args: &[String], stdin: &mut impl Read, stdout: &mut impl Writ
         let material = payload.get("material").ok_or(INVALID)?;
         let values = mapping_values(material)?;
         let rows=document_rows(material)?;
+        let tables=office_tables::prepare(material)?;
         let format=text(&payload,"format")?;
         let mut rendered=Vec::new();
         let mut output_total=0usize;
@@ -1352,14 +1402,14 @@ pub fn export_cli(args: &[String], stdin: &mut impl Read, stdout: &mut impl Writ
             let stem=if i==0 {"request".into()}else{format!("template-{:02}",i+1)};
             let name=format!("{stem}.{}",format.to_ascii_lowercase());
             let output=if format=="PDF" {
-                require(source.starts_with(b"%PDF-") && values.is_empty())?;
+                require(source.starts_with(b"%PDF-") && values.is_empty() && !office_tables::active(&tables))?;
                 source
             } else {
                 let config=PathBuf::from(std::env::var_os("FINANCE_EXPORT_ADAPTER_CONFIG").ok_or(INVALID)?);
                 require(config.is_absolute())?;
                 let settings:Value=serde_json::from_slice(&checked(&config,65536)?).map_err(|_|INVALID)?;
                 let approved=font_settings(&settings)?;
-                let output=render_ooxml(&source,&values,format,&rows,Some(&approved))?;
+                let output=render_ooxml_tables(&source,&values,format,&rows,Some(&approved),&tables)?;
                 put(&directory.join(&name),&output)?;
                 let converter=Path::new(text(&settings,"libreoffice")?);
                 let tmp=io(tempfile::Builder::new().prefix("finance-render-").tempdir())?;

@@ -1056,6 +1056,7 @@ dependencies = [
  "base64",
  "chrono",
  "ed25519-dalek",
+ "finance-forms",
  "flate2",
  "getrandom 0.2.17",
  "hmac",

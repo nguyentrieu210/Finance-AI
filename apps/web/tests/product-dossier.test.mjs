@@ -232,3 +232,16 @@ test('verified financial calculation binds preflight and snapshot, with separate
  const re=new RegExp(gateway.match(/^location ~ (.+) \{$/m)[1]);
  assert.ok(re.test('/product-api/dossiers/00000000-0000-0000-0000-000000000001/calculation'));
 });
+
+test('office renderer expands declared tables using pinned formula engine and labeled totals',async()=>{
+ const adapter=await readFile(new URL('../../../apps/tools/src/office.rs',import.meta.url),'utf8');
+ const tables=await readFile(new URL('../../../apps/tools/src/office_tables.rs',import.meta.url),'utf8');
+ assert.match(adapter,/office_tables::prepare\(material\)/);
+ assert.match(adapter,/render_ooxml_tables/);
+ assert.match(tables,/compiled.computed_tables\(&declared\)/);
+ assert.match(tables,/row\._status/);
+ assert.match(tables,/total_status/);
+ assert.match(tables,/move_row\(row,r,shifted/);
+ assert.match(tables,/numeric_safe/);
+ assert.match(tables,/worksheet_shifts_total_and_merges/);
+});
