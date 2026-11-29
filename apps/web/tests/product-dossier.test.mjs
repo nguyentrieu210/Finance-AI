@@ -73,3 +73,18 @@ test('administrative catalog uses immutable versions and scoped authenticated ro
  assert.match(migration,/p\.state='DRAFT'/);
  assert.match(migration,/UNIQUE\(tenant_id,company_id,code,version\)/);
 });
+
+test('dossier draft binds exact component versions without activating runtime policy',async()=>{
+ const ui=await readFile(new URL('../src/product/DossierTypeAdmin.tsx',import.meta.url),'utf8');
+ const migration=await readFile(new URL('../../../migrations/20261128039100_dossier_type_component_pins.sql',import.meta.url),'utf8');
+ const repository=await readFile(new URL('../../../crates/workflow/src/dossier_type_repository.rs',import.meta.url),'utf8');
+ assert.match(ui,/form_version_id/);
+ assert.match(ui,/workflow_version_id/);
+ assert.match(ui,/template_version_ids/);
+ assert.match(ui,/\/product-api\/dossier-types\/components/);
+ assert.match(migration,/FOREIGN KEY\(tenant_id,company_id,form_version_id\)/);
+ assert.match(migration,/duplicate template pin/);
+ assert.match(migration,/v\.policy_id,v\.author_id/);
+ assert.match(repository,/components_in_tx/);
+ assert.match(repository,/state='DRAFT'/);
+});

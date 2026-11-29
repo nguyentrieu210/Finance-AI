@@ -1,9 +1,10 @@
 import {useEffect,useRef,useState} from 'react';
 import {Button} from './Controls';
-type Entry={id:string;code:string;version:number;name:string;description:string;kind:string;policy_id:string;archived:boolean};
+type Entry={id:string;code:string;version:number;name:string;description:string;kind:string;policy_id:string;archived:boolean;form_version_id:string|null;workflow_version_id:string|null;template_version_ids:string[]};
 type Change=Omit<Entry,'id'|'version'>&{expected_version:number};
+type Component={id:string;role:'FORM'|'WORKFLOW'|'TEMPLATE';name:string;version:number;format:string|null};
 type Policy={id:string;name:string;state:string};
-const blank=():Change=>({code:'',expected_version:0,name:'',description:'',kind:'PAYMENT',policy_id:'',archived:false});
+const blank=():Change=>({code:'',expected_version:0,name:'',description:'',kind:'PAYMENT',policy_id:'',archived:false,form_version_id:null,workflow_version_id:null,template_version_ids:[]});
 const kinds:Record<string,string>={PAYMENT:'Thanh toán',ADVANCE:'Tạm ứng',SETTLEMENT:'Quyết toán'};
 async function api<T>(path:string,signal:AbortSignal,init:RequestInit={}){
  const r=await fetch(path,{...init,signal,credentials:'same-origin',cache:'no-store',redirect:'error'});
@@ -13,6 +14,7 @@ async function api<T>(path:string,signal:AbortSignal,init:RequestInit={}){
 export function DossierTypeAdmin(){
  const [items,setItems]=useState<Entry[]>([]),[policies,setPolicies]=useState<Policy[]>([]),[draft,setDraft]=useState<Change>(blank);
  const [cursor,setCursor]=useState(''),[policyCursor,setPolicyCursor]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
+ const [components,setComponents]=useState<Component[]>([]),[loadedPolicy,setLoadedPolicy]=useState('');
  const active=useRef<AbortController|null>(null),pending=useRef<{body:string;key:string}|null>(null);
  useEffect(()=>()=>active.current?.abort(),[]);
  async function run(task:(signal:AbortSignal)=>Promise<void>){
@@ -28,6 +30,11 @@ export function DossierTypeAdmin(){
   const q=new URLSearchParams({limit:'100'});if(after)q.set('cursor',after);
   const p=await api<{items:Policy[];next_cursor?:string}>('/product-api/policies?'+q,signal);
   if(!signal.aborted){setPolicies(old=>after?[...old,...p.items.filter(x=>x.state==='DRAFT')]:p.items.filter(x=>x.state==='DRAFT'));setPolicyCursor(p.next_cursor??'')}
+ }
+ async function loadComponents(signal:AbortSignal,policy:string){
+  if(!policy)return;
+  const p=await api<{items:Component[]}>('/product-api/dossier-types/components?'+new URLSearchParams({policy_id:policy}),signal);
+  if(!signal.aborted){setComponents(p.items);setLoadedPolicy(policy)}
  }
  function edit(e:Entry){const {id,version,...rest}=e;void id;setDraft({...rest,expected_version:version});setMessage('')}
  function patch(p:Partial<Change>){setDraft(v=>({...v,...p}));setMessage('')}
@@ -50,7 +57,14 @@ export function DossierTypeAdmin(){
     <div className="nv-row flex-wrap"><label>Mã loại hồ sơ<input required maxLength={64} pattern="[A-Z][A-Z0-9._-]{0,63}" disabled={draft.expected_version>0} value={draft.code} onChange={e=>patch({code:e.target.value.toUpperCase()})}/></label><label>Tên nghiệp vụ<input required maxLength={100} value={draft.name} onChange={e=>patch({name:e.target.value})}/></label>
     <label>Giao dịch lõi<select disabled={draft.expected_version>0} value={draft.kind} onChange={e=>patch({kind:e.target.value})}>{Object.entries(kinds).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label></div>
     <label>Mô tả<input value={draft.description} maxLength={500} onChange={e=>patch({description:e.target.value})}/></label>
-    <div className="nv-row"><label>Chính sách nháp<select required value={draft.policy_id} onChange={e=>patch({policy_id:e.target.value})}><option value="">Chọn chính sách</option>{draft.policy_id&&!selectedPolicy&&<option value={draft.policy_id} disabled>Chính sách hiện tại không còn là nháp</option>}{policies.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>{policyCursor&&<Button onClick={()=>void run(s=>loadPolicies(s,policyCursor))}>Tải thêm chính sách</Button>}</div>
+    <div className="nv-row"><label>Chính sách nháp<select required value={draft.policy_id} onChange={e=>{patch({policy_id:e.target.value,form_version_id:null,workflow_version_id:null,template_version_ids:[]});setComponents([]);setLoadedPolicy('')}}><option value="">Chọn chính sách</option>{draft.policy_id&&!selectedPolicy&&<option value={draft.policy_id} disabled>Chính sách hiện tại không còn là nháp</option>}{policies.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>{policyCursor&&<Button onClick={()=>void run(s=>loadPolicies(s,policyCursor))}>Tải thêm chính sách</Button>}</div>
+    <div className="nv-row"><Button disabled={!selectedPolicy} onClick={()=>void run(s=>loadComponents(s,draft.policy_id))}>Tải phiên bản biểu mẫu và workflow</Button></div>
+    {loadedPolicy===draft.policy_id&&loadedPolicy&&<>
+      <label>Biểu mẫu<select value={draft.form_version_id??''} onChange={e=>patch({form_version_id:e.target.value||null})}><option value="">Chưa chọn</option>{draft.form_version_id&&!components.some(v=>v.id===draft.form_version_id)&&<option value={draft.form_version_id} disabled>Phiên bản đã lưu (không còn nháp)</option>}{components.filter(v=>v.role==='FORM').map(v=><option key={v.id} value={v.id}>{v.name} · v{v.version}</option>)}</select></label>
+      <label>Workflow<select value={draft.workflow_version_id??''} onChange={e=>patch({workflow_version_id:e.target.value||null})}><option value="">Chưa chọn</option>{draft.workflow_version_id&&!components.some(v=>v.id===draft.workflow_version_id)&&<option value={draft.workflow_version_id} disabled>Phiên bản đã lưu (không còn nháp)</option>}{components.filter(v=>v.role==='WORKFLOW').map(v=><option key={v.id} value={v.id}>{v.name} · v{v.version}</option>)}</select></label>
+      <div><strong>Bộ mẫu xuất (tối đa 32)</strong>{components.filter(v=>v.role==='TEMPLATE').map(v=><label key={v.id} className="nv-row"><input type="checkbox" checked={draft.template_version_ids.includes(v.id)} disabled={!draft.template_version_ids.includes(v.id)&&draft.template_version_ids.length>=32} onChange={e=>patch({template_version_ids:e.target.checked?[...draft.template_version_ids,v.id]:draft.template_version_ids.filter(id=>id!==v.id)})}/>{v.name} · v{v.version} · {v.format}</label>)}<Button onClick={()=>patch({template_version_ids:[]})}>Bỏ toàn bộ mẫu đã chọn</Button></div>
+    </>}
+    <p>Đã chọn: biểu mẫu {draft.form_version_id?'Có':'Chưa'} · workflow {draft.workflow_version_id?'Có':'Chưa'} · {draft.template_version_ids.length} mẫu xuất. Yêu cầu chứng từ vẫn thuộc chính sách đã chọn. Chỉ lưu cấu hình nháp, chưa kích hoạt.</p>
     {draft.expected_version>0&&<label><input type="checkbox" checked={draft.archived} onChange={e=>patch({archived:e.target.checked})}/> Lưu trữ loại hồ sơ (giữ lịch sử)</label>}
    </fieldset>
    <Button type="submit" variant="primary" disabled={busy||(!pending.current&&(!draft.code||!draft.name.trim()||!selectedPolicy))}>{pending.current?'Thử lại lệnh lưu':'Lưu phiên bản nháp'}</Button>

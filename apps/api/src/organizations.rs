@@ -775,6 +775,7 @@ pub fn router(state: OrganizationState) -> Router {
         )
         .route("/product-api/forms", get(forms::list).post(forms::create))
         .route("/product-api/dossier-types", get(dossier_types::list).post(dossier_types::save))
+        .route("/product-api/dossier-types/components", get(dossier_types::components))
         .route("/product-api/policies", get(policies::list))
         .route(
             "/product-api/dossiers/{dossier_id}/documents",

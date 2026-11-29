@@ -52,3 +52,24 @@ pub(super) async fn save(
         Err(e)=>error(dossiers::status(e),correlation),
     }
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ComponentQuery {
+    policy_id: uuid::Uuid,
+}
+pub(super) async fn components(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    query: Result<Query<ComponentQuery>, QueryRejection>,
+) -> Response {
+    let correlation=random_id();
+    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await {
+        Ok(p)=>p, Err(s)=>return error(s,correlation),
+    };
+    let Ok(Query(q))=query else { return error(StatusCode::BAD_REQUEST,correlation); };
+    match dossier_type_repository::components(&state.runtime,&proof,q.policy_id).await {
+        Ok(items)=>private(Json(serde_json::json!({"items":items}))),
+        Err(e)=>error(dossiers::status(e),correlation),
+    }
+}

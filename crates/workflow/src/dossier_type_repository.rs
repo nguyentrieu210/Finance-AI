@@ -18,6 +18,9 @@ pub struct Entry {
     pub kind: String,
     pub policy_id: Uuid,
     pub archived: bool,
+    pub form_version_id: Option<Uuid>,
+    pub workflow_version_id: Option<Uuid>,
+    pub template_version_ids: Vec<Uuid>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -30,6 +33,12 @@ pub struct Change {
     pub kind: String,
     pub policy_id: Uuid,
     pub archived: bool,
+    #[serde(default)]
+    pub form_version_id: Option<Uuid>,
+    #[serde(default)]
+    pub workflow_version_id: Option<Uuid>,
+    #[serde(default)]
+    pub template_version_ids: Vec<Uuid>,
 }
 impl Change {
     fn valid(&self) -> bool {
@@ -40,10 +49,15 @@ impl Change {
             && !self.name.trim().is_empty() && self.name.len() <= 200 && !self.name.chars().any(char::is_control)
             && self.description.len() <= 2048 && !self.description.chars().any(char::is_control)
             && matches!(self.kind.as_str(), "PAYMENT" | "ADVANCE" | "SETTLEMENT")
+            && self.form_version_id.is_none_or(|id| !id.is_nil())
+            && self.workflow_version_id.is_none_or(|id| !id.is_nil())
+            && self.template_version_ids.len() <= 32
+            && self.template_version_ids.iter().all(|id| !id.is_nil())
+            && self.template_version_ids.iter().collect::<std::collections::BTreeSet<_>>().len() == self.template_version_ids.len()
             && !self.policy_id.is_nil() && (!self.archived || self.expected_version > 0)
     }
 }
-const PROJECTION: &str = "id,code,version,name,description,kind,policy_id,archived";
+const PROJECTION: &str = "id,code,version,name,description,kind,policy_id,archived,form_version_id,workflow_version_id,template_version_ids";
 fn binding(proof: &AuthenticatedCommand) -> Result<(Uuid, Uuid, Uuid), Error> {
     let ResourceScope::Company(CompanyScope { tenant, company }) = proof.context().scope else { return Err(Error::Forbidden); };
     let Principal::User(actor) = proof.context().actor else { return Err(Error::Forbidden); };
@@ -99,9 +113,17 @@ pub async fn save(pool: &PgPool, proof: &AuthenticatedCommand, key: &Idempotency
     let allowed: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM finance.policy_version WHERE tenant_id=$1 AND company_id=$2 AND id=$3 AND dossier_kind=$4 AND author_id=$5 AND state='DRAFT')")
         .bind(t).bind(c).bind(change.policy_id).bind(&change.kind).bind(a).fetch_one(&mut *tx).await?;
     if !allowed { return Err(Error::Conflict); }
+    // Resolve every exact row against the selected policy under the transaction.
+    let components = components_in_tx(&mut tx,t,c,a,change.policy_id).await?;
+    let has = |id: Uuid, role: &str| components.iter().any(|v| v.id == id && v.role == role);
+    if change.form_version_id.is_some_and(|id| !has(id,"FORM"))
+        || change.workflow_version_id.is_some_and(|id| !has(id,"WORKFLOW"))
+        || change.template_version_ids.iter().any(|id| !has(*id,"TEMPLATE")) {
+        return Err(Error::Conflict);
+    }
     let next=change.expected_version+1;
-    let receipt=sqlx::query_as::<_,Entry>(&format!("INSERT INTO finance.dossier_type_version(tenant_id,company_id,id,code,version,name,description,kind,policy_id,archived,author_id,request_key,request_hash) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING {PROJECTION}"))
-        .bind(t).bind(c).bind(id).bind(&change.code).bind(next).bind(&change.name).bind(&change.description).bind(&change.kind).bind(change.policy_id).bind(change.archived).bind(a).bind(key.as_str()).bind(hash).fetch_one(&mut *tx).await?;
+    let receipt=sqlx::query_as::<_,Entry>(&format!("INSERT INTO finance.dossier_type_version(tenant_id,company_id,id,code,version,name,description,kind,policy_id,archived,author_id,request_key,request_hash,form_version_id,workflow_version_id,template_version_ids) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING {PROJECTION}"))
+        .bind(t).bind(c).bind(id).bind(&change.code).bind(next).bind(&change.name).bind(&change.description).bind(&change.kind).bind(change.policy_id).bind(change.archived).bind(a).bind(key.as_str()).bind(hash).bind(change.form_version_id).bind(change.workflow_version_id).bind(&change.template_version_ids).fetch_one(&mut *tx).await?;
     let command: Uuid=proof.context().command.into();
     let correlation: Uuid=proof.context().correlation.into();
     sqlx::query("INSERT INTO finance.audit_event(tenant_id,company_id,id,actor_id,command_id,correlation_id,resource_id,action) VALUES($1,$2,$3,$4,$3,$5,$6,'DOSSIER_TYPE_VERSION_CREATED')")
@@ -118,10 +140,60 @@ mod tests {
     use super::*;
     #[test]
     fn rejects_invalid_codes_and_implicit_archive() {
-        let mut c=Change{code:"TRAVEL-01".into(),expected_version:0,name:"Travel".into(),description:"".into(),kind:"ADVANCE".into(),policy_id:Uuid::from_u128(1),archived:false};
+        let mut c=Change{code:"TRAVEL-01".into(),expected_version:0,name:"Travel".into(),description:"".into(),kind:"ADVANCE".into(),policy_id:Uuid::from_u128(1),archived:false,form_version_id:None,workflow_version_id:None,template_version_ids:vec![]};
         assert!(c.valid());
         c.archived=true; assert!(!c.valid());
         c.expected_version=1; assert!(c.valid());
         c.code="travel".into(); assert!(!c.valid());
+        c.code="TRAVEL-01".into();
+        c.template_version_ids=vec![Uuid::from_u128(2),Uuid::from_u128(2)];
+        assert!(!c.valid());
+        c.template_version_ids=vec![Uuid::from_u128(2)];
+        c.form_version_id=Some(Uuid::nil());
+        assert!(!c.valid());
+        c.form_version_id=Some(Uuid::from_u128(3));
+        assert!(c.valid());
     }
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct Component {
+    pub id: Uuid,
+    pub role: String,
+    pub name: String,
+    pub version: i64,
+    pub format: Option<String>,
+}
+
+async fn components_in_tx(
+    tx: &mut sqlx::Transaction<'_,sqlx::Postgres>,
+    t: Uuid,c: Uuid,a: Uuid,policy: Uuid,
+) -> Result<Vec<Component>, Error> {
+    let rows = sqlx::query_as::<_,Component>(
+        "SELECT id,role,name,version,format FROM (
+            SELECT id,'FORM'::text AS role,name,version,NULL::text AS format FROM finance.form_version WHERE tenant_id=$1 AND company_id=$2 AND author_id=$3 AND policy_id=$4 AND state='DRAFT'
+            UNION ALL
+            SELECT id,'WORKFLOW',name,version,NULL::text FROM finance.workflow_version WHERE tenant_id=$1 AND company_id=$2 AND author_id=$3 AND policy_id=$4 AND state='DRAFT'
+            UNION ALL
+            SELECT id,'TEMPLATE',name,version,format FROM finance.template_version WHERE tenant_id=$1 AND company_id=$2 AND author_id=$3 AND policy_id=$4 AND state='DRAFT'
+        ) q ORDER BY role,name,version DESC,id LIMIT 1001"
+    ).bind(t).bind(c).bind(a).bind(policy).fetch_all(&mut **tx).await?;
+    // Fail closed rather than silently dropping selectable versions.
+    if rows.len()>1000 { return Err(Error::Conflict); }
+    Ok(rows)
+}
+
+pub async fn components(pool: &PgPool, proof: &AuthenticatedCommand, policy: Uuid) -> Result<Vec<Component>, Error> {
+    if policy.is_nil() { return Err(Error::InvalidInput); }
+    let (t,c,a)=binding(proof)?;
+    let mut tx=scoped_transaction(pool,proof.context()).await?;
+    require_role(&mut tx,proof.context(),Role::PolicyAdmin).await.map_err(grant)?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    let allowed: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM finance.policy_version WHERE tenant_id=$1 AND company_id=$2 AND id=$3 AND author_id=$4 AND state='DRAFT')")
+        .bind(t).bind(c).bind(policy).bind(a).fetch_one(&mut *tx).await?;
+    if !allowed { return Err(Error::Conflict); }
+    let rows=components_in_tx(&mut tx,t,c,a,policy).await?;
+    recheck_authenticated(&mut tx,Some(proof)).await?;
+    tx.commit().await?;
+    Ok(rows)
 }
