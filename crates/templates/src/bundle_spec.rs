@@ -37,7 +37,10 @@ pub fn valid(scope: CompanyScope, outputs: &[Output<'_>]) -> bool {
             && output.filename.len() <= 128
             && !output.filename.starts_with('.')
             && output.filename.ends_with(output.format.extension())
-            && output.filename.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+            && output
+                .filename
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
             && names.insert(output.filename.to_ascii_lowercase())
     })
 }

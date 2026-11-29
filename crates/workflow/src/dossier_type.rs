@@ -33,7 +33,11 @@ pub enum Error {
 
 /// Validate configuration metadata; the repository must resolve every referenced
 /// version in the same company and enforce authorization before using this pin.
-pub fn validate(definition: &Definition<'_>, scope: CompanyScope, kind: Kind) -> Result<VersionRef, Error> {
+pub fn validate(
+    definition: &Definition<'_>,
+    scope: CompanyScope,
+    kind: Kind,
+) -> Result<VersionRef, Error> {
     if definition.scope != scope {
         return Err(Error::Scope);
     }
@@ -45,12 +49,23 @@ pub fn validate(definition: &Definition<'_>, scope: CompanyScope, kind: Kind) ->
     }
     if definition.code.is_empty()
         || definition.code.len() > 64
-        || !definition.code.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        || !definition
+            .code
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
         || definition.name.trim().is_empty()
         || definition.name.len() > 256
         || definition.templates.is_empty()
         || definition.templates.len() > 32
-        || [definition.identity, definition.form, definition.policy, definition.workflow, definition.documents].iter().any(|r| r.version == 0)
+        || [
+            definition.identity,
+            definition.form,
+            definition.policy,
+            definition.workflow,
+            definition.documents,
+        ]
+        .iter()
+        .any(|r| r.version == 0)
     {
         return Err(Error::Invalid);
     }
@@ -94,7 +109,10 @@ mod tests {
             templates: &[reference(8), reference(9)],
             published: true,
         };
-        assert_eq!(validate(&definition, scope, Kind::Advance), Ok(reference(3)));
+        assert_eq!(
+            validate(&definition, scope, Kind::Advance),
+            Ok(reference(3))
+        );
         assert_eq!(
             validate(&definition, scope, Kind::Payment),
             Err(Error::KindMismatch)
@@ -103,8 +121,14 @@ mod tests {
             company: Uuid::from_u128(10).try_into().unwrap(),
             ..scope
         };
-        assert_eq!(validate(&definition, foreign, Kind::Advance), Err(Error::Scope));
+        assert_eq!(
+            validate(&definition, foreign, Kind::Advance),
+            Err(Error::Scope)
+        );
         definition.published = false;
-        assert_eq!(validate(&definition, scope, Kind::Advance), Err(Error::Unpublished));
+        assert_eq!(
+            validate(&definition, scope, Kind::Advance),
+            Err(Error::Unpublished)
+        );
     }
 }

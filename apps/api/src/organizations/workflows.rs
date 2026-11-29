@@ -209,8 +209,10 @@ pub(super) struct DesignerQuery {
 }
 
 fn private_json(value: serde_json::Value) -> Response {
-    let mut response=Json(value).into_response();
-    response.headers_mut().insert(header::CACHE_CONTROL,HeaderValue::from_static("no-store"));
+    let mut response = Json(value).into_response();
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response
 }
 
@@ -218,13 +220,16 @@ pub(super) async fn designer_defaults(
     State(state): State<Arc<OrganizationState>>,
     headers: HeaderMap,
 ) -> Response {
-    let correlation=random_id();
-    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await {
-        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(p) => p,
+        Err(s) => return error(s, correlation),
     };
-    match repository::designer_defaults(&state.runtime,&proof).await {
-        Ok(transitions)=>private_json(serde_json::json!({"transitions":transitions,"runtime_custom_edges":false})),
-        Err(e)=>error(dossiers::status(e),correlation),
+    match repository::designer_defaults(&state.runtime, &proof).await {
+        Ok(transitions) => private_json(
+            serde_json::json!({"transitions":transitions,"runtime_custom_edges":false}),
+        ),
+        Err(e) => error(dossiers::status(e), correlation),
     }
 }
 
@@ -232,17 +237,20 @@ pub(super) async fn designer_version(
     State(state): State<Arc<OrganizationState>>,
     headers: HeaderMap,
     Path(workflow): Path<Uuid>,
-    query: Result<Query<DesignerQuery>,QueryRejection>,
+    query: Result<Query<DesignerQuery>, QueryRejection>,
 ) -> Response {
-    let correlation=random_id();
-    let proof=match dossiers::authenticate_version(&state,&headers,correlation,None).await {
-        Ok(p)=>p,Err(s)=>return error(s,correlation),
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(p) => p,
+        Err(s) => return error(s, correlation),
     };
-    let Ok(Query(q))=query else {return error(StatusCode::BAD_REQUEST,correlation);};
-    match repository::designer_version(&state.runtime,&proof,workflow,q.version).await {
-        Ok(Some(row))=>private_json(serde_json::json!(row)),
-        Ok(None)=>error(StatusCode::NOT_FOUND,correlation),
-        Err(e)=>error(dossiers::status(e),correlation),
+    let Ok(Query(q)) = query else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    match repository::designer_version(&state.runtime, &proof, workflow, q.version).await {
+        Ok(Some(row)) => private_json(serde_json::json!(row)),
+        Ok(None) => error(StatusCode::NOT_FOUND, correlation),
+        Err(e) => error(dossiers::status(e), correlation),
     }
 }
 

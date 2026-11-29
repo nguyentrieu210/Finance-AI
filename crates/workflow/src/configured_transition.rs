@@ -1,5 +1,5 @@
 //! Company configuration can restrict existing state transitions, never bypass them.
-use crate::{transition, Command, Guards, State};
+use crate::{Command, Guards, State, transition};
 use finance_shared::ids::CompanyScope;
 
 pub struct Restriction<'a> {
@@ -52,9 +52,18 @@ mod tests {
             snapshot_current: true,
             ..Default::default()
         };
-        assert_eq!(propose(scope, &policy, State::Reviewable, Command::Ready, &guards), None);
+        assert_eq!(
+            propose(scope, &policy, State::Reviewable, Command::Ready, &guards),
+            None
+        );
         guards.reserved = true;
-        assert_eq!(propose(scope, &policy, State::Reviewable, Command::Ready, &guards), Some(State::Ready));
-        assert_eq!(propose(scope, &policy, State::Draft, Command::Ready, &guards), None);
+        assert_eq!(
+            propose(scope, &policy, State::Reviewable, Command::Ready, &guards),
+            Some(State::Ready)
+        );
+        assert_eq!(
+            propose(scope, &policy, State::Draft, Command::Ready, &guards),
+            None
+        );
     }
 }

@@ -1,5 +1,5 @@
 import {useState,useRef} from 'react';
-import {PolicyDiff} from './PolicyDiff';
+import {PolicyDiff} from './PolicyDiffPanel';
 import {PolicyImpact} from './PolicyImpact';
 import {PolicyProposals} from './PolicyProposals';
 import {api,errorMessage,isUuid,key,kinds,type Config,type Gate,type ResourceKind} from '../financial/financeClient';

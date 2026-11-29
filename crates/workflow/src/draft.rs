@@ -70,14 +70,20 @@ pub async fn create(
     id: Uuid,
     revision_id: Uuid,
 ) -> Result<Draft, Error> {
-    create_typed(pool,proof,key,kind,id,revision_id,None).await
+    create_typed(pool, proof, key, kind, id, revision_id, None).await
 }
 
 pub async fn create_typed(
-    pool:&PgPool, proof:&AuthenticatedCommand, key:&IdempotencyKey, kind:Kind,
-    id:Uuid, revision_id:Uuid, type_id:Option<Uuid>,
-) -> Result<Draft,Error> {
-    if type_id.is_some_and(|v|v.is_nil()) || id.is_nil()
+    pool: &PgPool,
+    proof: &AuthenticatedCommand,
+    key: &IdempotencyKey,
+    kind: Kind,
+    id: Uuid,
+    revision_id: Uuid,
+    type_id: Option<Uuid>,
+) -> Result<Draft, Error> {
+    if type_id.is_some_and(|v| v.is_nil())
+        || id.is_nil()
         || revision_id.is_nil()
         || id == revision_id
         || proof.context().expected_version.is_some()
@@ -98,8 +104,18 @@ pub async fn create_typed(
         .map_err(grant_error)?;
     recheck_authenticated(&mut tx, Some(proof)).await?;
     let hash = match type_id {
-        None=>Sha256::digest(format!("finance.createDossier/v1/{t}/{c}/{}",kind.as_str()).as_bytes()).to_vec(),
-        Some(i)=>Sha256::digest(format!("finance.createDossier/type/v1/{t}/{c}/{}/{i}",kind.as_str()).as_bytes()).to_vec(),
+        None => {
+            Sha256::digest(format!("finance.createDossier/v1/{t}/{c}/{}", kind.as_str()).as_bytes())
+                .to_vec()
+        }
+        Some(i) => Sha256::digest(
+            format!(
+                "finance.createDossier/type/v1/{t}/{c}/{}/{i}",
+                kind.as_str()
+            )
+            .as_bytes(),
+        )
+        .to_vec(),
     };
     let prior: Option<(Vec<u8>, Uuid)> = sqlx::query_as("SELECT request_hash,result_id FROM finance.idempotency_record WHERE tenant_id=$1 AND company_id=$2 AND actor_id=$3 AND operation_id='prototype.createDossier' AND key=$4")
         .bind(t).bind(c).bind(a).bind(key.as_str()).fetch_optional(&mut *tx).await?;

@@ -72,8 +72,11 @@ pub(crate) fn plan<'a>(
         return Err("NESTED_TABLE");
     }
     let reserved: BTreeSet<&str> = fields.iter().filter_map(|f| f["key"].as_str()).collect();
-    let decimal: BTreeSet<&str> = fields.iter().filter(|f| f["type"] == "decimal")
-        .filter_map(|f| f["key"].as_str()).collect();
+    let decimal: BTreeSet<&str> = fields
+        .iter()
+        .filter(|f| f["type"] == "decimal")
+        .filter_map(|f| f["key"].as_str())
+        .collect();
     let mut available = decimal.clone();
     let mut formulas = Vec::new();
     for calc in calculations {
@@ -103,7 +106,10 @@ pub(crate) fn plan<'a>(
 
 pub fn preview(input: &Request) -> Result<Preview, &'static str> {
     if input.rows.len() > 5000
-        || serde_json::to_vec(&input.rows).map_err(|_| "INVALID_ROWS")?.len() > 262144
+        || serde_json::to_vec(&input.rows)
+            .map_err(|_| "INVALID_ROWS")?
+            .len()
+            > 262144
     {
         return Err("LIMIT");
     }
@@ -111,7 +117,12 @@ pub fn preview(input: &Request) -> Result<Preview, &'static str> {
     let compiled: Schema = schema::compile(&schema_bytes).map_err(|_| "INVALID_SCHEMA")?;
     table::validate_rows(&compiled, &input.rows, input.min_rows, input.max_rows)
         .map_err(|_| "INVALID_ROWS")?;
-    calculate(&input.schema, &input.rows, &input.calculations, &input.totals)
+    calculate(
+        &input.schema,
+        &input.rows,
+        &input.calculations,
+        &input.totals,
+    )
 }
 
 /// Caller must validate row structure against the pinned schema first.
@@ -133,22 +144,35 @@ pub(crate) fn calculate(
         for (key, value) in &row.values {
             if decimal.contains(key.as_str()) {
                 let raw = value.as_str().ok_or("INVALID_DECIMAL")?;
-                values.insert(key.clone(), Amount::parse(raw).map_err(|_| "INVALID_DECIMAL")?);
+                values.insert(
+                    key.clone(),
+                    Amount::parse(raw).map_err(|_| "INVALID_DECIMAL")?,
+                );
             }
         }
         let calculated = formula::evaluate(&values, &BTreeMap::new(), &formulas)
             .map_err(|_| "CALCULATION_FAILED")?;
         for (name, total) in &mut totals {
-            let value = calculated.get(name).or_else(|| values.get(name)).ok_or("MISSING_TOTAL_VALUE")?;
+            let value = calculated
+                .get(name)
+                .or_else(|| values.get(name))
+                .ok_or("MISSING_TOTAL_VALUE")?;
             *total = total.checked_add(*value).map_err(|_| "OVERFLOW")?;
         }
-        rows.push(ComputedRow { id: row.id, calculated });
+        rows.push(ComputedRow {
+            id: row.id,
+            calculated,
+        });
     }
     // No rows is not a verified zero when totals were requested.
     if rows.is_empty() && !totals.is_empty() {
         return Err("MISSING_TOTAL_VALUE");
     }
-    Ok(Preview { preview_only: true, rows, totals })
+    Ok(Preview {
+        preview_only: true,
+        rows,
+        totals,
+    })
 }
 
 #[cfg(test)]
@@ -175,7 +199,10 @@ mod tests {
         let result = preview(&req).unwrap();
         assert!(result.preview_only);
         assert_eq!(result.rows.len(), 7);
-        assert_eq!(result.rows[6].calculated["amount"], Amount::parse("60").unwrap());
+        assert_eq!(
+            result.rows[6].calculated["amount"],
+            Amount::parse("60").unwrap()
+        );
         assert_eq!(result.totals["amount"], Amount::parse("420").unwrap());
     }
 
@@ -196,11 +223,14 @@ mod tests {
     fn rejects_forward_refs_and_precision_loss() {
         let mut req = request();
         req.calculations[0].expression = Operation::Multiply {
-            left: "amount".into(), right: "quantity".into()
+            left: "amount".into(),
+            right: "quantity".into(),
         };
         assert_eq!(preview(&req).unwrap_err(), "UNKNOWN_OR_FORWARD_REFERENCE");
         let mut req = request();
-        req.rows[0].values.insert("quantity".into(), json!("0.00000001"));
+        req.rows[0]
+            .values
+            .insert("quantity".into(), json!("0.00000001"));
         req.rows[0].values.insert("unit_price".into(), json!("0.1"));
         assert_eq!(preview(&req).unwrap_err(), "CALCULATION_FAILED");
     }

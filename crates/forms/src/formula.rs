@@ -35,7 +35,10 @@ fn key_valid(key: &str) -> bool {
 fn multiply(a: Amount, b: Amount) -> Result<Amount, Error> {
     let a = a.decimal();
     let b = b.decimal();
-    let mut units = a.mantissa().checked_mul(b.mantissa()).ok_or(Error::Overflow)?;
+    let mut units = a
+        .mantissa()
+        .checked_mul(b.mantissa())
+        .ok_or(Error::Overflow)?;
     let mut scale = a.scale() + b.scale();
     while scale > 0 && units % 10 == 0 {
         units /= 10;
@@ -50,7 +53,12 @@ fn multiply(a: Amount, b: Amount) -> Result<Amount, Error> {
     let value = if scale == 0 {
         format!("{sign}{abs}")
     } else {
-        format!("{sign}{}.{:0width$}", abs / factor, abs % factor, width = scale as usize)
+        format!(
+            "{sign}{}.{:0width$}",
+            abs / factor,
+            abs % factor,
+            width = scale as usize
+        )
     };
     Amount::parse(&value).map_err(|_| Error::Overflow)
 }
@@ -62,8 +70,13 @@ pub fn evaluate(
     columns: &BTreeMap<String, Vec<Option<Amount>>>,
     formulas: &[Formula<'_>],
 ) -> Result<BTreeMap<String, Amount>, Error> {
-    if inputs.len() > 256 || columns.len() > 256 || formulas.len() > 256
-        || inputs.keys().chain(columns.keys()).any(|key| !key_valid(key))
+    if inputs.len() > 256
+        || columns.len() > 256
+        || formulas.len() > 256
+        || inputs
+            .keys()
+            .chain(columns.keys())
+            .any(|key| !key_valid(key))
         || columns.values().any(|column| column.len() > 5000)
     {
         return Err(Error::Invalid);
@@ -79,8 +92,12 @@ pub fn evaluate(
         }
         let read = |key: &str| values.get(key).copied().ok_or(Error::Missing);
         let result = match formula.expression {
-            Expression::Add(a, b) => read(a)?.checked_add(read(b)?).map_err(|_| Error::Overflow)?,
-            Expression::Subtract(a, b) => read(a)?.checked_sub(read(b)?).map_err(|_| Error::Overflow)?,
+            Expression::Add(a, b) => read(a)?
+                .checked_add(read(b)?)
+                .map_err(|_| Error::Overflow)?,
+            Expression::Subtract(a, b) => read(a)?
+                .checked_sub(read(b)?)
+                .map_err(|_| Error::Overflow)?,
             Expression::Multiply(a, b) => multiply(read(a)?, read(b)?)?,
             Expression::Sum(key) => {
                 let column = columns.get(key).ok_or(Error::Missing)?;
@@ -112,12 +129,24 @@ mod tests {
         let inputs = BTreeMap::from([("advance".to_owned(), n)]);
         let mut columns = BTreeMap::from([("expenses".to_owned(), vec![Some(n); 7])]);
         let formulas = [
-            Formula { target: "total", expression: Expression::Sum("expenses") },
-            Formula { target: "difference", expression: Expression::Subtract("total", "advance") },
+            Formula {
+                target: "total",
+                expression: Expression::Sum("expenses"),
+            },
+            Formula {
+                target: "difference",
+                expression: Expression::Subtract("total", "advance"),
+            },
         ];
-        assert_eq!(evaluate(&inputs, &columns, &formulas).unwrap()["difference"], Amount::parse("60").unwrap());
+        assert_eq!(
+            evaluate(&inputs, &columns, &formulas).unwrap()["difference"],
+            Amount::parse("60").unwrap()
+        );
         columns.get_mut("expenses").unwrap()[6] = None;
         assert_eq!(evaluate(&inputs, &columns, &formulas), Err(Error::Missing));
-        assert_eq!(evaluate(&inputs, &columns, &[formulas[1], formulas[0]]), Err(Error::Missing));
+        assert_eq!(
+            evaluate(&inputs, &columns, &[formulas[1], formulas[0]]),
+            Err(Error::Missing)
+        );
     }
 }

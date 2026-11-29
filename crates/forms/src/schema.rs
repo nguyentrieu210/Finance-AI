@@ -119,18 +119,30 @@ fn typed(field: &Field, value: &Value) -> bool {
             let (Some(spec), Some(schema)) = (&field.table, &field.row_schema) else {
                 return false;
             };
-            let Some(rows) = value.as_array() else { return false; };
+            let Some(rows) = value.as_array() else {
+                return false;
+            };
             if rows.len() < spec.min_rows || rows.len() > spec.max_rows {
                 return false;
             }
             let Ok(parsed) = serde_json::from_value::<Vec<crate::table::Row>>(value.clone()) else {
                 return false;
             };
-            if rows.iter().zip(&parsed).any(|(raw, row)| raw["id"].as_str() != Some(row.id.to_string().as_str())) {
+            if rows
+                .iter()
+                .zip(&parsed)
+                .any(|(raw, row)| raw["id"].as_str() != Some(row.id.to_string().as_str()))
+            {
                 return false;
             }
             crate::table::validate_rows(schema, &parsed, spec.min_rows, spec.max_rows).is_ok()
-                && crate::table_preview::calculate(&spec.row_schema, &parsed, &spec.calculations, &spec.totals).is_ok()
+                && crate::table_preview::calculate(
+                    &spec.row_schema,
+                    &parsed,
+                    &spec.calculations,
+                    &spec.totals,
+                )
+                .is_ok()
         }
         Type::Boolean => value.is_boolean(),
         Type::Enum => value.as_str().is_some_and(|s| {
@@ -163,10 +175,14 @@ fn compile_level(bytes: &[u8], allow_table: bool) -> Result<Schema, Error> {
     let mut occupied = BTreeSet::new();
     for mut field in raw.fields {
         match (&field.ty, &field.table) {
-            (Type::Table, Some(spec)) if allow_table
-                && spec.max_rows > 0 && spec.max_rows <= 5000
-                && spec.min_rows <= spec.max_rows => {
-                let bytes = serde_json::to_vec(&spec.row_schema).map_err(|_| Error::InvalidSchema)?;
+            (Type::Table, Some(spec))
+                if allow_table
+                    && spec.max_rows > 0
+                    && spec.max_rows <= 5000
+                    && spec.min_rows <= spec.max_rows =>
+            {
+                let bytes =
+                    serde_json::to_vec(&spec.row_schema).map_err(|_| Error::InvalidSchema)?;
                 field.row_schema = Some(Box::new(compile_level(&bytes, false)?));
                 crate::table_preview::plan(&spec.row_schema, &spec.calculations, &spec.totals)
                     .map_err(|_| Error::InvalidSchema)?;
@@ -247,7 +263,10 @@ fn compile_level(bytes: &[u8], allow_table: bool) -> Result<Schema, Error> {
 impl Schema {
     /// Recalculate from immutable schema and declared inputs; derived outputs
     /// are not accepted as declarations or treated as verified financial facts.
-    pub fn computed_tables(&self, values: &BTreeMap<String, Value>) -> Result<BTreeMap<String, crate::table_preview::Preview>, Error> {
+    pub fn computed_tables(
+        &self,
+        values: &BTreeMap<String, Value>,
+    ) -> Result<BTreeMap<String, crate::table_preview::Preview>, Error> {
         self.validate(values)?;
         let mut computed = BTreeMap::new();
         for key in &self.order {
@@ -255,8 +274,13 @@ impl Schema {
             if let (Some(spec), Some(value)) = (&field.table, values.get(key)) {
                 let rows = serde_json::from_value::<Vec<crate::table::Row>>(value.clone())
                     .map_err(|_| Error::InvalidType)?;
-                let preview = crate::table_preview::calculate(&spec.row_schema, &rows, &spec.calculations, &spec.totals)
-                    .map_err(|_| Error::InvalidType)?;
+                let preview = crate::table_preview::calculate(
+                    &spec.row_schema,
+                    &rows,
+                    &spec.calculations,
+                    &spec.totals,
+                )
+                .map_err(|_| Error::InvalidType)?;
                 computed.insert(key.clone(), preview);
             }
         }
@@ -531,23 +555,29 @@ mod table_schema_tests {
         let mut values = BTreeMap::from([("expenses".into(), json!([row()]))]);
         assert!(schema.validate(&values).is_ok());
         assert!(schema.inspect(&values).valid);
-        values.insert("expenses".into(),json!([row(),row()]));
-        assert_eq!(schema.validate(&values),Err(Error::InvalidType));
-        values.insert("expenses".into(),json!([]));
+        values.insert("expenses".into(), json!([row(), row()]));
+        assert_eq!(schema.validate(&values), Err(Error::InvalidType));
+        values.insert("expenses".into(), json!([]));
         assert!(!schema.inspect(&values).valid);
         let mut bad = row();
         bad["values"]["extra"] = json!("untrusted");
-        values.insert("expenses".into(),json!([bad]));
+        values.insert("expenses".into(), json!([bad]));
         assert!(!schema.inspect(&values).valid);
     }
     #[test]
     fn nested_table_and_invalid_bounds_are_rejected() {
         let mut def = definition();
         def["fields"][0]["table"]["row_schema"] = definition();
-        assert!(matches!(compile(&serde_json::to_vec(&def).unwrap()),Err(Error::InvalidSchema)));
+        assert!(matches!(
+            compile(&serde_json::to_vec(&def).unwrap()),
+            Err(Error::InvalidSchema)
+        ));
         let mut def = definition();
         def["fields"][0]["table"]["max_rows"] = json!(0);
-        assert!(matches!(compile(&serde_json::to_vec(&def).unwrap()),Err(Error::InvalidSchema)));
+        assert!(matches!(
+            compile(&serde_json::to_vec(&def).unwrap()),
+            Err(Error::InvalidSchema)
+        ));
     }
 }
 
@@ -569,19 +599,28 @@ mod pinned_formula_tests {
     fn pinned_form_calculates_all_rows_and_rejects_injected_outputs() {
         let schema = compile(&serde_json::to_vec(&definition()).unwrap()).unwrap();
         let rows: Vec<_> = (1..=7).map(|i|json!({"id":uuid::Uuid::from_u128(i),"values":{"quantity":"3","unit_price":"20"}})).collect();
-        let mut values = BTreeMap::from([("lines".into(),json!(rows))]);
+        let mut values = BTreeMap::from([("lines".into(), json!(rows))]);
         assert!(schema.inspect(&values).valid);
-        assert_eq!(schema.computed_tables(&values).unwrap()["lines"].totals["amount"],Amount::parse("420").unwrap());
-        values.get_mut("lines").unwrap()[0]["values"]["amount"]=json!("999");
+        assert_eq!(
+            schema.computed_tables(&values).unwrap()["lines"].totals["amount"],
+            Amount::parse("420").unwrap()
+        );
+        values.get_mut("lines").unwrap()[0]["values"]["amount"] = json!("999");
         assert!(!schema.inspect(&values).valid);
     }
     #[test]
     fn schema_rejects_forward_refs_and_values_reject_precision_loss() {
         let mut invalid = definition();
-        invalid["fields"][0]["table"]["calculations"][0]["expression"]["left"]=json!("amount");
-        assert!(matches!(compile(&serde_json::to_vec(&invalid).unwrap()),Err(Error::InvalidSchema)));
+        invalid["fields"][0]["table"]["calculations"][0]["expression"]["left"] = json!("amount");
+        assert!(matches!(
+            compile(&serde_json::to_vec(&invalid).unwrap()),
+            Err(Error::InvalidSchema)
+        ));
         let schema = compile(&serde_json::to_vec(&definition()).unwrap()).unwrap();
-        let values = BTreeMap::from([("lines".into(),json!([{"id":"00000000-0000-0000-0000-000000000001","values":{"quantity":"0.00000001","unit_price":"0.1"}}]))]);
+        let values = BTreeMap::from([(
+            "lines".into(),
+            json!([{"id":"00000000-0000-0000-0000-000000000001","values":{"quantity":"0.00000001","unit_price":"0.1"}}]),
+        )]);
         assert!(!schema.inspect(&values).valid);
     }
 }

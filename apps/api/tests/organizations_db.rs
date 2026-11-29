@@ -2035,15 +2035,24 @@ async fn scoped_organization_http_real_database() {
         .unwrap();
     assert_eq!(replay.status(), StatusCode::CREATED);
     let replay_body = to_bytes(replay.into_body(), 1024 * 1024).await.unwrap();
-    assert_eq!(serde_json::from_slice::<Value>(&replay_body).unwrap(), left.1);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&replay_body).unwrap(),
+        left.1
+    );
     let spoof = session_create(
         Some(&requester),
         json!({"kind":"PAYMENT","company_id":id(11)}),
-    ).await.unwrap();
+    )
+    .await
+    .unwrap();
     assert_eq!(spoof.status(), StatusCode::BAD_REQUEST);
-    let anonymous = session_create(None, json!({"kind":"PAYMENT"})).await.unwrap();
+    let anonymous = session_create(None, json!({"kind":"PAYMENT"}))
+        .await
+        .unwrap();
     assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
-    let denied = session_create(Some(&auditor), json!({"kind":"PAYMENT"})).await.unwrap();
+    let denied = session_create(Some(&auditor), json!({"kind":"PAYMENT"}))
+        .await
+        .unwrap();
     assert_eq!(denied.status(), StatusCode::FORBIDDEN);
     let dossier_uri = format!("/v1/dossiers/{}", left.1["id"].as_str().unwrap());
     assert_eq!(

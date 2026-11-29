@@ -181,7 +181,17 @@ pub(super) async fn create_for_session(
         DossierKind::Advance => Kind::Advance,
         DossierKind::Settlement => Kind::Settlement,
     };
-    match draft::create_typed(&state.runtime, &proof, &key, kind, random_id(), random_id(),body.type_id).await {
+    match draft::create_typed(
+        &state.runtime,
+        &proof,
+        &key,
+        kind,
+        random_id(),
+        random_id(),
+        body.type_id,
+    )
+    .await
+    {
         Ok(d) => receipt(d, StatusCode::CREATED),
         Err(e) => error(status(e), correlation),
     }

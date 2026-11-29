@@ -447,7 +447,22 @@ pub(super) async fn save_revision_values(
         values: &body.values,
     };
     match repository::save_values(&state.runtime, &proof, &key, input).await {
-        Ok(saved) => private_json(saved),
+        Ok(saved) => {
+            let Ok(version) = Version::try_from(saved.dossier_version) else {
+                return error(StatusCode::SERVICE_UNAVAILABLE, correlation);
+            };
+            let token = VersionToken {
+                target: VersionTarget::Dossier,
+                resource_id: ResourceId::try_from(dossier).expect("validated dossier"),
+                version,
+            };
+            let mut response = private_json(saved);
+            response.headers_mut().insert(
+                "finance-version",
+                HeaderValue::from_str(&token.to_string()).expect("canonical version"),
+            );
+            response
+        }
         Err(e) => error(dossiers::status(e), correlation),
     }
 }

@@ -529,11 +529,23 @@ pub async fn snapshot_history(
 
 /// Server-owned baseline for authoring; never inferred from client input.
 pub fn designer_baseline() -> Vec<Transition> {
-    expected_edges().into_iter().map(|(command,from,to,role)| {
-        let guard_refs=required_guards(&command,&from,&to,&role)
-            .expect("registered transition").iter().map(|g|(*g).to_owned()).collect();
-        Transition{command,from,to,role,guard_refs}
-    }).collect()
+    expected_edges()
+        .into_iter()
+        .map(|(command, from, to, role)| {
+            let guard_refs = required_guards(&command, &from, &to, &role)
+                .expect("registered transition")
+                .iter()
+                .map(|g| (*g).to_owned())
+                .collect();
+            Transition {
+                command,
+                from,
+                to,
+                role,
+                guard_refs,
+            }
+        })
+        .collect()
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -559,18 +571,26 @@ pub async fn designer_version(
     if workflow.is_nil() || version.is_some_and(|v| !(1..=9_007_199_254_740_991).contains(&v)) {
         return Err(Error::InvalidInput);
     }
-    let (t,c,_)=binding(proof)?;
-    let mut tx=scoped_transaction(pool,proof.context()).await?;
-    require_role(&mut tx,proof.context(),Role::PolicyAdmin).await.map_err(grant)?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
-    let row=sqlx::query_as::<_,DesignerVersion>(
+    let (t, c, _) = binding(proof)?;
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    require_role(&mut tx, proof.context(), Role::PolicyAdmin)
+        .await
+        .map_err(grant)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let row = sqlx::query_as::<_, DesignerVersion>(
         "SELECT id,workflow_id,policy_id,name,version,state,definition,
          encode(sha256(convert_to(definition::text,'UTF8')),'hex') AS hash
          FROM finance.workflow_version WHERE tenant_id=$1 AND company_id=$2
          AND workflow_id=$3 AND ($4::bigint IS NULL OR version=$4)
-         ORDER BY version DESC LIMIT 1"
-    ).bind(t).bind(c).bind(workflow).bind(version).fetch_optional(&mut *tx).await?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
+         ORDER BY version DESC LIMIT 1",
+    )
+    .bind(t)
+    .bind(c)
+    .bind(workflow)
+    .bind(version)
+    .fetch_optional(&mut *tx)
+    .await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
     tx.commit().await?;
     Ok(row)
 }
@@ -580,10 +600,12 @@ pub async fn designer_defaults(
     proof: &AuthenticatedCommand,
 ) -> Result<Vec<Transition>, Error> {
     binding(proof)?;
-    let mut tx=scoped_transaction(pool,proof.context()).await?;
-    require_role(&mut tx,proof.context(),Role::PolicyAdmin).await.map_err(grant)?;
-    recheck_authenticated(&mut tx,Some(proof)).await?;
-    let result=designer_baseline();
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    require_role(&mut tx, proof.context(), Role::PolicyAdmin)
+        .await
+        .map_err(grant)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let result = designer_baseline();
     tx.commit().await?;
     Ok(result)
 }
@@ -593,15 +615,19 @@ mod designer_tests {
     use super::*;
     #[test]
     fn baseline_is_complete_and_cannot_remove_core_guards() {
-        let mut edges=designer_baseline();
-        assert_eq!(edges.len(),11);
-        assert!(compile_definition(&edges,1).is_ok());
-        let ready=edges.iter_mut().find(|e|e.command=="READY").unwrap();
-        ready.guard_refs.retain(|g|g!="reserved");
-        assert!(compile_definition(&edges,1).is_err());
-        let mut edges=designer_baseline();
-        edges[0].to="ACCEPTED".into();
-        assert!(compile_definition(&edges,1).is_err());
+        let mut edges = designer_baseline();
+        assert_eq!(edges.len(), 11);
+        assert!(compile_definition(&edges, 1).is_ok());
+        let ready = edges.iter_mut().find(|e| e.command == "READY").unwrap();
+        ready.guard_refs.retain(|g| g != "reserved");
+        assert!(compile_definition(&edges, 1).is_err());
+        let mut edges = designer_baseline();
+        edges
+            .iter_mut()
+            .find(|e| e.command == "PROCESS")
+            .unwrap()
+            .to = "ACCEPTED".into();
+        assert!(compile_definition(&edges, 1).is_err());
     }
 }
 

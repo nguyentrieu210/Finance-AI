@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+finance-financial = { path = "../financial" }
 chrono.workspace = true
 finance-core = { path = "../core" }
 finance-documents = { path = "../documents" }
@@ -19,7 +20,6 @@ uuid.workspace = true
 finance-shared = { path = "../shared" }
 
 [dev-dependencies]
-finance-financial = { path = "../financial" }
 finance-integration = { path = "../integration" }
 finance-rule-engine = { path = "../rule-engine" }
 finance-validation = { path = "../validation" }

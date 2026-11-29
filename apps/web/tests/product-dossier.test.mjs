@@ -109,10 +109,10 @@ test('export runtime seals template sets and rejects incomplete multi-template r
  assert.match(migration,/'template_plan',template_plan/);
  assert.match(migration,/runtime_export_additional_templates/);
  assert.match(migration,/incomplete template set receipt/);
- assert.match(worker,/extra.len\(\)!=expected_additional/);
+ assert.match(worker,/extra.len\(\)\s*!=\s*expected_additional/);
  assert.match(adapter,/receive_bundle_frame/);
  assert.match(adapter,/bundle-manifest.json/);
- assert.match(exportRepo,/template_ids.len\(\)>32/);
+ assert.match(exportRepo,/template_ids.len\(\)\s*>\s*32/);
 });
 
 test('workflow designer uses server baseline, exact versions and authenticated draft revision',async()=>{
@@ -125,7 +125,7 @@ test('workflow designer uses server baseline, exact versions and authenticated d
  assert.ok(!re.test('/product-api/workflows/'+id+'/publish'));
  assert.match(ui,/If-Finance-Version/);
  assert.match(ui,/Idempotency-Key/);
- assert.match(repository,/expected_edges\(\).into_iter\(\)/);
+ assert.match(repository,/expected_edges\(\)\s*\.into_iter\(\)/);
  assert.match(repository,/designer_version/);
  assert.match(repository,/baseline_is_complete_and_cannot_remove_core_guards/);
 });
@@ -139,9 +139,9 @@ test('approval chain configuration uses scoped directory and preserves independe
  assert.match(ui,/moveStage/);
  assert.match(migration,/workflow pin required/);
  assert.match(migration,/m.role='POLICY_ADMIN'/);
- assert.match(engine,/value.currency!=min.currency/);
- assert.match(engine,/candidate.actor==owner/);
- assert.match(engine,/receipt.binding!=binding/);
+ assert.match(engine,/value\.currency\s*!=\s*min\.currency/);
+ assert.match(engine,/candidate\.actor\s*==\s*owner/);
+ assert.match(engine,/receipt\.binding\s*!=\s*binding/);
  assert.match(engine,/candidate.scoped_approval_grant/);
 });
 
@@ -202,10 +202,10 @@ test('financial calculation preview is authenticated and separated from ledger e
  const repository=await readFile(new URL('../../../crates/workflow/src/dossier_type_repository.rs',import.meta.url),'utf8');
  const ui=await readFile(new URL('../src/product/FinancialPreview.tsx',import.meta.url),'utf8');
  const gateway=await readFile(new URL('../../../deploy/finance-pilot/organization-gateway.conf',import.meta.url),'utf8');
- assert.match(engine,/remaining_if_applied:sub\(outstanding,applied\)/);
- assert.match(engine,/mode==SettlementMode::Full && r.selected!=open/);
+ assert.match(engine,/remaining_if_applied:\s*sub\(outstanding,\s*applied\)/);
+ assert.match(engine,/mode\s*==\s*SettlementMode::Full\s*&&\s*r\.selected\s*!=\s*open/);
  assert.match(engine,/ranges.windows\(2\)/);
- assert.match(engine,/preview_only:true,verified:false/);
+ assert.match(engine,/preview_only:\s*true,\s*verified:\s*false/);
  assert.match(engine,/supplier_caps_do_not_double_spend/);
  assert.match(repository,/financial_preview[\s\S]*?Role::Requester/);
  assert.match(ui,/data.verified!==false/);
@@ -241,7 +241,7 @@ test('office renderer expands declared tables using pinned formula engine and la
  assert.match(tables,/compiled.computed_tables\(&declared\)/);
  assert.match(tables,/row\._status/);
  assert.match(tables,/total_status/);
- assert.match(tables,/move_row\(row,r,shifted/);
+ assert.match(tables,/move_row\(row,\s*r,\s*shifted/);
  assert.match(tables,/numeric_safe/);
  assert.match(tables,/worksheet_shifts_total_and_merges/);
 });

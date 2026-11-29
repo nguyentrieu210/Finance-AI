@@ -2522,28 +2522,106 @@ export interface components {
             reason: string;
             evidence_ids: string[];
         };
+        DynamicFormScalar: string | boolean | {
+            amount: string;
+            currency: string;
+        };
+        DynamicFormRow: {
+            /** Format: uuid */
+            id: string;
+            values: {
+                [key: string]: components["schemas"]["DynamicFormScalar"];
+            };
+        };
+        DynamicFormValues: {
+            [key: string]: components["schemas"]["DynamicFormScalar"] | components["schemas"]["DynamicFormRow"][];
+        };
+        DynamicFormCompiledField: {
+            key: string;
+            label?: string | null;
+            /** @enum {string} */
+            type: "text" | "decimal" | "money" | "date" | "boolean" | "enum" | "table";
+            required: boolean;
+            required_when_visible: boolean;
+            visible_if?: {
+                field: string;
+                equals: components["schemas"]["DynamicFormScalar"];
+            } | null;
+            options?: string[] | null;
+            source_path?: string | null;
+            layout?: {
+                row: number;
+                column: number;
+                width: number;
+            } | null;
+            table?: components["schemas"]["DynamicFormTableDefinition"];
+        };
+        DynamicFormSchema: {
+            version: number;
+            fields: components["schemas"]["DynamicFormCompiledField"][];
+        };
+        DynamicFormTableDefinition: {
+            row_schema: components["schemas"]["DynamicFormSchema"];
+            min_rows: number;
+            max_rows: number;
+            calculations?: {
+                target: string;
+                expression: {
+                    /** @enum {string} */
+                    op: "add" | "subtract" | "multiply";
+                    left: string;
+                    right: string;
+                };
+            }[];
+            totals?: string[];
+        };
+        DynamicFormValidation: {
+            valid: boolean;
+            fields: {
+                key: string;
+                visible: boolean;
+                required: boolean;
+                issue: string | null;
+            }[];
+            unknown_fields: string[];
+        };
+        DynamicFormComputedTable: {
+            /** @constant */
+            preview_only: true;
+            rows: {
+                /** Format: uuid */
+                id: string;
+                calculated: {
+                    [key: string]: string;
+                };
+            }[];
+            totals: {
+                [key: string]: string;
+            };
+        };
+        DynamicFormDesignerPreview: {
+            schema: components["schemas"]["DynamicFormSchema"];
+            validation: components["schemas"]["DynamicFormValidation"];
+        };
+        DynamicFormExactVersion: {
+            /** Format: uuid */
+            row_id: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            policy_id: string;
+            version: number;
+            name: string;
+            state: string;
+            schema_hash: string;
+            schema: components["schemas"]["DynamicFormSchema"];
+        };
         FormField: {
             path: string;
             label: string;
             /** @enum {string} */
             type: "text" | "date" | "decimal" | "money" | "boolean" | "enum" | "table";
-            table?: {
-                row_schema: {
-                    [key: string]: unknown;
-                };
-                min_rows: number;
-                max_rows: number;
-                calculations?: {
-                    target: string;
-                    expression: {
-                        /** @enum {string} */
-                        op: "add" | "subtract" | "multiply";
-                        left: string;
-                        right: string;
-                    };
-                }[];
-                totals?: string[];
-            };
+            table?: components["schemas"]["DynamicFormTableDefinition"];
             required: boolean;
             source_path?: string;
             options?: string[];
@@ -2692,9 +2770,7 @@ export interface operations {
             content: {
                 "application/json": {
                     fields: components["schemas"]["FormField"][];
-                    values: {
-                        [key: string]: unknown;
-                    };
+                    values: components["schemas"]["DynamicFormValues"];
                 };
             };
         };
@@ -2705,9 +2781,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["DynamicFormDesignerPreview"];
                 };
             };
             /** @description Invalid schema */
@@ -2758,9 +2832,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["DynamicFormExactVersion"];
                 };
             };
             /** @description Unauthenticated */
@@ -3067,9 +3139,7 @@ export interface operations {
                         /** Format: uuid */
                         form_version_id: string;
                         schema_hash: string;
-                        schema: {
-                            [key: string]: unknown;
-                        };
+                        schema: components["schemas"]["DynamicFormSchema"];
                         origin: string;
                         bound_on: string;
                         policy_current: boolean;
@@ -3128,9 +3198,7 @@ export interface operations {
                     /** Format: uuid */
                     revision_id: string;
                     schema_hash: string;
-                    values: {
-                        [key: string]: unknown;
-                    };
+                    values: components["schemas"]["DynamicFormValues"];
                 };
             };
         };
@@ -3145,14 +3213,12 @@ export interface operations {
                         /** Format: uuid */
                         revision_id: string;
                         schema_hash: string;
-                        preview_only: boolean;
-                        validation: {
-                            valid: boolean;
-                            fields: {
-                                key: string;
-                                issue: string | null;
-                            }[];
-                        };
+                        /** @constant */
+                        preview_only: true;
+                        validation: components["schemas"]["DynamicFormValidation"];
+                        computed_tables: {
+                            [key: string]: components["schemas"]["DynamicFormComputedTable"];
+                        } | null;
                     };
                 };
             };
@@ -3211,9 +3277,7 @@ export interface operations {
                     /** Format: uuid */
                     revision_id: string;
                     schema_hash: string;
-                    values: {
-                        [key: string]: unknown;
-                    };
+                    values: components["schemas"]["DynamicFormValues"];
                 };
             };
         };
@@ -3221,6 +3285,7 @@ export interface operations {
             /** @description Scoped result */
             200: {
                 headers: {
+                    "Finance-Version": string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -3232,9 +3297,7 @@ export interface operations {
                         dossier_version: number;
                         schema_hash: string;
                         values_hash: string;
-                        values_json: {
-                            [key: string]: unknown;
-                        };
+                        values_json: components["schemas"]["DynamicFormValues"];
                     } | null;
                 };
             };
@@ -3301,9 +3364,7 @@ export interface operations {
                         dossier_version: number;
                         schema_hash: string;
                         values_hash: string;
-                        values_json: {
-                            [key: string]: unknown;
-                        };
+                        values_json: components["schemas"]["DynamicFormValues"];
                     } | null;
                 };
             };
@@ -6869,6 +6930,7 @@ export interface operations {
                 "application/json": {
                     /** Format: uuid */
                     snapshot_id: string;
+                    /** @description Ordered sealed template set, or its primary ID as a compatibility shorthand for the complete set. */
                     template_ids: string[];
                 };
             };

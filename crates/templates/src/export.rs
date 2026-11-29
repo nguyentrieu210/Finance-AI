@@ -104,9 +104,14 @@ pub async fn request(
     if dossier.is_nil()
         || snapshot.is_nil()
         || package.is_nil()
-        || template_ids.is_empty() || template_ids.len()>32
+        || template_ids.is_empty()
+        || template_ids.len() > 32
         || template_ids.iter().any(Uuid::is_nil)
-        || template_ids.iter().collect::<std::collections::BTreeSet<_>>().len()!=template_ids.len()
+        || template_ids
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            != template_ids.len()
     {
         return Err(Error::InvalidInput);
     }
@@ -128,14 +133,17 @@ pub async fn request(
         .execute(&mut *tx)
         .await?;
     // Preserve the historical idempotency key for a primary-only request.
-    let digest = if template_ids.len()==1 {
-        hash_request(dossier,snapshot,template,version)
+    let digest = if template_ids.len() == 1 {
+        hash_request(dossier, snapshot, template, version)
     } else {
-        let mut hash=Sha256::new();
+        let mut hash = Sha256::new();
         hash.update(b"finance.export.bundle.request/v1");
-        hash.update(dossier.as_bytes()); hash.update(snapshot.as_bytes());
+        hash.update(dossier.as_bytes());
+        hash.update(snapshot.as_bytes());
         hash.update(version.to_be_bytes());
-        for id in template_ids {hash.update(id.as_bytes());}
+        for id in template_ids {
+            hash.update(id.as_bytes());
+        }
         hash.finalize().to_vec()
     };
     let prior: Option<(Vec<u8>, Uuid)> = sqlx::query_as(
