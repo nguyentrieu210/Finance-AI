@@ -10,3 +10,9 @@
 
 ## Cổng xác thực bắt buộc
 - Mọi trang nghiệp vụ và tài nguyên frontend phải qua kiểm tra phiên ở máy chủ trước khi trả nội dung. Không có guest/demo/preview bypass bằng URL, localStorage, sessionStorage hay cờ frontend. Chỉ endpoint xác thực, tài nguyên giao diện đăng nhập và health được công khai. API tài chính chỉ mở khi có xác thực và phân quyền nghiệp vụ thực tế.
+
+## Quy tắc CI / phát hành — yêu cầu chủ dự án
+- Code toàn bộ phạm vi SPEC/task trước khi chạy CI nghiệm thu toàn hệ thống; không chạy full CI sau mỗi task hoặc mỗi commit. Trong vòng sửa lỗi, kiểm tra module/đường đi lỗi và test hồi quy liên quan, giữ nguyên điều kiện nghiệm thu.
+- Một nhánh tích hợp cuối cùng cho chuỗi PR phụ thuộc; không chạy lại toàn bộ CI đồng thời trên từng nhánh trung gian. Targeted development checks chỉ tự kích hoạt ở PR vào main hoặc PR tích hợp cuối (base wave6 hiện tại). Foundation đầy đủ khi chuyển PR đích sang ready for review, khi yêu cầu thủ công và khi main thay đổi. Bản sửa sau đó cần nghiệm thu đúng SHA trước phát hành; targeted không thay thế Foundation.
+- Tái sử dụng Cargo dependency/build cache theo toolchain, lockfile, OS/arch và profile; Cargo vẫn xác định phần cần rebuild. Không giả lập PASS, không bỏ gate tài chính/bảo mật, không dùng kết quả CI commit cũ để chứng nhận commit mới.
+- VPS1 chỉ nhận artifact prebuilt đã kiểm tra, không compile, build image hoặc test biên dịch trên VPS1. Release phải đúng SHA, đủ migration/rollback evidence và signoff theo SPEC. Không tự triển khai khi chưa đủ điều kiện.
