@@ -1,7 +1,7 @@
 name: Targeted development checks
 on:
   pull_request:
-    branches: [main, completion/wave6-live-integration]
+    branches: [main, completion/wave6-live-integration, completion/release-artifacts-vps1]
     types: [opened, synchronize, reopened]
     paths:
       - 'Cargo.toml'
@@ -88,6 +88,8 @@ jobs:
             finance-rust-debug-${{ runner.os }}-${{ runner.arch }}-1.85.1-
       - name: Format
         run: cargo fmt --all -- --check
+      - name: Rust-native tools regression
+        run: cargo test --locked -p finance-tools
       - name: Build database and API binaries
         id: rust-build
         run: cargo build --locked -p finance-migrate -p finance-api -p finance-worker
@@ -102,15 +104,13 @@ jobs:
           npm ci --include=dev
           VITE_FINANCE_SYNTHETIC=1 npm run build
       - name: Install browser integration dependencies
-        run: |
-          python3 -m venv .venv
-          .venv/bin/pip install playwright==1.51.0
-          .venv/bin/python -m playwright install --with-deps chromium
+        working-directory: apps/web
+        run: npx --no-install playwright install --with-deps chromium
       - name: Targeted real DB, HTTP and Chromium boundary smoke
         env:
-          FINANCE_BROWSER_PYTHON: ${{ github.workspace }}/.venv/bin/python
+          FINANCE_BROWSER_NODE: node
           FINANCE_BROWSER_DIST: ${{ github.workspace }}/apps/web/dist
-          FINANCE_BROWSER_SCRIPT: ${{ github.workspace }}/tests/browser/organization.py
+          FINANCE_BROWSER_SCRIPT: ${{ github.workspace }}/apps/web/tests/browser/organization.ts
         run: bash scripts/test_prototype_foundation.sh --api-smoke
       - name: Save Rust debug cache
         if: ${{ !cancelled() && steps.rust-build.outcome == 'success' && steps.rust-cache.outputs.cache-hit != 'true' }}

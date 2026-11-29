@@ -40,7 +40,7 @@ jobs:
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
       - name: Build release binaries
-        run: cargo build --release --locked -p finance-api -p finance-migrate -p finance-worker
+        run: cargo build --release --locked -p finance-api -p finance-migrate -p finance-worker -p finance-tools
       - name: Build production frontend
         working-directory: apps/web
         env:
@@ -57,7 +57,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p package/bin package/web release
-          for binary in finance-api finance-migrate finance-worker; do
+          for binary in finance-api finance-migrate finance-worker finance-refresh-jwks finance-knowledge-bridge finance-wave6-evidence; do
             install -m 0755 "target/release/$binary" "package/bin/$binary"
           done
           test -s apps/web/dist/index.html

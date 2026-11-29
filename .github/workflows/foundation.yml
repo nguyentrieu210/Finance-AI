@@ -87,9 +87,8 @@ jobs:
           VITE_FINANCE_SYNTHETIC=1 npm run build
       - name: Install browser integration dependencies
         if: ${{ !cancelled() }}
-        run: |
-          .venv/bin/pip install playwright==1.51.0
-          .venv/bin/python -m playwright install --with-deps chromium
+        working-directory: apps/web
+        run: npx --no-install playwright install --with-deps chromium
       - name: Compose validation
         if: ${{ !cancelled() }}
         env:
@@ -101,9 +100,9 @@ jobs:
       - name: Prototype database integration and browser
         if: ${{ !cancelled() }}
         env:
-          FINANCE_BROWSER_PYTHON: ${{ github.workspace }}/.venv/bin/python
+          FINANCE_BROWSER_NODE: node
           FINANCE_BROWSER_DIST: ${{ github.workspace }}/apps/web/dist
-          FINANCE_BROWSER_SCRIPT: ${{ github.workspace }}/tests/browser/organization.py
+          FINANCE_BROWSER_SCRIPT: ${{ github.workspace }}/apps/web/tests/browser/organization.ts
         run: bash scripts/test_prototype_foundation.sh
       - name: Real ClamAV synthetic scanner probe
         if: ${{ !cancelled() }}

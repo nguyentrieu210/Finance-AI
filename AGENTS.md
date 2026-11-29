@@ -16,3 +16,7 @@
 - Một nhánh tích hợp cuối cùng cho chuỗi PR phụ thuộc; không chạy lại toàn bộ CI đồng thời trên từng nhánh trung gian. Targeted development checks chỉ tự kích hoạt ở PR vào main hoặc PR tích hợp cuối (base wave6 hiện tại). Foundation đầy đủ khi chuyển PR đích sang ready for review, khi yêu cầu thủ công và khi main thay đổi. Bản sửa sau đó cần nghiệm thu đúng SHA trước phát hành; targeted không thay thế Foundation.
 - Tái sử dụng Cargo dependency/build cache theo toolchain, lockfile, OS/arch và profile; Cargo vẫn xác định phần cần rebuild. Không giả lập PASS, không bỏ gate tài chính/bảo mật, không dùng kết quả CI commit cũ để chứng nhận commit mới.
 - VPS1 chỉ nhận artifact prebuilt đã kiểm tra, không compile, build image hoặc test biên dịch trên VPS1. Release phải đúng SHA, đủ migration/rollback evidence và signoff theo SPEC. Không tự triển khai khi chưa đủ điều kiện.
+
+## Rust-native — yêu cầu chủ dự án
+- Tất cả mã Python tự viết phải được chuyển sang Rust; chỉ kiểm thử trình duyệt dùng TypeScript. Không viết Python mới. Engine bên ngoài chỉ qua adapter giới hạn quyền, tài nguyên và dữ liệu.
+- Thực hiện theo docs/integration/rust-native-port.md. Không xóa bản cũ khi chưa có kiểm thử tương đương; không giảm gate hoặc đổi hành vi bảo mật để đạt CI.
