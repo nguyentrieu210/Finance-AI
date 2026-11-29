@@ -41,7 +41,7 @@ with sync_playwright() as p:
     # Verify the actual POST receipt, detail, and discoverability through
     # pagination instead of expecting an unbounded first-page row count.
     created_ids = set()
-    next_page = draft.get_by_role("button", name="Trang tiếp", exact=True)
+    next_page = draft.locator(":scope > .actions").get_by_role("button", name="Trang tiếp", exact=True)
     create_button = draft.get_by_role("button", name="Tạo hồ sơ nháp", exact=True)
     for offset, kind in enumerate(("PAYMENT", "ADVANCE", "SETTLEMENT"), 1):
         draft.get_by_label("UUID đơn vị sandbox", exact=True).fill("00000000-0000-0000-0000-00000000000a")
