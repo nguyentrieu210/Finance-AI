@@ -15,6 +15,10 @@ readonly DB_CONTAINER=namviet-finance-db
 readonly KEYCLOAK_CONTAINER=namviet-auth
 readonly DB_ENV_FILE=/etc/namviet-finance/db.env
 readonly NGINX_SITE=/etc/nginx/sites-enabled/namviet.gpcds.site.conf
+readonly NGINX_GATEWAY=/etc/nginx/snippets/namviet-finance-organization-gateway.conf
+readonly NGINX_ORIGIN_MAP=/etc/nginx/conf.d/namviet-finance-origin-map.conf
+readonly SOURCE_GATEWAY="$REPO/deploy/finance-pilot/organization-gateway.conf"
+readonly SOURCE_ORIGIN_MAP="$REPO/deploy/finance-pilot/organization-origin-map.conf"
 readonly BACKUP_DIR=/var/backups/finance-ai
 readonly LOCAL_READY=http://127.0.0.1:18194/health/ready
 readonly PUBLIC_READY=https://namviet.gpcds.site/health/ready
@@ -102,10 +106,25 @@ check_migration_space() {
   (( available >= db_size + 268435456 )) || die "less than database size plus 256 MiB backup reserve remains; refusing database migration"
 }
 
+check_gateway_candidate() {
+  [[ -s "$SOURCE_GATEWAY" && -s "$SOURCE_ORIGIN_MAP" && -f "$NGINX_GATEWAY" && -f "$NGINX_ORIGIN_MAP" ]] || die "Finance gateway files missing"
+  grep -Fq "include $NGINX_GATEWAY;" "$NGINX_SITE" || die "active site does not include the managed Finance gateway"
+  local candidate
+  candidate="$(mktemp /tmp/finance-nginx-candidate.XXXXXX.conf)"
+  printf 'events {}\nhttp { include %s; server { listen 127.0.0.1:19994; location = /_nv_session_check { internal; return 401; } include %s; location /v1/ { return 503; } } }\n' "$SOURCE_ORIGIN_MAP" "$SOURCE_GATEWAY" > "$candidate"
+  if ! nginx -t -c "$candidate" >/dev/null 2>&1; then
+    rm -f -- "$candidate"
+    die "candidate Finance gateway syntax invalid"
+  fi
+  rm -f -- "$candidate"
+  log "candidate Finance gateway syntax passed"
+}
+
 preflight() {
   check_checkout
   check_runtime
   check_disk
+  check_gateway_candidate
   command -v docker >/dev/null || die "Docker is unavailable"
   docker image inspect "$RUST_IMAGE" >/dev/null 2>&1 || die "pinned Rust build image is unavailable"
   [[ -d "$CARGO_CACHE" ]] || die "Cargo cache directory is unavailable"
@@ -119,6 +138,9 @@ local_db_tmp=""
 remote_db_tmp=""
 old_api=""
 old_index=""
+old_gateway=""
+old_origin_map=""
+gateway_swapped=0
 index_tmp=""
 api_old_moved=0
 index_swapped=0
@@ -161,6 +183,12 @@ restore_on_error() {
       chown root:root "$API_BINARY" 2>/dev/null || true
       chmod 0755 "$API_BINARY" 2>/dev/null || true
       systemctl restart "$API_UNIT" || true
+    fi
+    if (( gateway_swapped )); then
+      log "restoring previous Finance gateway and origin map"
+      install -m 0644 "$old_gateway" "$NGINX_GATEWAY.rollback" && mv -f "$NGINX_GATEWAY.rollback" "$NGINX_GATEWAY" || true
+      install -m 0644 "$old_origin_map" "$NGINX_ORIGIN_MAP.rollback" && mv -f "$NGINX_ORIGIN_MAP.rollback" "$NGINX_ORIGIN_MAP" || true
+      nginx -t >/dev/null 2>&1 && systemctl reload nginx.service || log "WARNING: Nginx rollback requires operator inspection"
     fi
     systemctl restart "$WEB_UNIT" || true
   fi
@@ -240,8 +268,10 @@ local_db_tmp="$BACKUP_DIR/.finance-before-$timestamp.dump.partial"
 remote_db_tmp="/tmp/finance-before-$timestamp.dump"
 old_api="$BACKUP_DIR/finance-api-before-$timestamp"
 old_index="$BACKUP_DIR/frontend-index-before-$timestamp.html"
+old_gateway="$BACKUP_DIR/finance-gateway-before-$timestamp.conf"
+old_origin_map="$BACKUP_DIR/finance-origin-before-$timestamp.conf"
 index_tmp="$release/.index.html-$timestamp"
-[[ ! -e "$backup_db" && ! -e "$old_api" && ! -e "$old_index" ]] || die "timestamp collision in backup directory"
+[[ ! -e "$backup_db" && ! -e "$old_api" && ! -e "$old_index" && ! -e "$old_gateway" && ! -e "$old_origin_map" ]] || die "timestamp collision in backup directory"
 
 log "creating and validating a protected PostgreSQL backup"
 docker exec "$DB_CONTAINER" sh -lc 'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > "$local_db_tmp"
@@ -276,6 +306,8 @@ install -m 0644 "$release/index.html" "$old_index"
 install -m 0644 apps/web/dist/index.html "$index_tmp"
 sync -f "$index_tmp"
 
+install -m 0600 "$NGINX_GATEWAY" "$old_gateway"
+install -m 0600 "$NGINX_ORIGIN_MAP" "$old_origin_map"
 deploy_started=1
 mv -f "$index_tmp" "$release/index.html"
 index_swapped=1
@@ -292,6 +324,15 @@ for attempt in $(seq 1 30); do
   sleep 1
 done
 curl -fsS -o /dev/null "$LOCAL_READY"
+# Install the matched gateway only after the new API is ready.
+# Mark before the first replacement so any partial installation is reversible.
+gateway_swapped=1
+install -m 0644 "$SOURCE_GATEWAY" "$NGINX_GATEWAY.candidate"
+mv -f "$NGINX_GATEWAY.candidate" "$NGINX_GATEWAY"
+install -m 0644 "$SOURCE_ORIGIN_MAP" "$NGINX_ORIGIN_MAP.candidate"
+mv -f "$NGINX_ORIGIN_MAP.candidate" "$NGINX_ORIGIN_MAP"
+nginx -t >/dev/null 2>&1
+systemctl reload nginx.service
 systemctl restart "$WEB_UNIT"
 systemctl is-active --quiet "$API_UNIT"
 systemctl is-active --quiet "$WEB_UNIT"
@@ -300,8 +341,12 @@ nginx -t >/dev/null 2>&1
 curl -fsS -o /dev/null "$PUBLIC_READY"
 [[ "$(curl -sS -o /dev/null -w '%{http_code}' 'https://namviet.gpcds.site/auth/start?rd=%2Finvite')" == 302 ]] || die "Keycloak login redirect smoke test failed"
 [[ "$(curl -sS -o /dev/null -w '%{http_code}' https://namviet.gpcds.site/v1/memberships)" == 401 ]] || die "unauthenticated membership request was not denied"
+for endpoint in /v1/session/scope /v1/dossiers /v1/policies /v1/review/queue /v1/reservable-resources /v1/jobs; do
+  [[ "$(curl -sS -o /dev/null -w '%{http_code}' "https://namviet.gpcds.site$endpoint")" == 401 ]] || die "unauthenticated Workspace endpoint not denied: $endpoint"
+done
+[[ "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://invalid.example' https://namviet.gpcds.site/v1/dossiers)" == 403 ]] || die "cross-origin mutation not rejected"
 git fetch origin main >/dev/null 2>&1
 [[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/main)" ]] || die "GitHub branch changed during deployment"
 trap - ERR
 log "deployment passed; API and frontend are healthy; database backup: $backup_db"
-log "rollback binaries and prior index retained under $BACKUP_DIR"
+log "rollback binaries, prior index and gateway configuration retained under $BACKUP_DIR"
