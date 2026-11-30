@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { Button } from './Controls';
+import { SignatureLayoutDraft } from './SignatureLayoutDraft';
+import type { LayoutSurface } from './SignatureLayoutDraft';
+import { validRect } from './signatureGeometry.mjs';
 
 // Local, version-matched Vite asset. Never send financial documents to a CDN.
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -11,10 +14,10 @@ const MAX_PAGES = 200;
 const LOAD_TIMEOUT = 30_000;
 const RENDER_TIMEOUT = 25_000;
 
-type Props = { blob: Blob; initialPage?: number };
+type Props = { blob: Blob; initialPage?: number; allowLayoutDraft?: boolean };
 type Loaded = { source: Blob; pdf: PDFDocumentProxy };
 
-export default function PdfCanvasViewer({ blob, initialPage = 1 }: Props) {
+export default function PdfCanvasViewer({ blob, initialPage = 1, allowLayoutDraft = false }: Props) {
   const [loaded, setLoaded] = useState<Loaded>();
   const [page, setPage] = useState(1);
   const [zoom, setZoom] = useState(1);
@@ -24,6 +27,8 @@ export default function PdfCanvasViewer({ blob, initialPage = 1 }: Props) {
   const [loadError, setLoadError] = useState('');
   const [renderError, setRenderError] = useState('');
   const host = useRef<HTMLDivElement>(null);
+  const [layout,setLayout]=useState<LayoutSurface & {source:Blob;zoom:number;rotation:number}>();
+  const surface=layout?.source===blob&&layout.page===page&&layout.zoom===zoom&&layout.rotation===rotation?layout:undefined;
   const pdf = loaded?.source === blob ? loaded.pdf : undefined;
 
   useEffect(() => {
@@ -98,6 +103,7 @@ export default function PdfCanvasViewer({ blob, initialPage = 1 }: Props) {
     let render: RenderTask | undefined;
     let canvas: HTMLCanvasElement | undefined;
     target.replaceChildren();
+    setLayout(undefined);
     setRendering(true);
     setRenderError('');
 
@@ -143,7 +149,16 @@ export default function PdfCanvasViewer({ blob, initialPage = 1 }: Props) {
           background: '#ffffff',
         });
         await render.promise;
-        if (active && canvas) target.replaceChildren(canvas);
+        if (active && canvas) {
+          const frame=document.createElement('div');
+          frame.className='relative mx-auto';
+          frame.style.width=viewport.width+'px';
+          frame.style.height=viewport.height+'px';
+          frame.append(canvas);
+          target.replaceChildren(frame);
+          const crop=pdfPage.view.map(n=>Math.round(n*1000));
+          if(validRect(crop))setLayout({target:frame,page,crop,viewport,source:blob,zoom,rotation});
+        }
       } catch {
         if (active) setRenderError('Không thể kết xuất trang này ở mức thu phóng hiện tại.');
       } finally {
@@ -166,7 +181,7 @@ export default function PdfCanvasViewer({ blob, initialPage = 1 }: Props) {
         else release();
       }
     };
-  }, [pdf, page, rotation, zoom]);
+  }, [pdf, page, rotation, zoom, blob]);
 
   return <div className="min-w-0 space-y-2">
     <div className="nv-row flex-wrap" role="toolbar" aria-label="Công cụ PDF">
@@ -179,6 +194,7 @@ export default function PdfCanvasViewer({ blob, initialPage = 1 }: Props) {
       <Button disabled={!pdf} onClick={() => setRotation(r => (r + 90) % 360)}>Xoay</Button>
       <Button disabled={!pdf} onClick={() => { setZoom(1); setRotation(0); }}>Mặc định</Button>
     </div>
+    {allowLayoutDraft&&<SignatureLayoutDraft surface={surface}/>}
     {loading && <p role="status">Đang đọc cấu trúc PDF…</p>}
     {rendering && !loading && <p role="status">Đang hiển thị trang…</p>}
     {loadError && <p role="alert">{loadError}</p>}
