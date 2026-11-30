@@ -1,5 +1,7 @@
+import {Panel,Row,TableFrame} from '../ui-kit';
+import {Input,Select} from '../ui-kit';
 import {useEffect,useRef,useState} from 'react';
-import {Button} from './Controls';
+import {Button,EditableGrid,type CellPatch} from '../ui-kit';
 type Column={id:string;key:string;label:string;type:'text'|'decimal';required:boolean};
 type Calculation={id:string;target:string;op:'add'|'subtract'|'multiply';left:string;right:string;total:boolean};
 type Row={id:string;values:Record<string,string>};
@@ -52,7 +54,7 @@ export function TableDesigner(){
  }
  function removeColumn(id:string){invalidate();setColumns(prev=>prev.filter(c=>c.id!==id));setRows(prev=>prev.map(r=>{const values={...r.values};delete values[id];return {...r,values}}))}
  function updateCalculation(id:string,patch:Partial<Calculation>){invalidate();setCalculations(prev=>prev.map(c=>c.id===id?{...c,...patch}:c))}
- function setCell(id:string,key:string,value:string){invalidate();setRows(prev=>prev.map(r=>r.id===id?{...r,values:{...r.values,[key]:value}}:r))}
+ function patchCells(changes:CellPatch[]){invalidate();setRows(prev=>prev.map(r=>{const edits=changes.filter(c=>c.id===r.id);return edits.length?{...r,values:{...r.values,...Object.fromEntries(edits.map(c=>[c.key,c.value]))}}:r}))}
  async function calculate(){
   if(active.current)return;
   invalidate();
@@ -71,26 +73,26 @@ export function TableDesigner(){
   }catch(e){if(!c.signal.aborted)setError((e as Error).message)}
   finally{if(active.current===c){active.current=null;if(!c.signal.aborted)setBusy(false)}}
  }
- return <section className="nv-card nv-panel space-y-2">
+ return <Panel className="space-y-2">
   <p>Dữ liệu tính thử chỉ dùng giả lập. Có thể lưu cấu trúc và công thức thành biểu mẫu DRAFT theo chính sách; dữ liệu mẫu không được lưu.</p>
   <fieldset disabled={busy} className="space-y-2">
-   <div className="nv-row"><strong>Cột nhập liệu</strong><Button disabled={columns.length>=32} onClick={()=>{invalidate();setColumns(prev=>[...prev,{id:uid(),key:'',label:'',type:'text',required:false}])}}>＋ Cột</Button></div>
-   <div className="nv-table"><table><thead><tr><th>Mã</th><th>Tên cột</th><th>Kiểu</th><th>Bắt buộc</th><th/></tr></thead><tbody>{columns.map(col=><tr key={col.id}><td><input aria-label="Mã cột" value={col.key} maxLength={64} onChange={e=>updateColumn(col.id,{key:e.target.value})}/></td><td><input aria-label="Tên cột" value={col.label} maxLength={100} onChange={e=>updateColumn(col.id,{label:e.target.value})}/></td><td><select aria-label="Kiểu cột" value={col.type} onChange={e=>updateColumn(col.id,{type:e.target.value==='decimal'?'decimal':'text'})}><option value="text">Văn bản</option><option value="decimal">Decimal</option></select></td><td><input aria-label="Bắt buộc" type="checkbox" checked={col.required} onChange={e=>updateColumn(col.id,{required:e.target.checked})}/></td><td><Button disabled={columns.length===1} onClick={()=>removeColumn(col.id)}>Xóa</Button></td></tr>)}</tbody></table></div>
-   <div className="nv-row"><strong>Công thức từng dòng</strong><Button disabled={calculations.length>=32} onClick={()=>{invalidate();setCalculations(prev=>[...prev,{id:uid(),target:'',op:'multiply',left:'',right:'',total:false}])}}>＋ Công thức</Button></div>
-   <div className="nv-table"><table><thead><tr><th>Đích</th><th>Toán hạng 1</th><th>Phép tính</th><th>Toán hạng 2</th><th>Tổng cột</th><th/></tr></thead><tbody>{calculations.map((f,i)=>{
+   <Row ><strong>Cột nhập liệu</strong><Button disabled={columns.length>=32} onClick={()=>{invalidate();setColumns(prev=>[...prev,{id:uid(),key:'',label:'',type:'text',required:false}])}}>＋ Cột</Button></Row>
+   <TableFrame ><table><thead><tr><th>Mã</th><th>Tên cột</th><th>Kiểu</th><th>Bắt buộc</th><th/></tr></thead><tbody>{columns.map(col=><tr key={col.id}><td><Input aria-label="Mã cột" value={col.key} maxLength={64} onChange={e=>updateColumn(col.id,{key:e.target.value})}/></td><td><Input aria-label="Tên cột" value={col.label} maxLength={100} onChange={e=>updateColumn(col.id,{label:e.target.value})}/></td><td><Select aria-label="Kiểu cột" value={col.type} onChange={e=>updateColumn(col.id,{type:e.target.value==='decimal'?'decimal':'text'})}><option value="text">Văn bản</option><option value="decimal">Decimal</option></Select></td><td><Input aria-label="Bắt buộc" type="checkbox" checked={col.required} onChange={e=>updateColumn(col.id,{required:e.target.checked})}/></td><td><Button disabled={columns.length===1} onClick={()=>removeColumn(col.id)}>Xóa</Button></td></tr>)}</tbody></table></TableFrame>
+   <Row ><strong>Công thức từng dòng</strong><Button disabled={calculations.length>=32} onClick={()=>{invalidate();setCalculations(prev=>[...prev,{id:uid(),target:'',op:'multiply',left:'',right:'',total:false}])}}>＋ Công thức</Button></Row>
+   <TableFrame ><table><thead><tr><th>Đích</th><th>Toán hạng 1</th><th>Phép tính</th><th>Toán hạng 2</th><th>Tổng cột</th><th/></tr></thead><tbody>{calculations.map((f,i)=>{
     const options=[...new Set([...columns.filter(c=>c.type==='decimal').map(c=>c.key),...calculations.slice(0,i).map(c=>c.target)].filter(validKey))];
-    return <tr key={f.id}><td><input aria-label="Cột tính" maxLength={64} value={f.target} onChange={e=>updateCalculation(f.id,{target:e.target.value})}/></td><td><select aria-label="Toán hạng 1" value={f.left} onChange={e=>updateCalculation(f.id,{left:e.target.value})}><option value="">Chọn</option>{options.map(k=><option key={k}>{k}</option>)}</select></td><td><select aria-label="Phép tính" value={f.op} onChange={e=>updateCalculation(f.id,{op:e.target.value as Calculation['op']})}><option value="add">+</option><option value="subtract">−</option><option value="multiply">×</option></select></td><td><select aria-label="Toán hạng 2" value={f.right} onChange={e=>updateCalculation(f.id,{right:e.target.value})}><option value="">Chọn</option>{options.map(k=><option key={k}>{k}</option>)}</select></td><td><input aria-label="Tính tổng" type="checkbox" checked={f.total} onChange={e=>updateCalculation(f.id,{total:e.target.checked})}/></td><td><Button onClick={()=>{invalidate();setCalculations(prev=>prev.filter(c=>c.id!==f.id))}}>Xóa</Button></td></tr>
-   })}</tbody></table></div>
-   <div className="nv-row"><strong>Dữ liệu xem thử</strong><Button disabled={rows.length>=100} onClick={()=>{invalidate();setRows(prev=>[...prev,{id:uid(),values:{}}])}}>＋ Dòng</Button></div>
-   <div className="nv-table"><table><thead><tr><th>STT</th>{columns.map(c=><th key={c.id}>{c.label||c.key||'Chưa đặt tên'}</th>)}{calculations.map(f=><th key={f.id}>{f.target||'Cột tính'}</th>)}<th/></tr></thead><tbody>{rows.map((row,i)=><tr key={row.id}><td>{i+1}</td>{columns.map(c=><td key={c.id}><input aria-label={'Dòng '+(i+1)+' '+c.label} inputMode={c.type==='decimal'?'decimal':'text'} maxLength={256} value={row.values[c.id]??''} onChange={e=>setCell(row.id,c.id,e.target.value)}/></td>)}{calculations.map(f=><td key={f.id}>{preview?.rows.find(r=>r.id===row.id)?.calculated[f.target]??'—'}</td>)}<td><Button disabled={rows.length===1} onClick={()=>{invalidate();setRows(prev=>prev.filter(r=>r.id!==row.id))}}>Xóa</Button></td></tr>)}</tbody></table></div>
+    return <tr key={f.id}><td><Input aria-label="Cột tính" maxLength={64} value={f.target} onChange={e=>updateCalculation(f.id,{target:e.target.value})}/></td><td><Select aria-label="Toán hạng 1" value={f.left} onChange={e=>updateCalculation(f.id,{left:e.target.value})}><option value="">Chọn</option>{options.map(k=><option key={k}>{k}</option>)}</Select></td><td><Select aria-label="Phép tính" value={f.op} onChange={e=>updateCalculation(f.id,{op:e.target.value as Calculation['op']})}><option value="add">+</option><option value="subtract">−</option><option value="multiply">×</option></Select></td><td><Select aria-label="Toán hạng 2" value={f.right} onChange={e=>updateCalculation(f.id,{right:e.target.value})}><option value="">Chọn</option>{options.map(k=><option key={k}>{k}</option>)}</Select></td><td><Input aria-label="Tính tổng" type="checkbox" checked={f.total} onChange={e=>updateCalculation(f.id,{total:e.target.checked})}/></td><td><Button onClick={()=>{invalidate();setCalculations(prev=>prev.filter(c=>c.id!==f.id))}}>Xóa</Button></td></tr>
+   })}</tbody></table></TableFrame>
+   <strong>Dữ liệu xem thử</strong>
+   <EditableGrid columns={[...columns.map(c=>({key:c.id,label:c.label||c.key||'Chưa đặt tên',decimal:c.type==='decimal'})),...calculations.map(f=>({key:'calc:'+f.id,label:f.target||'Cột tính',readonly:true}))]} rows={rows.map(r=>({...r,values:{...r.values,...Object.fromEntries(calculations.map(f=>['calc:'+f.id,preview?.rows.find(v=>v.id===r.id)?.calculated[f.target]??'—']))}}))} onPatch={patchCells} onAdd={()=>{invalidate();setRows(prev=>[...prev,{id:uid(),values:{}}])}} onRemove={id=>{invalidate();setRows(prev=>prev.filter(r=>r.id!==id))}} disabled={busy}/>
    <Button variant="primary" onClick={()=>void calculate()}>Tính thử trên server</Button>
-   <div className="nv-row flex-wrap"><label>Tên bảng kê<input value={name} maxLength={100} onChange={e=>setName(e.target.value)}/></label>
-    <label>Chính sách nháp<select value={policy} onChange={e=>setPolicy(e.target.value)}><option value="">Chọn chính sách</option>{policies.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select></label>
+   <Row className="flex-wrap"><label>Tên bảng kê<Input value={name} maxLength={100} onChange={e=>setName(e.target.value)}/></label>
+    <label>Chính sách nháp<Select value={policy} onChange={e=>setPolicy(e.target.value)}><option value="">Chọn chính sách</option>{policies.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</Select></label>
     <Button disabled={policyBusy} onClick={()=>{setPolicy('');void loadPolicies()}}>Tải chính sách</Button>{policyCursor&&<Button disabled={policyBusy} onClick={()=>void loadPolicies(policyCursor)}>Tải thêm</Button>}
-    <Button variant="primary" disabled={!policy||!name.trim()||policyBusy} onClick={()=>void saveStructure()}>Lưu bảng và công thức (nháp)</Button></div>
+    <Button variant="primary" disabled={!policy||!name.trim()||policyBusy} onClick={()=>void saveStructure()}>Lưu bảng và công thức (nháp)</Button></Row>
   </fieldset>
   {policyError&&<p role="alert">{policyError}</p>}{saved&&<p role="status">{saved}</p>}
   {busy&&<p role="status">Đang tính…</p>}{error&&<p role="alert" className="nv-org-error">{error}</p>}
-  {preview&&<div className="nv-table"><table><tbody>{Object.entries(preview.totals).map(([k,v])=><tr key={k}><th>Tổng {k}</th><td>{v}</td></tr>)}</tbody></table></div>}
- </section>
+  {preview&&<TableFrame ><table><tbody>{Object.entries(preview.totals).map(([k,v])=><tr key={k}><th>Tổng {k}</th><td>{v}</td></tr>)}</tbody></table></TableFrame>}
+ </Panel>
 }

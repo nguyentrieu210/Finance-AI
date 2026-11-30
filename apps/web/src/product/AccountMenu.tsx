@@ -1,3 +1,4 @@
+import {Button} from '../ui-kit';
 import {useEffect,useRef,useState} from 'react';
 import './account.css';
 type Props={email:string;name?:string};
@@ -28,15 +29,15 @@ export function AccountMenu({email,name}:Props){
   {open&&<div className="nv-account-popover" aria-label="Thông tin người dùng">
     <div className="nv-profile-summary">{picture('nv-user-avatar nv-user-avatar-large')}<div><strong>{display}</strong><small>{actualEmail}</small></div></div>
     <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={e=>{void upload(e.target.files?.[0]);e.target.value=''}}/>
-    <button type="button" disabled={busy} onClick={()=>input.current?.click()}>▧ <span>{busy?'Đang tải ảnh…':'Thay ảnh đại diện'}</span></button>
-    <button type="button" onClick={()=>{setOpen(false);setProfileOpen(true)}}>◎ <span>Hồ sơ cá nhân</span></button>
-    <button type="button" onClick={()=>beginAction('password')}>⚿ <span>Đổi mật khẩu</span></button>
+    <Button type="button" disabled={busy} onClick={()=>input.current?.click()}>▧ <span>{busy?'Đang tải ảnh…':'Thay ảnh đại diện'}</span></Button>
+    <Button type="button" onClick={()=>{setOpen(false);setProfileOpen(true)}}>◎ <span>Hồ sơ cá nhân</span></Button>
+    <Button type="button" onClick={()=>beginAction('password')}>⚿ <span>Đổi mật khẩu</span></Button>
     {error&&<p role="alert">{error}</p>}
     <div className="nv-account-separator"/>
     <button type="button" className="nv-account-logout" onClick={()=>window.location.assign('/auth/sign_out?rd=%2Flogin')}>↪ <span>Đăng xuất</span></button>
   </div>}
   {profileOpen&&<dialog className="nv-profile-dialog" ref={profile} aria-labelledby="nv-profile-title" onCancel={()=>setProfileOpen(false)}>
-    <div className="nv-profile-head"><strong id="nv-profile-title">Hồ sơ cá nhân</strong><button type="button" className="nv-btn-icon" aria-label="Đóng" onClick={()=>setProfileOpen(false)}>×</button></div>
+    <div className="nv-profile-head"><strong id="nv-profile-title">Hồ sơ cá nhân</strong><Button type="button" variant="icon" aria-label="Đóng" onClick={()=>setProfileOpen(false)}>×</Button></div>
     <div className="nv-profile-body">
       <div className="nv-profile-summary">{picture('nv-user-avatar nv-user-avatar-large')}<div><strong>{display}</strong><small>{actualEmail}</small></div></div>
       <dl><dt>Họ và tên</dt><dd>{display}</dd><dt>Email</dt><dd>{actualEmail}</dd></dl>
@@ -45,7 +46,7 @@ export function AccountMenu({email,name}:Props){
     </div>
   </dialog>}
   {action&&<dialog className="nv-profile-dialog nv-action-dialog" ref={actionDialog} aria-labelledby="nv-action-title" onCancel={()=>setAction(null)}>
-   <div className="nv-profile-head"><strong id="nv-action-title">{action==='password'?'Đổi mật khẩu':'Chỉnh sửa thông tin'}</strong><button type="button" className="nv-btn-icon" aria-label="Đóng" onClick={()=>setAction(null)}>×</button></div>
+   <div className="nv-profile-head"><strong id="nv-action-title">{action==='password'?'Đổi mật khẩu':'Chỉnh sửa thông tin'}</strong><Button type="button" variant="icon" aria-label="Đóng" onClick={()=>setAction(null)}>×</Button></div>
    <iframe title={action==='password'?'Đổi mật khẩu':'Chỉnh sửa thông tin'} src={action==='password'?'/profile-api/actions/password':'/profile-api/actions/profile'} onLoad={actionLoaded} sandbox="allow-scripts allow-forms allow-same-origin" referrerPolicy="no-referrer"/>
   </dialog>}
  </div>

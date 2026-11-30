@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import {ApprovalQueue} from './ApprovalQueue';
-import {Button} from './Controls';
+import {Button,Row,Panel,TableFrame} from '../ui-kit';
 import {SigningInbox} from './SigningInbox';
 
 const pendingViews=[
@@ -19,10 +19,10 @@ export function SigningCenter(){
  const [view,setView]=useState<View>('approval');
  const item=pendingViews.find(p=>p.key===view);
  return <div className="min-w-0 space-y-2">
-  <div role="toolbar" aria-label="Nhóm công việc trình ký" className="nv-row flex-wrap">
+  <Row role="toolbar" aria-label="Nhóm công việc trình ký" className="flex-wrap">
    <Button variant="tab" aria-pressed={view==='approval'} onClick={()=>setView('approval')}>Phê duyệt tài chính</Button>
    {pendingViews.map(p=><Button key={p.key} variant="tab" aria-pressed={view===p.key} onClick={()=>setView(p.key)}>{p.label}</Button>)}
-  </div>
+  </Row>
   <div className={view==='approval'?'':'hidden'} aria-hidden={view!=='approval'}>
    <p className="text-xs">Quyết định phê duyệt nội bộ không phải chữ ký điện tử hoặc chữ ký số.</p>
    {/* Preserve pending approval/retry state when changing sections. Existing
@@ -30,10 +30,10 @@ export function SigningCenter(){
    <ApprovalQueue/>
   </div>
   {view==='inbox'&&<SigningInbox/>}
-  {item&&item.key!=='inbox'&&<section className="nv-card nv-panel space-y-2" aria-label={item.label}>
+  {item&&item.key!=='inbox'&&<Panel className="space-y-2" aria-label={item.label}>
    <p role="status">{item.note}</p>
    <p className="text-xs">Chưa có số liệu xác thực; không hiển thị số hồ sơ bằng 0 hoặc trạng thái hoàn tất giả.</p>
    {item.key==='drafts'&&<Button onClick={()=>{history.pushState(null,'','/dossiers');dispatchEvent(new PopStateEvent('popstate'))}}>Mở hồ sơ và chứng từ</Button>}
-  </section>}
+  </Panel>}
  </div>;
 }
