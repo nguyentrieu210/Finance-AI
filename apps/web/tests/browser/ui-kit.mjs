@@ -29,13 +29,20 @@ try{
  await page.goto('http://127.0.0.1:'+server.address().port+'/admin/ui-kit');
  await page.getByText('Nam Việt UI Kit · v5').waitFor();
  assert.equal(await page.locator('.nv-nav-label').first().evaluate(e=>getComputedStyle(e).fontSize),'14px');
- assert.equal(await page.locator('.nv-top').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(182, 17, 23)');
+ assert.equal(await page.locator('.nv-top').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(214, 50, 59)');
  const headerAligned=()=>page.locator('.nv-top').evaluate(el=>{
   const visible=[...el.querySelectorAll('.nv-collapse-btn,.nv-search-btn,.nv-theme-btn,.nv-dev,.nv-account-trigger,.nv-mobile')].filter(e=>e.getBoundingClientRect().width>0);
   const center=el.getBoundingClientRect().y+el.getBoundingClientRect().height/2;
   return visible.every(e=>{const r=e.getBoundingClientRect();return Math.abs(r.y+r.height/2-center)<2&&r.right<=innerWidth+1});
  });
  assert.equal(await headerAligned(),true);
+ for(const selector of ['.nv-collapse-btn','.nv-theme-btn']){
+  const btn=page.locator(selector);
+  const colors=()=>btn.evaluate(el=>({fg:getComputedStyle(el).color,bg:getComputedStyle(el).backgroundColor,stroke:getComputedStyle(el.querySelector('svg')).stroke}));
+  const normal=await colors();assert.equal(normal.fg,'rgb(255, 255, 255)');assert.equal(normal.stroke,normal.fg);assert.equal(normal.bg,'rgba(0, 0, 0, 0)');
+  await btn.hover();const hover=await colors();assert.equal(hover.fg,normal.fg);assert.equal(hover.stroke,normal.stroke);assert.notEqual(hover.bg,'rgb(255, 255, 255)');assert.notEqual(hover.bg,normal.bg);
+ }
+
  const fullTable=()=>page.locator('.nv-kit-datagrid .nv-table').evaluate(el=>el.querySelector('table').getBoundingClientRect().width>=el.clientWidth-2);
  assert.equal(await fullTable(),true);
 

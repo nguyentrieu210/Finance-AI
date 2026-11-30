@@ -153,7 +153,7 @@
 @media(max-width:760px){.nv-sidebar .nv-nav{min-height:40px}.nv-shell .nv-top,.nv-shell[data-theme=dark] .nv-top{grid-template-columns:36px minmax(0,1fr) auto;gap:6px;padding:0 8px}.nv-top .nv-top-right{gap:4px}.nv-top .nv-mobile{display:grid;place-items:center;width:36px;height:40px;padding:0;border-radius:var(--nv-control-radius)}.nv-top .nv-user-name{display:none}.nv-top .nv-dev .nv-dev-detail{display:none}.nv-kit-datagrid>.nv-kit-toolbar>small{overflow:hidden;text-overflow:ellipsis;max-width:100px}}
 
 /* Logo-derived brand chrome and a single desktop filter/action row. */
-.nv-shell .nv-top,.nv-shell[data-theme=dark] .nv-top{border-bottom:2px solid var(--nv-logo-yellow)}
+.nv-shell .nv-top,.nv-shell[data-theme=dark] .nv-top{border-bottom:1px solid var(--nv-brand-hover)}
 .nv-shell .nv-kit-datagrid>.nv-grid-toolbar{display:flex;flex-wrap:nowrap;align-items:center;justify-content:flex-start;gap:8px;min-width:0}
 .nv-grid-filters,.nv-grid-actions{display:flex;align-items:center;gap:8px;flex:none;min-width:0}
 .nv-shell .nv-grid-filters label{display:flex;flex-direction:row;align-items:center;gap:6px;white-space:nowrap;font-weight:600}

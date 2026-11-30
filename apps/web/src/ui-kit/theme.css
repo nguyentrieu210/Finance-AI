@@ -5,9 +5,9 @@
 :root {
   --nv-bg:#f5f6f9; --nv-surface:#fff; --nv-subtle:#f7f8fa;
   --nv-border:#dce1e9; --nv-text:#202a3b; --nv-muted:#647188;
-  --nv-accent:#b61117; --nv-active:#fff0f0;
+  --nv-accent:#cf1322; --nv-active:#fff1f0;
   --nv-logo-red:#eb1a23; --nv-logo-yellow:#f9ef00; --nv-logo-blue:#164499;
-  --nv-brand-color:#b61117; --nv-brand-hover:#970e14;
+  --nv-brand-color:#cf1322; --nv-brand-hover:#a8071a;
   --nv-on-brand:#fff;
   --nv-success:#166534; --nv-success-bg:#f0fdf4;
   --nv-warning:#92400e; --nv-warning-bg:#fffbeb;
@@ -23,10 +23,10 @@
   --nv-control-selected-border:var(--nv-accent);
   --nv-font:system-ui,sans-serif;
   --nv-nav-font:14px; --nv-nav-heading:14px; --nv-nav-height:34px;
-  --nv-header-bg:var(--nv-brand-color); --nv-header-text:#fff; --nv-header-muted:#fff2f2;
-  --nv-header-control:rgb(255 255 255 / .12); --nv-header-hover:rgb(255 255 255 / .22);
-  --nv-header-line:rgb(255 255 255 / .32);
-  --nv-table-head:#fce4e5; --nv-table-head-text:#851015; --nv-table-stripe:#fff9f2;
+  --nv-header-bg:#d6323b; --nv-header-text:#fff; --nv-header-muted:#fff2f2;
+  --nv-header-control:transparent; --nv-header-hover:rgb(255 255 255 / .14);
+  --nv-header-line:rgb(255 255 255 / .46);
+  --nv-table-head:#fff1f0; --nv-table-head-text:#a8071a; --nv-table-stripe:#f8f9fb;
   --nv-overlay:rgb(15 23 42 / .44);
 }
 [data-theme="dark"] {
