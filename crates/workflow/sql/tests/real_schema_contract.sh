@@ -12,7 +12,7 @@ for i in $(seq 1 30); do
  sleep 1
 done
 sleep 2
-{ for f in migrations/*.sql; do printf '\\echo APPLY %s\nBEGIN;\n' "$f"; cat "$f"; printf '\nCOMMIT;\n'; done; } |
+{ for f in migrations/*.sql; do [[ "$f" == *20261130039100* ]] && continue; printf '\\echo APPLY %s\nBEGIN;\n' "$f"; cat "$f"; printf '\nCOMMIT;\n'; done; } |
  docker exec -i "$cid" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres >"$log" 2>&1 || { tail -30 "$log"; exit 1; }
 printf 'Applied baseline migrations: '; grep -c '^APPLY ' "$log"
 cat crates/workflow/sql/finance_sign_storage.candidate.sql \

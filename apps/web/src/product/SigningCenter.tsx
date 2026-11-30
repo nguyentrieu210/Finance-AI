@@ -1,9 +1,10 @@
 import {useState} from 'react';
 import {ApprovalQueue} from './ApprovalQueue';
 import {Button} from './Controls';
+import {SigningInbox} from './SigningInbox';
 
 const pendingViews=[
- {key:'inbox',label:'Chờ tôi ký',note:'Chưa kết nối API nhiệm vụ ký.'},
+ {key:'inbox',label:'Chờ tôi ký',note:'Danh sách nghĩa vụ được giao trực tiếp.'},
  {key:'sent',label:'Hồ sơ tôi trình',note:'Chưa kết nối danh sách hồ sơ trình ký.'},
  {key:'drafts',label:'Bản nháp',note:'Bố trí trường ký hiện chỉ lưu trong bộ nhớ khi xem tài liệu gốc.'},
  {key:'circulating',label:'Đang luân chuyển',note:'Chưa kết nối tiến trình luân chuyển hồ sơ ký.'},
@@ -28,7 +29,8 @@ export function SigningCenter(){
        scoped server authorization and idempotency remain authoritative. */}
    <ApprovalQueue/>
   </div>
-  {item&&<section className="nv-card nv-panel space-y-2" aria-label={item.label}>
+  {view==='inbox'&&<SigningInbox/>}
+  {item&&item.key!=='inbox'&&<section className="nv-card nv-panel space-y-2" aria-label={item.label}>
    <p role="status">{item.note}</p>
    <p className="text-xs">Chưa có số liệu xác thực; không hiển thị số hồ sơ bằng 0 hoặc trạng thái hoàn tất giả.</p>
    {item.key==='drafts'&&<Button onClick={()=>{history.pushState(null,'','/dossiers');dispatchEvent(new PopStateEvent('popstate'))}}>Mở hồ sơ và chứng từ</Button>}

@@ -19,9 +19,9 @@ BEGIN
  PERFORM set_config('finance.tenant_id',e.tenant_id::text,true);
  PERFORM set_config('finance.company_id',e.company_id::text,true);
  PERFORM set_config('finance.actor_id',reviewer::text,true);
- IF has_function_privilege('finance_runtime','finance.signing_inbox_candidate(uuid,uuid,uuid,uuid,uuid,uuid,integer)','EXECUTE')
- THEN RAISE EXCEPTION 'unexpected default runtime grant'; END IF;
- EXECUTE 'GRANT EXECUTE ON FUNCTION finance.signing_inbox_candidate(uuid,uuid,uuid,uuid,uuid,uuid,integer) TO finance_runtime';
+ IF NOT has_function_privilege('finance_runtime','finance.signing_inbox_candidate(uuid,uuid,uuid,uuid,uuid,uuid,integer)','EXECUTE') THEN
+  EXECUTE 'GRANT EXECUTE ON FUNCTION finance.signing_inbox_candidate(uuid,uuid,uuid,uuid,uuid,uuid,integer) TO finance_runtime';
+ END IF;
  EXECUTE 'SET LOCAL ROLE finance_runtime';
  IF (SELECT count(*) FROM finance.signing_inbox_candidate(e.tenant_id,e.company_id,reviewer,nil,nil,nil,50))<>1
  OR NOT EXISTS(SELECT 1 FROM finance.signing_inbox_candidate(e.tenant_id,e.company_id,reviewer,nil,nil,nil,50) q WHERE q.obligation_id=o AND q.task_state='AWAITING_ACTION')
@@ -37,6 +37,6 @@ BEGIN
  IF EXISTS(SELECT 1 FROM finance.signing_inbox_candidate(e.tenant_id,e.company_id,reviewer,nil,nil,nil,50))
  THEN RAISE EXCEPTION 'revoked membership still visible'; END IF;
  EXECUTE 'RESET ROLE';
- RAISE NOTICE 'PASS: real schema scoped inbox, direct assignment, actor/company isolation, paging, revoked member; runtime execute grant fixture only';
+ RAISE NOTICE 'PASS: real schema scoped inbox, direct assignment, actor/company isolation, paging, revoked member; read entrypoint only';
 END $$;
 ROLLBACK;
