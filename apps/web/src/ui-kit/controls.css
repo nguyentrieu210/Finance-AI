@@ -37,6 +37,7 @@
   color:var(--nv-control-fg);
   font:400 var(--nv-control-font)/1.25 var(--nv-font);
 }
+.nv-shell .nv-grid-search>input.nv-kit-input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden]){width:100%;min-width:0;padding-inline:30px 32px}
 .nv-shell textarea{height:auto;min-height:80px;padding:8px;resize:vertical}
 .nv-shell input:is([type=checkbox],[type=radio]){width:14px;height:14px;min-height:0;min-width:0;padding:0;accent-color:var(--nv-control-primary)}
 .nv-shell .nv-palette-search input{border:0;background:transparent}

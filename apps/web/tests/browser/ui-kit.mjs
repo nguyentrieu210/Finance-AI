@@ -306,6 +306,7 @@ try{
  assert.equal(await queueGrid.locator('.nv-compact-code').first().getAttribute('title'),'SYN-b04ab7a2-928b-46c2-86f3-b5cc1993925c');
  assert.equal(await queueGrid.locator('.nv-grid-toolbar').evaluate(el=>{const r=[...el.querySelectorAll('select,input,button')].map(e=>e.getBoundingClientRect());return r.every(b=>Math.abs(b.y+b.height/2-r[0].y-r[0].height/2)<2)}),true);
  assert.equal(await queueGrid.locator('.nv-grid-scroll').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+ const searchGeometry=await queueGrid.locator('.nv-grid-search').evaluate(el=>{const input=el.querySelector('input'),icon=el.querySelector('svg');return {textLeft:input.getBoundingClientRect().left+parseFloat(getComputedStyle(input).paddingLeft),iconRight:icon.getBoundingClientRect().right}});assert.ok(searchGeometry.textLeft>=searchGeometry.iconRight+4,JSON.stringify(searchGeometry));
  await queueGrid.getByRole('textbox',{name:'Lọc dữ liệu trang hiện tại'}).fill('b5cc1993925c');
  assert.equal(await queueGrid.locator('tbody .nv-compact-code').count(),1);
  await queueGrid.getByRole('button',{name:'Xóa tìm kiếm'}).click();

@@ -145,7 +145,7 @@
 
 .nv-shell .nv-grid-search{position:relative;display:flex;align-items:center;flex:1 1 200px;min-width:120px;max-width:300px;color:var(--nv-muted)}
 .nv-grid-search>svg{position:absolute;left:9px;pointer-events:none}
-.nv-shell .nv-grid-search>.nv-kit-input{width:100%;min-width:0;padding-left:30px;padding-right:32px}
+
 .nv-shell .nv-grid-search>.nv-control{position:absolute;right:3px;min-width:24px;width:24px;padding:0;border:0;background:transparent}
 .nv-compact-code{display:block;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:600}
 .nv-queue-actions{display:flex;gap:6px;flex-wrap:wrap}
