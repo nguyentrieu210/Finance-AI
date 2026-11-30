@@ -20,3 +20,7 @@ version/runtime, not relabel a different engine. A change to native runtime
 version requires reviewed evidence and explicit contract migration. The original
 accented phrase, amount, geometry and candidate-only assertions remain mandatory.
 No provider/image supplied => both Paddle jobs fail closed, no release.
+
+## Registry candidate handoff
+
+After independent input review has supplied the four reviewed repository variables, manually dispatch the Native Paddle build and inference workflow with `publish_candidate=true`. The workflow builds and tests both recognizers before publishing a commit/run/attempt-specific candidate to GHCR, pulls its immutable digest, verifies the image identity and re-tests both recognizers through the actual registry reference. The receipt records the commit, input hashes, image digest and run; it explicitly does not approve release. Independently review the candidate and confirm redistribution rights before dispatch/publishing. Only after image approval may an operator set `FINANCE_NATIVE_PADDLE_IMAGE` to the receipt digest. Never promote the observed diagnostic or a mutable tag. Foundation must still pass on the exact release commit.

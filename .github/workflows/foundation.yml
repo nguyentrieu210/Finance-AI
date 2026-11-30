@@ -163,11 +163,27 @@ jobs:
       - name: Real isolated PDF rendering
         run: bash scripts/test_pdf_renderer.sh
   paddle-ocr:
+    permissions:
+      contents: read
+      packages: read
     needs: preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Authenticate only to the repository-owned native candidate registry
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ vars.FINANCE_NATIVE_PADDLE_IMAGE }}
+        run: |
+          set -euo pipefail
+          if [[ "$IMAGE" == "ghcr.io/${GITHUB_REPOSITORY,,}-paddle-native@sha256:"* ]]; then
+            [[ "${IMAGE##*@}" =~ ^sha256:[0-9a-f]{64}$ ]]
+            printf "%s" "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          fi
       - name: Real isolated PaddleOCR Vietnamese inference
         env:
           FINANCE_NATIVE_PADDLE_IMAGE: ${{ vars.FINANCE_NATIVE_PADDLE_IMAGE }}
@@ -189,11 +205,27 @@ jobs:
       - name: Real isolated office export and Rust manifest probe
         run: bash scripts/test_office_export.sh
   paddle-ocr-v3-candidate:
+    permissions:
+      contents: read
+      packages: read
     needs: preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Authenticate only to the repository-owned native candidate registry
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ vars.FINANCE_NATIVE_PADDLE_IMAGE }}
+        run: |
+          set -euo pipefail
+          if [[ "$IMAGE" == "ghcr.io/${GITHUB_REPOSITORY,,}-paddle-native@sha256:"* ]]; then
+            [[ "${IMAGE##*@}" =~ ^sha256:[0-9a-f]{64}$ ]]
+            printf "%s" "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          fi
       - name: Real alternate Latin recognition candidate, same Vietnamese acceptance
         env:
           FINANCE_NATIVE_PADDLE_IMAGE: ${{ vars.FINANCE_NATIVE_PADDLE_IMAGE }}
