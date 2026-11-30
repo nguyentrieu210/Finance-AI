@@ -1,7 +1,9 @@
 import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { components } from './generated/api';
+import './ui-kit/theme.css';
 import './style.css';
+import './ui-kit/kit.css';
 import { Workspace } from './product/Workspace';
 import { Drafts } from './features/workflow/Drafts';
 import { AccountingReview } from './features/workflow/AccountingReview';

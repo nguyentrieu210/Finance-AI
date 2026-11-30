@@ -1,0 +1,53 @@
+// Isolated browser contract: synthetic session is confined to this local test server.
+import {createServer} from 'node:http';
+import {readFileSync,existsSync,statSync} from 'node:fs';
+import {resolve,extname} from 'node:path';
+import {createRequire} from 'node:module';
+import assert from 'node:assert/strict';
+const require=createRequire(import.meta.url);
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'@playwright/test');
+const root=resolve('dist');
+let writes=0;
+const server=createServer((req,res)=>{
+ const path=new URL(req.url,'http://127.0.0.1').pathname;
+ if(req.method!=='GET'&&req.method!=='HEAD'){writes++;res.writeHead(405).end();return;}
+ if(path==='/auth/userinfo'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({email:'ui-fixture@example.invalid',name:'UI fixture'}));return;}
+ if(path==='/health/ready'){res.writeHead(200).end();return;}
+ if(path.startsWith('/profile-api/')||path.startsWith('/v1/')||path.startsWith('/product-api/')){res.writeHead(404).end();return;}
+ let f=resolve(root,'.'+path);
+ if(!f.startsWith(root+'/')||!existsSync(f)||!statSync(f).isFile())f=resolve(root,'index.html');
+ const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.svg':'image/svg+xml'};
+ res.setHeader('Content-Type',types[extname(f)]||'application/octet-stream');res.end(readFileSync(f));
+});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+let browser;
+try{
+ browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE||undefined,args:['--no-sandbox','--disable-dev-shm-usage']});
+ const page=await browser.newPage({viewport:{width:1366,height:900},colorScheme:'light'});
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('http://127.0.0.1:'+server.address().port+'/admin/ui-kit');
+ await page.getByText('Nam Việt UI Kit · v1').waitFor();
+ const primary=page.getByRole('button',{name:'Lưu',exact:true});
+ const secondary=page.getByRole('button',{name:'Hủy',exact:true}).first();
+ const height=el=>el.evaluate(e=>Math.round(e.getBoundingClientRect().height));
+ assert.equal(await height(primary),32);assert.equal(await height(secondary),32);
+ assert.equal(await page.getByPlaceholder('Nhập nội dung').evaluate(e=>Math.round(e.getBoundingClientRect().height)),32);
+ assert.equal(await page.getByRole('button',{name:'Đang xử lý',exact:true}).isDisabled(),true);
+ await page.getByPlaceholder('Nhập nội dung').fill('UI test');
+ await page.getByRole('button',{name:'Trang tiếp'}).click();
+ assert.equal(await page.getByRole('cell',{name:'HS04.2',exact:true}).count(),1);
+ await page.getByRole('button',{name:'Mở hộp thoại',exact:true}).first().click();
+ await page.getByRole('dialog',{name:'Hộp thoại dùng chung'}).waitFor();
+ await page.keyboard.press('Escape');
+ assert.equal(await page.getByRole('dialog').count(),0);
+ await page.getByRole('button',{name:'Chuyển nền tối'}).click();
+ assert.equal(await page.locator('.nv-shell').getAttribute('data-theme'),'dark');
+ const dark=await secondary.evaluate(e=>getComputedStyle(e).backgroundColor);assert.equal(dark,'rgb(25, 33, 45)');
+ await page.setViewportSize({width:390,height:844});
+ assert.equal(await height(primary),40);
+ const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);
+ if(overflow) console.log(await page.evaluate(()=>[...document.querySelectorAll(".nv-shell *")].filter(e=>e.getBoundingClientRect().right>innerWidth+1).slice(0,18).map(e=>({tag:e.tagName,cls:e.className,width:Math.round(e.getBoundingClientRect().width),right:Math.round(e.getBoundingClientRect().right)}))));
+ assert.equal(overflow,false);
+ assert.deepEqual(errors,[]);assert.equal(writes,0);
+ console.log('PASS: real Chromium; desktop/mobile sizes, dark theme, form, pagination, dialog Escape, no API mutations');
+}finally{await browser?.close();server.close()}

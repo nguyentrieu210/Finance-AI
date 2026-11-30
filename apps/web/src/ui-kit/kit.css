@@ -1,0 +1,46 @@
+@reference "./theme.css";
+.nv-kit-toolbar{@apply flex flex-wrap items-center gap-2;min-width:0}
+.nv-kit-panel{padding:var(--nv-panel-padding);border-radius:var(--nv-panel-radius)}
+.nv-kit-field{@apply grid gap-1 min-w-0}
+.nv-kit-field>label{@apply grid gap-1}
+.nv-kit-input{width:100%}
+.nv-shell label.nv-kit-check{@apply flex flex-row items-center gap-2;min-height:var(--nv-control-height)}
+.nv-kit-badge,.nv-kit-alert{color:var(--tone-fg,var(--nv-text));background:var(--tone-bg,var(--nv-subtle));border:1px solid var(--nv-border);border-radius:var(--nv-control-radius)}
+.nv-kit-badge{@apply inline-flex items-center px-2;min-height:22px;font-size:11px;font-weight:600;white-space:nowrap}
+.nv-kit-alert{@apply p-2;line-height:1.5;font-size:12px}
+.nv-kit-tone-success{--tone-fg:var(--nv-success);--tone-bg:var(--nv-success-bg)}
+.nv-kit-tone-warning{--tone-fg:var(--nv-warning);--tone-bg:var(--nv-warning-bg)}
+.nv-kit-tone-danger{--tone-fg:var(--nv-danger);--tone-bg:var(--nv-danger-bg)}
+.nv-kit-tone-info{--tone-fg:var(--nv-info);--tone-bg:var(--nv-info-bg)}
+.nv-kit-loading{@apply inline-flex items-center gap-2 text-muted;text-align:left}
+.nv-kit-spinner{display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:nv-kit-spin .8s linear infinite;flex:none}
+@keyframes nv-kit-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.nv-kit-spinner{animation:none}}
+.nv-kit-table table{width:100%;border-collapse:collapse}
+.nv-kit-table .text-right{text-align:right;font-variant-numeric:tabular-nums}
+.nv-kit-table .text-center{text-align:center}
+.nv-kit-dialog{margin:auto;padding:0;width:min(480px,calc(100vw - 24px));max-height:calc(100dvh - 24px);background:var(--nv-surface);color:var(--nv-text);border:1px solid var(--nv-border);border-radius:var(--nv-panel-radius);overflow:auto}
+.nv-kit-dialog::backdrop{background:var(--nv-overlay)}
+.nv-kit-dialog-head,.nv-kit-dialog-foot{@apply flex flex-wrap items-center gap-2 p-3;border-bottom:1px solid var(--nv-border)}
+.nv-kit-dialog-head{justify-content:space-between}
+.nv-kit-dialog-body{@apply p-3}
+.nv-kit-dialog-foot{border-bottom:0;border-top:1px solid var(--nv-border);justify-content:flex-end}
+.nv-shell .nv-control:is(.nv-kit-danger,.nv-kit-ghost){display:inline-flex;align-items:center;justify-content:center;gap:var(--nv-control-gap);height:var(--nv-control-height);min-height:var(--nv-control-height);padding:0 var(--nv-control-padding);border:1px solid var(--nv-border);border-radius:var(--nv-control-radius);font:500 var(--nv-control-font)/1.25 var(--nv-font);white-space:nowrap}
+.nv-shell .nv-kit-danger{color:var(--nv-danger);background:var(--nv-danger-bg)}
+.nv-shell .nv-kit-ghost{color:var(--nv-text);background:transparent;border-color:transparent}
+.nv-shell .nv-kit-ghost:hover{background:var(--nv-subtle)}
+.nv-kit-swatches{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.nv-kit-swatch{border:1px solid var(--nv-border);border-radius:var(--nv-control-radius);padding:8px}
+.nv-kit-swatch>div{height:32px;border:1px solid var(--nv-border);border-radius:4px;margin-bottom:4px}
+/* Product base elements; legacy bare elements receive the shared defaults. */
+.nv-shell table{border-collapse:collapse;width:100%;text-align:left}
+.nv-shell th,.nv-shell td{border-bottom:1px solid var(--nv-border)}
+.nv-shell h2{font-size:16px;line-height:1.4;margin:0 0 8px}
+.nv-shell button:not([class]){display:inline-flex;align-items:center;justify-content:center;gap:var(--nv-control-gap);min-height:var(--nv-control-height);padding:0 var(--nv-control-padding);border:1px solid var(--nv-control-border);border-radius:var(--nv-control-radius);background:var(--nv-control-bg);color:var(--nv-control-fg);font:500 var(--nv-control-font)/1.25 var(--nv-font)}
+.nv-shell button:not([class]):not(:disabled):hover{background:var(--nv-control-hover)}
+.nv-shell input[type=file]{max-width:100%;font-size:12px}
+.nv-shell input[type=file]::file-selector-button{height:var(--nv-control-height);padding-inline:8px;border:1px solid var(--nv-border);border-radius:var(--nv-control-radius);color:var(--nv-text);background:var(--nv-subtle);margin-right:8px}
+.nv-shell .nv-kit-field small{font-size:11px}
+/* Grid children must shrink before their tables scroll. */
+.nv-kit-panel,.nv-kit-table,.nv-settings-hub{min-width:0;max-width:100%}
+.nv-kit-panel .nv-table{overflow-x:auto;max-width:100%}

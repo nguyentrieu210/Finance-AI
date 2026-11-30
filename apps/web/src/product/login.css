@@ -1,6 +1,6 @@
 @reference "tailwindcss";
-.nv-login{--login-bg:#f4f6f9;--login-surface:#fff;--login-line:#dfe4eb;--login-text:#202b3b;--login-muted:#66758a;--login-soft:#f7f8fa;--login-accent:#b51e34;min-height:100dvh;display:grid;grid-template-rows:56px 1fr;background:var(--login-bg);color:var(--login-text);font:14px/1.5 system-ui,sans-serif}
-.nv-login[data-theme=dark]{color-scheme:dark;--login-bg:#10151e;--login-surface:#19212d;--login-line:#303c4d;--login-text:#e5eaf1;--login-muted:#a3b1c5;--login-soft:#202a38;--login-accent:#ff8292}
+.nv-login{--login-bg:var(--nv-bg);--login-surface:var(--nv-surface);--login-line:var(--nv-border);--login-text:var(--nv-text);--login-muted:var(--nv-muted);--login-soft:var(--nv-subtle);--login-accent:var(--nv-accent);min-height:100dvh;display:grid;grid-template-rows:56px 1fr;background:var(--login-bg);color:var(--login-text);font:14px/1.5 system-ui,sans-serif}
+.nv-login[data-theme=dark]{color-scheme:dark}
 .nv-login-top{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:0 16px}
 .nv-login-env{font-size:10px;font-weight:750;color:var(--login-muted);border:1px solid var(--login-line);border-radius:4px;padding:2px 6px}
 .nv-login .nv-theme-btn{background:var(--login-surface);border-color:var(--login-line);color:var(--login-muted)}
@@ -24,7 +24,7 @@
 .nv-login-footer{padding:0;color:var(--login-muted);font-size:11px;text-align:center}
 .nv-login button:focus-visible,.nv-login a:focus-visible{outline:2px solid var(--login-accent);outline-offset:3px}
 @media(max-width:460px){.nv-login-brand{padding:16px;gap:10px}.nv-login-brand img{width:52px;height:52px}.nv-login-brand strong{font-size:16px}.nv-login-body{padding:16px}.nv-login-main{padding-bottom:56px}}
-.nv-login-submit:not(:disabled){background:#b51e34;color:white;border-color:#b51e34;cursor:pointer}
-.nv-login-submit:not(:disabled):hover{background:#98182b}
+.nv-login-submit:not(:disabled){background:var(--nv-brand-color);color:var(--nv-on-brand);border-color:var(--nv-brand-color);cursor:pointer}
+.nv-login-submit:not(:disabled):hover{background:var(--nv-brand-hover)}
 .nv-account{max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
 @media(max-width:1200px){.nv-account{display:none}}

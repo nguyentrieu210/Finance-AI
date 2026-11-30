@@ -1,0 +1,21 @@
+import {readFileSync} from 'node:fs';
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+const read=p=>readFileSync(new URL('../src/'+p,import.meta.url),'utf8');
+test('one theme and responsive density tokens',()=>{
+ const theme=read('ui-kit/theme.css'),work=read('product/workspace.css'),legacy=read('style.css');
+ assert.match(theme,/@theme inline/);assert.match(theme,/--spacing:4px/);assert.match(theme,/--nv-control-height:32px/);assert.match(theme,/--nv-control-height:40px/);
+ assert.match(theme,/\[data-theme="dark"\]/);assert.match(work,/@reference "\.\.\/ui-kit\/theme.css"/);assert.match(legacy,/@scope \(\.shell\)/);
+ assert.doesNotMatch(read('product/components.css'),/--nv-control-primary:#/);
+});
+test('shared primitives preserve safe native control behavior',()=>{
+ const p=read('ui-kit/primitives.tsx');
+ for(const name of ['Button','Input','Select','Textarea','Checkbox','Field','Panel','Toolbar','Stack','Badge','Alert','EmptyState','Loading','DataTable','Pagination','Dialog'])assert.match(p,new RegExp('export function '+name+'\\b'));
+ assert.match(p,/type='button'/);assert.match(p,/disabled=\{disabled\|\|busy\}/);assert.match(p,/showModal\(\)/);assert.match(p,/scope="col"/);
+ assert.match(read('product/Controls.tsx'),/export \{Button\} from '\.\.\/ui-kit'/);
+});
+test('authenticated showcase has no business API mutations',()=>{
+ const s=read('ui-kit/Showcase.tsx');assert.doesNotMatch(s,/\bfetch\(|sessionApi\(|\/v1\/|\/product-api\//);
+ assert.match(read('product/Workspace.tsx'),/path==='\/admin\/ui-kit'\?<Showcase\/>/);
+ assert.match(read('product/routes.ts'),/path==='\/admin\/ui-kit'/);
+});

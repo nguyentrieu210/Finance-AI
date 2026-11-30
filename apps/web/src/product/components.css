@@ -1,29 +1,3 @@
-/* Shared Compact ERP control tokens. All product modules use this sizing contract. */
-.nv-shell {
-  --nv-control-height:32px;
-  --nv-control-font:12px;
-  --nv-control-radius:4px;
-  --nv-control-padding:8px;
-  --nv-control-gap:4px;
-  --nv-control-border:#dce1e9;
-  --nv-control-bg:#fff;
-  --nv-control-fg:#344054;
-  --nv-control-hover:#f3f5f8;
-  --nv-control-primary:#bd2036;
-  --nv-control-primary-hover:#a2192e;
-  --nv-control-selected:#fcecef;
-  --nv-control-selected-text:#b51e34;
-  --nv-control-selected-border:#e9b6bd;
-}
-.nv-shell[data-theme=dark] {
-  --nv-control-border:var(--nv-border);
-  --nv-control-bg:var(--nv-surface);
-  --nv-control-fg:var(--nv-text);
-  --nv-control-hover:var(--nv-subtle);
-  --nv-control-selected:var(--nv-active);
-  --nv-control-selected-text:var(--nv-accent);
-  --nv-control-selected-border:#93505e;
-}
 /* Same dimensions for primary, secondary, tabs and icon controls. */
 .nv-shell :is(.nv-btn,.nv-btn-secondary,.nv-btn-tab,.nv-btn-icon,.nv-collapse-btn,.nv-search-btn,.nv-theme-btn,.nv-login-link,.nv-profile-action) {
   box-sizing:border-box;
@@ -68,7 +42,7 @@
 .nv-shell .nv-palette-search input{border:0;background:transparent}
 .nv-shell .nv-account-trigger{height:var(--nv-control-height);min-height:var(--nv-control-height);font-size:var(--nv-control-font)}
 .nv-shell .nv-account-popover>:is(button,a){height:var(--nv-control-height);font-size:var(--nv-control-font);padding:0 8px}
-.nv-shell .nv-table :is(th,td){font-size:12px;line-height:1.4;height:32px;padding:4px 8px}
+.nv-shell .nv-table :is(th,td){font-size:12px;line-height:1.4;height:var(--nv-row-height);padding:4px 8px}
 .nv-shell .nv-profile-head{font-size:13px}
 .nv-shell .nv-org-toolbar,.nv-shell .nv-row{align-items:center}
 .nv-shell .nv-profile-head .nv-btn-icon{font-size:16px}

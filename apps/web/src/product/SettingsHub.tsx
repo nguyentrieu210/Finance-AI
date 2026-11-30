@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import {Button,Panel,Stack,Toolbar,Badge} from '../ui-kit';
 import {sessionApi,message} from './sessionApi';
 import {navigate} from './DossierPages';
 import {employeeSupplierV1} from './reference-packages/employee-supplier-v1';
@@ -13,7 +14,7 @@ const steps=[
  ['types','5. Loại hồ sơ','Chọn gói HS01–HS04.2 và liên kết các phiên bản.','/admin/dossier-types'],
  ['runtime','6. Ban hành','Người kiểm duyệt độc lập xác nhận và kích hoạt.','/admin/dossier-types/activation']
 ] as const;
-const advanced=[['Quy tắc','/admin/rules'],['Thiết kế bảng kê','/admin/forms/table-preview'],['Mô phỏng quy tắc','/admin/simulation'],['Dữ liệu tham chiếu','/admin/references'],['Tổ chức & phân quyền','/admin/organization'],['Nhật ký kiểm toán','/audit'],['Giám sát vận hành','/ops'],['Đối soát tích hợp','/integration/reconciliation'],['Tính thử tài chính','/financial/preview']];
+const advanced=[['UI Kit dùng chung','/admin/ui-kit'],['Quy tắc','/admin/rules'],['Thiết kế bảng kê','/admin/forms/table-preview'],['Mô phỏng quy tắc','/admin/simulation'],['Dữ liệu tham chiếu','/admin/references'],['Tổ chức & phân quyền','/admin/organization'],['Nhật ký kiểm toán','/audit'],['Giám sát vận hành','/ops'],['Đối soát tích hợp','/integration/reconciliation'],['Tính thử tài chính','/financial/preview']];
 export function SettingsHub(){
  const [data,setData]=useState<Record<string,Status>>({}),[roles,setRoles]=useState<string[]>([]),[roleError,setRoleError]=useState(''),[revision,refresh]=useState(0);
  useEffect(()=>{const ctrl=new AbortController();setData({});setRoleError('');
@@ -23,13 +24,13 @@ export function SettingsHub(){
  }return()=>ctrl.abort()},[revision]);
  const admin=roles.includes('POLICY_ADMIN'),checker=roles.includes('FINANCE_APPROVER');
  const active=new Set((data.runtime?.items??[]).filter(t=>t.active&&t.compatible).map(t=>t.code));
- return <section className="nv-settings-hub">
-  <div className="nv-card nv-panel"><div className="nv-row"><strong>Cấu hình doanh nghiệp</strong><button className="nv-btn-secondary" onClick={()=>refresh(v=>v+1)}>Làm mới</button></div>
+ return <Stack className="nv-settings-hub">
+  <Panel><div className="nv-row"><strong>Cấu hình doanh nghiệp</strong><Button onClick={()=>refresh(v=>v+1)}>Làm mới</Button></div>
   {roleError&&<p role="alert">{roleError}</p>}
   {!admin&&!checker&&!roleError&&<p role="status">Bạn cần quyền quản trị chính sách hoặc người phê duyệt để cấu hình và ban hành. Quyền được kiểm tra từ máy chủ.</p>}
-  <div className="nv-setup-steps">{steps.map(([key,title,desc,to])=>{const st=data[key];return <div className="nv-setup-step" key={key}><div><strong>{title}</strong><p>{desc}</p></div><span className="nv-setup-state">{!st?'Đang tải':st.error?'Không truy cập được':key==='runtime'?active.size+' đã kích hoạt':st.count+(st.more?'+':'')+' mục'}</span><button className="nv-btn-secondary" onClick={()=>navigate(to)}>Mở</button></div>})}</div>
-  </div>
-  <div className="nv-card nv-panel"><strong>Gói nghiệp vụ Nam Việt · 5 loại hồ sơ</strong><div className="nv-table"><table><thead><tr><th>Mã</th><th>Nghiệp vụ</th><th>Biểu mẫu</th><th>Trạng thái</th></tr></thead><tbody>{employeeSupplierV1.map(p=><tr key={p.code}><td>{p.code}</td><td>{p.name}</td><td>{p.templates.map(t=>t.label.split(' – ')[0]).join(' + ')}</td><td>{!data.runtime?'Đang kiểm tra':data.runtime.error?'Chưa xác định':active.has(p.code)?'Đã kích hoạt':'Chưa kích hoạt'}</td></tr>)}</tbody></table></div><div className="nv-row"><button className="nv-btn" onClick={()=>navigate('/admin/dossier-types')}>Cấu hình gói nghiệp vụ</button><button className="nv-btn-secondary" onClick={()=>navigate('/admin/dossier-types/activation')}>Ban hành cấu hình</button></div></div>
-  <div className="nv-card nv-panel"><strong>Cài đặt nâng cao</strong><div className="nv-settings-links">{advanced.map(([label,to])=><button className="nv-btn-secondary" key={to} onClick={()=>navigate(to)}>{label}</button>)}</div></div>
- </section>
+  <div className="nv-setup-steps">{steps.map(([key,title,desc,to])=>{const st=data[key];return <div className="nv-setup-step" key={key}><div><strong>{title}</strong><p>{desc}</p></div><span className="nv-setup-state">{!st?'Đang tải':st.error?'Không truy cập được':key==='runtime'?active.size+' đã kích hoạt':st.count+(st.more?'+':'')+' mục'}</span><Button onClick={()=>navigate(to)}>Mở</Button></div>})}</div>
+  </Panel>
+  <Panel><strong>Gói nghiệp vụ Nam Việt · 5 loại hồ sơ</strong><div className="nv-table"><table><thead><tr><th>Mã</th><th>Nghiệp vụ</th><th>Biểu mẫu</th><th>Trạng thái</th></tr></thead><tbody>{employeeSupplierV1.map(p=><tr key={p.code}><td>{p.code}</td><td>{p.name}</td><td>{p.templates.map(t=>t.label.split(' – ')[0]).join(' + ')}</td><td>{!data.runtime?'Đang kiểm tra':data.runtime.error?'Chưa xác định':active.has(p.code)?'Đã kích hoạt':'Chưa kích hoạt'}</td></tr>)}</tbody></table></div><div className="nv-row"><Button variant="primary" onClick={()=>navigate('/admin/dossier-types')}>Cấu hình gói nghiệp vụ</Button><Button onClick={()=>navigate('/admin/dossier-types/activation')}>Ban hành cấu hình</Button></div></Panel>
+  <Panel><strong>Cài đặt nâng cao</strong><div className="nv-settings-links">{advanced.map(([label,to])=><Button key={to} onClick={()=>navigate(to)}>{label}</Button>)}</div></Panel>
+ </Stack>
 }
