@@ -23,7 +23,7 @@ pub struct Task {
     pub title: String,
     pub kind: String,
     pub task_state: String,
-    pub due_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub due_at: Option<String>,
 }
 
 pub async fn inbox(
@@ -56,7 +56,9 @@ pub async fn inbox(
     }
     recheck_authenticated(&mut tx, Some(proof)).await?;
     let rows = sqlx::query_as::<_, Task>(
-        "SELECT * FROM finance.signing_inbox_candidate($1,$2,$3,$4,$5,$6,$7)",
+        r#"SELECT envelope_id,revision_id,obligation_id,title,kind,task_state,
+           to_char(due_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS due_at
+           FROM finance.signing_inbox_candidate($1,$2,$3,$4,$5,$6,$7)"#,
     )
     .bind(Uuid::from(scope.tenant))
     .bind(Uuid::from(scope.company))
