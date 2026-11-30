@@ -53,6 +53,7 @@ mod reviews;
 mod risks;
 mod rules;
 mod session;
+mod signing;
 mod staff;
 mod templates;
 mod workflows;
@@ -651,6 +652,7 @@ pub fn router(state: OrganizationState) -> Router {
             get(reviews::readiness),
         )
         .route("/v1/jobs", get(workspace::jobs))
+        .route("/v1/signing/inbox", get(signing::list))
         .route("/v1/workspace/dossiers", get(workspace::contexts))
         .route(
             "/v1/workspace/dossiers/{dossier_id}",

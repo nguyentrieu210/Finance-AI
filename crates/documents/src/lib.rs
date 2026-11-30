@@ -1,11 +1,15 @@
 #![forbid(unsafe_code)]
 //! Isolated synthetic-only upload and quarantine prototype. No public API, DB,
 //! object-store provider, parser, clean transition or download.
+pub mod document_registry;
 pub mod evidence;
+pub mod gotenberg;
 pub mod repository;
 pub mod requirements;
 pub mod s3;
 pub mod scan;
+pub mod signature_fields;
+pub mod signing_lineage;
 pub mod storage_runtime;
 use chrono::{DateTime, TimeDelta, Utc};
 use finance_shared::{
