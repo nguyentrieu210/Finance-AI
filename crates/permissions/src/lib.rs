@@ -2,6 +2,7 @@
 //! Internal synthetic policy candidate. Resource attributes must come from a trusted repository,
 //! not HTTP fields. No financial action is enabled by this evaluator.
 pub mod scoped;
+pub mod signing_authority;
 
 use finance_shared::{
     contracts::{Action, CommandContext, Principal},
