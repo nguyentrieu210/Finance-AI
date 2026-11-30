@@ -55,23 +55,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/signing/inbox": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read directly assigned signing obligations */
-        get: operations["listSigningInbox"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/workspace/dossiers": {
         parameters: {
             query?: never;
@@ -2868,74 +2851,6 @@ export interface operations {
             };
             /** @description Not found */
             404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Dependency unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    listSigningInbox: {
-        parameters: {
-            query?: {
-                limit?: number;
-                cursor?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Authenticated direct-assignee task projection */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        items: {
-                            /** Format: uuid */
-                            envelope_id: string;
-                            /** Format: uuid */
-                            revision_id: string;
-                            /** Format: uuid */
-                            obligation_id: string;
-                            title: string;
-                            /** @enum {string} */
-                            kind: "APPROVAL" | "ELECTRONIC_SIGNATURE" | "DIGITAL_SIGNATURE";
-                            /** @enum {string} */
-                            task_state: "AWAITING_ACTION" | "OVERDUE" | "BLOCKED" | "SIGNING_PENDING" | "RECONCILIATION_REQUIRED";
-                            /** Format: date-time */
-                            due_at: string | null;
-                        }[];
-                        next_cursor?: string;
-                    };
-                };
-            };
-            /** @description Invalid page parameters */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Unauthenticated */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Forbidden */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };

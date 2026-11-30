@@ -1,4 +1,5 @@
-import {Panel,Row,TableFrame} from '../ui-kit';
+import {navigate} from './DossierPages';
+import {Panel,Row,TableFrame,DataGrid,Dialog,Badge,Alert,Icon} from '../ui-kit';
 import {Input} from '../ui-kit';
 import {useEffect,useRef,useState} from 'react';
 import {Button} from './Controls';
@@ -32,12 +33,19 @@ export function DossierTypeActivation(){
   })
  }
  return <Panel className="space-y-2">
-  <Row ><Button disabled={busy} onClick={()=>void call(load)}>Tải lại danh mục</Button></Row>
-  {error&&<p role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
-  <TableFrame ><table><thead><tr><th>Mã</th><th>Tên nghiệp vụ</th><th>Phiên bản</th><th>Trạng thái</th><th/></tr></thead><tbody>{items.map(i=><tr key={i.id}><td>{i.code}</td><td>{i.name}</td><td>{i.version}</td><td>{!i.compatible?'Chưa tương thích':i.active?'Đã kích hoạt':'Chờ xác nhận'}</td><td><Button disabled={busy} onClick={()=>{setSelected(i);setConfirmed(false)}}>Xem cấu hình</Button></td></tr>)}{!items.length&&<tr><td colSpan={5}>Không có loại hồ sơ thuộc phạm vi kiểm duyệt.</td></tr>}</tbody></table></TableFrame>
+  {error&&!selected&&<Alert tone="danger">{error}</Alert>}{message&&<Alert>{message}</Alert>}
+  {!busy&&!error&&!items.length&&<Alert tone="warning">Chưa có cấu hình đã lưu đủ điều kiện đưa vào kiểm duyệt. 19 mẫu PL01 nằm ở danh mục cấu hình, chưa phải hồ sơ đã ban hành. <Button onClick={()=>navigate("/admin/settings")}>Mở Cài đặt</Button></Alert>}<DataGrid<Item> rows={items} rowKey={i=>i.id} busy={busy} empty="Không có loại hồ sơ thuộc phạm vi kiểm duyệt." actions={<Button disabled={busy} onClick={()=>void call(load)}><Icon name="refresh"/>Làm mới</Button>} columns={[
+   {key:'code',label:'Mã',width:100,cell:i=>i.code,sortValue:i=>i.code,searchValue:i=>i.code},
+   {key:'name',label:'Tên nghiệp vụ',width:280,cell:i=>i.name,searchValue:i=>i.name},
+   {key:'version',label:'Phiên bản',width:100,cell:i=>i.version},
+   {key:'state',label:'Trạng thái',width:150,cell:i=><Badge tone={!i.compatible?'warning':i.active?'success':'info'}>{!i.compatible?'Chưa tương thích':i.active?'Đã kích hoạt':'Chờ xác nhận'}</Badge>},
+   {key:'action',label:'Thao tác',width:150,cell:i=><Button disabled={busy} onClick={()=>{setSelected(i);setConfirmed(false)}}>Xem cấu hình</Button>}
+  ]}/>
+  <Dialog open={!!selected} onClose={()=>{if(!busy){setSelected(undefined);setConfirmed(false)}}} title="Kiểm duyệt cấu hình" size="wide">
+  {error&&selected&&<Alert tone="danger">{error}</Alert>}
   {selected&&<div className="space-y-2"><strong>{selected.code} · {selected.name} · v{selected.version}</strong><p>{selected.configuration.description}</p>
-   <TableFrame ><table><tbody>{[['Chính sách',selected.configuration.policy_id],['Biểu mẫu',selected.configuration.form_version_id],['Workflow',selected.configuration.workflow_version_id],['Bộ mẫu theo thứ tự',selected.configuration.template_version_ids.join(' · ')],['Quy tắc chứng từ bổ sung',String(selected.configuration.document_rules.length)],['Cấp phê duyệt bổ sung',String(selected.configuration.approval_stages.length)]].map(([key,value])=><tr key={key}><th>{key}</th><td className="break-all">{value??'Chưa chọn'}</td></tr>)}</tbody></table></TableFrame>
+   <TableFrame ><table><tbody>{[['Quy định áp dụng',selected.configuration.policy_id?'Đã liên kết':'Chưa chọn'],['Biểu mẫu',selected.configuration.form_version_id?'Đã liên kết':'Chưa chọn'],['Luồng xử lý',selected.configuration.workflow_version_id?'Đã liên kết':'Chưa chọn'],['Mẫu xuất',String(selected.configuration.template_version_ids.length)+' mẫu'],['Quy tắc chứng từ bổ sung',String(selected.configuration.document_rules.length)],['Cấp phê duyệt bổ sung',String(selected.configuration.approval_stages.length)]].map(([key,value])=><tr key={key}><th>{key}</th><td className="break-all">{value??'Chưa chọn'}</td></tr>)}</tbody></table></TableFrame><details className="nv-config-technical"><summary>Mã phiên bản liên kết</summary><pre className="break-all whitespace-pre-wrap text-xs">{JSON.stringify({policy_id:selected.configuration.policy_id,form_version_id:selected.configuration.form_version_id,workflow_version_id:selected.configuration.workflow_version_id,template_version_ids:selected.configuration.template_version_ids},null,2)}</pre></details>
    {!selected.compatible?<p role="status">Không thể kích hoạt. Cần chính sách đang hiệu lực, đúng các phiên bản Core đang thực thi.</p>:selected.active?<p>Phiên bản đã kích hoạt.</p>:<><label><Input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)}/> Tôi đã đối chiếu đúng phiên bản cấu hình với chính sách đã duyệt.</label><Button variant="primary" disabled={!confirmed||busy} onClick={activate}>Kích hoạt loại hồ sơ</Button></>}
-  </div>}
+  </div>}</Dialog>
  </Panel>
 }

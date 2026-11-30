@@ -26,6 +26,8 @@ const INVALID: &str = "invalid render material or template";
 type Values = BTreeMap<String, String>;
 #[path = "office_tables.rs"]
 mod office_tables;
+#[path = "office_original.rs"]
+pub mod original;
 
 fn require(ok: bool) -> Result<()> {
     if ok { Ok(()) } else { Err(INVALID.into()) }

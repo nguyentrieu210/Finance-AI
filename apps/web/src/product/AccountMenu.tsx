@@ -23,7 +23,7 @@ export function AccountMenu({email,name}:Props){
  useEffect(()=>{const d=actionDialog.current;if(action&&d&&!d.open)d.showModal();return()=>{if(d?.open)d.close()}},[action]);
  function beginAction(kind:'profile'|'password'){setOpen(false);setProfileOpen(false);setAction(kind)}
  function actionLoaded(e:React.SyntheticEvent<HTMLIFrameElement>){try{const w=e.currentTarget.contentWindow;if(w?.location.origin===window.location.origin&&w.location.pathname==='/profile-api/actions/complete'&&w.document.body?.dataset.nvActionReturn==='1'){setAction(null);void refresh();window.dispatchEvent(new Event('focus'))}}catch{}}
- function picture(cls:string){return <span className={cls}>{avatar?<img src={avatar} alt=""/>:initials}</span>}
+ function picture(cls:string){return <span className={cls}>{avatar?<img src={avatar} alt="" onError={e=>{const failed=e.currentTarget.src;setAvatar(current=>{if(current!==failed)return current;URL.revokeObjectURL(failed);return null})}}/>:initials}</span>}
  return <div className="nv-account-menu" ref={menu}>
   <button className="nv-account-trigger" type="button" aria-expanded={open} aria-label="Thông tin người dùng" onClick={()=>{if(!open)void refresh();setOpen(v=>!v)}}>{picture('nv-user-avatar')}<span className="nv-user-name">{display}</span><span aria-hidden="true">⌄</span></button>
   {open&&<div className="nv-account-popover" aria-label="Thông tin người dùng">

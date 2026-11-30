@@ -46,7 +46,7 @@ test('package authoring uses exact form receipt and per-dossier runtime selector
  const migration=await readFile(new URL('../../../migrations/20261128039900_exact_dossier_components.sql',import.meta.url),'utf8');
  assert.match(ui,/c.family_id===receipt.id&&c.version===receipt.version/);
  assert.match(ui,/Idempotency-Key/);
- assert.match(ui,/draft.template_version_ids.length!==preset.templates.length/);
+ assert.match(ui,/draft.template_version_ids.length!==sourcePreset.templates.length/);
  assert.match(migration,/fv.id=selected_form/);
  assert.match(migration,/unnest\(typed_config.template_version_ids\) WITH ORDINALITY/);
  assert.match(migration,/typed template set incomplete/);

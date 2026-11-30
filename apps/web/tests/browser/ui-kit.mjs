@@ -17,9 +17,14 @@ const server=createServer((req,res)=>{
  if(path==='/v1/dashboard'){res.setHeader('Content-Type','application/json');const states=['draft','processing','needs_input','reviewable','ready','exported','handed_off','accounting_review','accepted_current','returned_current','cancelled'];res.end(JSON.stringify({items:[['dossiers.total','2'],['queue.pending_cases','2'],...states.map(k=>['dossiers.'+k,k==='draft'?'2':'0'])].map(([name,value])=>({name,value,unit:'case',as_of:'2026-11-30T05:00:00Z'}))}));return;}
  if(path==='/v1/review/queue'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({items:[]}));return;}
  if(path==='/v1/dossiers'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({items:[{id:'fixture-1',code:'SYN-example-long-identifier-001',kind:'PAYMENT',status:'DRAFT',revision:0,updated_at:'2026-11-30T03:52:29Z'},{id:'fixture-2',code:'SYN-example-long-identifier-002',kind:'PAYMENT',status:'DRAFT',revision:0,updated_at:'2026-11-30T03:55:52Z'}]}));return;}
+ if(path==='/product-api/dossier-types/runtime'&&new URL(req.url,'http://127.0.0.1').searchParams.has('checker')){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({items:[{id:'fixture-checker',code:'HS01',name:'Tạm ứng nhân viên',kind:'ADVANCE',version:1,active:false,compatible:false,configuration:{description:'Thử',policy_id:'policy',form_version_id:null,workflow_version_id:null,template_version_ids:[],document_rules:[],approval_stages:[]}}]}));return;}
  if(path==='/product-api/dossier-types/runtime'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({items:[{id:'fixture-hs01',code:'HS01',name:'Tạm ứng nhân viên',kind:'ADVANCE',version:1,active:true,compatible:true},{id:'fixture-hs04-2',code:'HS04.2',name:'Thanh toán nhà cung cấp sau giao hàng',kind:'PAYMENT',version:2,active:true,compatible:true}]}));return;}
  if(path==='/v1/dossiers/fixture-1'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({id:'fixture-1',code:'SYN-example-long-identifier-001',kind:'PAYMENT',status:'DRAFT',revision:0,version:1,updated_at:'2026-11-30T03:52:29Z'}));return;}
  if(path==='/v1/audit'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({items:[{id:'fixture-audit',occurred_at:'2026-11-30T05:00:00Z',action:'DOSSIER_CREATED',actor_id:'fixture-actor',resource_id:'fixture-resource',correlation_id:'fixture-correlation',digest:'fixture-digest'}]}));return;}
+ if(path==='/v1/policies'||path==='/product-api/policies'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({items:[{id:'10000000-0000-4000-8000-000000000001',name:'Chính sách thử giao diện',version:1,state:'DRAFT',effective_from:'2026-01-01T00:00:00Z',effective_to:'2027-01-01T00:00:00Z'}]}));return;}
+ if(path==='/v1/policies/10000000-0000-4000-8000-000000000001'){res.setHeader('Content-Type','application/json');res.setHeader('Finance-Version','fixture-version');res.end(JSON.stringify({id:'10000000-0000-4000-8000-000000000001',name:'Chính sách thử giao diện',version:1,state:'DRAFT'}));return;}
+ if(path==='/v1/policies/10000000-0000-4000-8000-000000000001/configuration'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({id:'10000000-0000-4000-8000-000000000001',name:'Chính sách thử giao diện',version:1,state:'DRAFT',dossier_kind:'PAYMENT',effective_from:'2026-01-01',effective_to:'2027-01-01',clauses:[{id:'fixture-clause',key:'K1',excerpt:'Căn cứ mẫu',page:1}],checklist:[{clause_key:'K1',document_kind:'INVOICE',mandatory:true}],critical_fields:[],finance_gate:null}));return;}
+ if(path==='/product-api/dossier-types'||path==='/product-api/dossier-types/components'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({items:[]}));return;}
  if(path==='/v1/dossiers/fixture-1/documents'||path==='/v1/dossiers/fixture-1/checklist'||path==='/v1/reservable-resources'||path==='/v1/policies'||path==='/v1/forms'||path==='/v1/workflows'||path==='/v1/templates'||path==='/v1/audit'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({items:[]}));return;}
  if(path==='/v1/workspace/dossiers'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({items:[{id:'fixture-1',code:'SYN-b04ab7a2-928b-46c2-86f3-b5cc1993925c',kind:'PAYMENT',status:'DRAFT',can_request:true,can_account:false,can_approve:false},{id:'fixture-2',code:'SYN-f1bf328c-4ed9-47d7-b4b6-e58c5ba5c8f8',kind:'ADVANCE',status:'REVIEWABLE',can_request:false,can_account:true,can_approve:false}]}));return;}
  if(path.startsWith('/profile-api/')||path.startsWith('/v1/')||path.startsWith('/product-api/')){res.writeHead(404).end();return;}
@@ -249,7 +254,7 @@ try{
  await page.goto('http://127.0.0.1:'+server.address().port+'/admin/settings');
  const groupNav=page.getByRole('navigation',{name:'Nhóm cài đặt',exact:true});await groupNav.waitFor();
  assert.equal(await groupNav.getByRole('link').count(),6);
- await groupNav.getByRole('link',{name:'Biểu mẫu & tài liệu'}).click();
+ await groupNav.getByRole('link',{name:'Biểu mẫu',exact:true}).click();
  const subNav=page.getByRole('navigation',{name:'Chức năng cài đặt',exact:true});
  await subNav.getByRole('link',{name:'Thiết kế bảng kê',exact:true}).click();
  assert.match(page.url(),/\/admin\/forms\/table-preview$/);
@@ -257,7 +262,7 @@ try{
  assert.equal(await page.locator('.nv-settings-navigation').evaluate(e=>getComputedStyle(e).position),'sticky');
  await page.goBack();await subNav.getByRole('link',{name:'Biểu mẫu',exact:true}).waitFor();
  assert.equal(await subNav.getByRole('link',{name:'Biểu mẫu',exact:true}).getAttribute('aria-current'),'page');
- for(const [role,expected,excluded] of [['ORG_ADMIN','Tổ chức','Biểu mẫu & tài liệu'],['FINANCE_APPROVER','Quy trình & hồ sơ','Tổ chức'],['POLICY_ADMIN','Biểu mẫu & tài liệu','Tổ chức']]){
+ for(const [role,expected,excluded] of [['ORG_ADMIN','Tổ chức','Biểu mẫu'],['FINANCE_APPROVER','Phê duyệt','Tổ chức'],['POLICY_ADMIN','Biểu mẫu','Tổ chức']]){
   fixtureRoles=[role];await page.goto('http://127.0.0.1:'+server.address().port+'/admin/settings');
   await groupNav.getByRole('link',{name:expected,exact:true}).waitFor();
   assert.equal(await groupNav.getByRole('link',{name:excluded,exact:true}).count(),0);
@@ -322,5 +327,172 @@ try{
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  assert.equal(writes,0);assert.deepEqual(errors,[]);
  console.log('PASS compact dossier codes, full-code search, one-row toolbar, scoped actions, mobile');
+ fixtureRoles=['REQUESTER','POLICY_ADMIN','FINANCE_APPROVER'];await page.setViewportSize({width:1440,height:900});
+ await page.goto('http://127.0.0.1:'+server.address().port+'/admin/policies');
+ await page.getByText('Chính sách thử giao diện',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Chi tiết',exact:true}).click();
+ let d=page.getByRole('dialog',{name:'Chi tiết cấu hình'});await d.waitFor();
+ await d.getByText('Căn cứ mẫu',{exact:true}).waitFor();assert.equal(await d.getByRole('button',{name:'Ban hành',exact:true}).count(),0);
+ await page.keyboard.press('Escape');
+ await page.getByRole('button',{name:/Tạo mới/}).click();
+ d=page.getByRole('dialog',{name:'Tạo mới'});await d.waitFor();
+ await d.getByRole('button',{name:/Thêm điều khoản/}).click();
+ await d.getByRole('textbox',{name:'Mã điều khoản 1'}).fill('K2');
+ await d.getByRole('textbox',{name:'Bằng chứng điều khoản 1'}).fill('10000000-0000-4000-8000-000000000002');
+ await d.getByRole('tab',{name:'Chứng từ',exact:true}).click();
+ await d.getByRole('button',{name:/Thêm chứng từ/}).click();
+ await d.getByRole('combobox',{name:'Điều khoản',exact:true}).selectOption('K2');
+ await d.getByRole('combobox',{name:'Loại chứng từ',exact:true}).selectOption('INVOICE');
+ await d.getByRole('tab',{name:'Kiểm soát hạn mức'}).click();
+ await d.getByRole('checkbox',{name:'Cấu hình cổng kiểm soát tài chính'}).check();
+ await d.getByRole('checkbox',{name:'Ngân sách',exact:true}).check();
+ await d.getByRole('textbox',{name:'Khóa Ngân sách'}).fill('budget.id');
+ await d.getByRole('tab',{name:'Căn cứ quy định',exact:true}).click();
+ assert.equal(await d.getByRole('textbox',{name:'Mã điều khoản 1'}).inputValue(),'K2');
+ assert.equal(await d.getByRole('button',{name:'Gửi yêu cầu',exact:true}).isDisabled(),true);
+ await page.keyboard.press('Escape');
+ await page.goto('http://127.0.0.1:'+server.address().port+'/admin/dossier-types');
+ await page.getByRole('button',{name:/Loại hồ sơ mới/}).click();
+ d=page.getByRole('dialog',{name:'Tạo loại hồ sơ'});await d.waitFor();
+ await d.getByLabel('Gói nghiệp vụ tham chiếu').selectOption('HS04.2');
+ await d.getByRole('button',{name:'Nạp vào nháp mới'}).click();
+ await d.getByRole('tab',{name:'Chứng từ',exact:true}).click();
+ assert.equal(await d.locator('[data-editor-tab=documents] input').evaluateAll(els=>els.some(e=>e.value==='VAT_INVOICE')),true);
+ await d.getByRole('tab',{name:'Quy trình & phê duyệt'}).click();
+ await d.getByRole('button',{name:'Tải chức vụ và phòng ban'}).waitFor();
+ await d.getByRole('tab',{name:'Thông tin chung'}).click();
+ assert.equal(await d.getByLabel('Mã loại hồ sơ').inputValue(),'HS04.2');
+ await page.keyboard.press('Escape');
+ await page.goto('http://127.0.0.1:'+server.address().port+'/admin/dossier-types/activation');
+ await page.getByRole('button',{name:'Xem cấu hình'}).click();
+ d=page.getByRole('dialog',{name:'Kiểm duyệt cấu hình'});await d.waitFor();
+ await d.getByText('Không thể kích hoạt.',{exact:false}).waitFor();
+ assert.equal(await d.getByRole('button',{name:'Kích hoạt loại hồ sơ'}).count(),0);
+ await page.keyboard.press('Escape');
+ assert.equal(writes,0);assert.deepEqual(errors,[]);
+ console.log('PASS policy visual editor, read-only configuration, reference package tabs, activation guard; no writes');
+ fixtureRoles=['REQUESTER','POLICY_ADMIN'];await page.setViewportSize({width:1440,height:900});
+ await page.goto('http://127.0.0.1:'+server.address().port+'/admin/settings');
+ await page.goto('http://127.0.0.1:'+server.address().port+'/admin/dossier-types?preset=HS02');
+ const presetDialog=page.getByRole('dialog',{name:'Tạo loại hồ sơ'});await presetDialog.waitFor();
+ assert.equal(await presetDialog.getByLabel('Mã loại hồ sơ').inputValue(),'HS02');
+ await page.keyboard.press('Escape');
+ await page.goto('http://127.0.0.1:'+server.address().port+'/admin/settings');
+ await page.getByRole('button',{name:'Xem quy trình 2025'}).click();
+ const ref=page.getByRole('dialog',{name:'Quy trình Nam Việt · hiệu lực theo văn bản 01/08/2025'});await ref.waitFor();
+ assert.equal(await ref.locator('tbody tr').count(),19);
+ await ref.getByRole('tab',{name:'Quy định chung'}).click();
+ await ref.getByText(/20.000.000 đồng/).waitFor();
+ await ref.getByRole('tab',{name:'Luồng phê duyệt'}).click();
+ assert.equal(await ref.locator('li').count(),8);
+ await ref.getByText(/Kế toán trưởng duyệt hồ sơ/).waitFor();
+ await page.keyboard.press('Escape');
+ await page.getByRole('button',{name:'Tạo hồ sơ nguồn'}).click();
+ const sourceDialog=page.getByRole('dialog',{name:'Tạo hồ sơ lưu tài liệu nguồn'});await sourceDialog.waitFor();
+ let createCalls=0;
+ await page.route('**/v1/dossiers',async route=>{if(route.request().method()!=='POST'){await route.continue();return}createCalls++;assert.equal(route.request().postDataJSON().kind,'PAYMENT');assert.ok(route.request().headers()['idempotency-key']);await route.fulfill({status:201,contentType:'application/json',body:JSON.stringify({id:'fixture-1',company_id:'fixture-company',status:'DRAFT'})})});
+ await sourceDialog.getByRole('button',{name:'Tạo nháp và tải tài liệu'}).click();
+ await page.waitForURL('**/dossiers/fixture-1/documents?source=POLICY_SOURCE');
+ assert.equal(createCalls,1);
+ await page.unroute('**/v1/dossiers');
+ await page.route('**/v1/dossiers/fixture-1',async route=>route.fulfill({status:200,contentType:'application/json',headers:{'Finance-Version':'v0'},body:JSON.stringify({id:'fixture-1',code:'fixture',kind:'PAYMENT',status:'DRAFT',revision:0,version:0})}));
+ await page.reload();
+ await page.getByText('Thêm chứng từ mới',{exact:true}).waitFor();
+ const selection=page.getByLabel('Loại chứng từ',{exact:true});assert.equal(await selection.inputValue(),'POLICY_SOURCE');
+ const calls=[];const keys=[];let uploadAttempts=0;
+ const fileData=Buffer.from('%PDF-1.4 synthetic UI fixture');
+ const {createHash}=await import('node:crypto');const hex=createHash('sha256').update(fileData).digest('hex'),b64=createHash('sha256').update(fileData).digest('base64');
+ await page.route('**/v1/dossiers/fixture-1/documents',async route=>{
+  if(route.request().method()!=='POST'){await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({items:[]})});return}
+  calls.push('metadata');assert.equal(route.request().headers()['if-finance-version'],'v0');assert.equal(route.request().postDataJSON().sha256,hex);assert.equal(route.request().postDataJSON().kind,'POLICY_SOURCE');keys.push(route.request().headers()['idempotency-key']);await route.fulfill({status:201,contentType:'application/json',headers:{'Finance-Version':'v1'},body:JSON.stringify({document_id:'fixture-document',required_sha256:hex,state:'PENDING_UPLOAD'})})
+ });
+ await page.route('**/v1/dossiers/fixture-1/documents/fixture-document/upload-grants',async route=>{
+  calls.push('grant');assert.equal(route.request().headers()['if-finance-version'],'v1');keys.push(route.request().headers()['idempotency-key']);await route.fulfill({status:201,contentType:'application/json',headers:{'Finance-Version':'v2'},body:JSON.stringify({document_id:'fixture-document',generation:1,upload_url:'https://storage.fixture.invalid/immutable',expires_at:new Date(Date.now()+60000).toISOString(),content_type:'application/pdf',checksum_sha256_base64:b64})})
+ });
+ await page.route('https://storage.fixture.invalid/**',async route=>{
+  uploadAttempts++;assert.equal(route.request().method(),'PUT');assert.equal(route.request().headers()['if-none-match'],'*');assert.equal(route.request().headers()['x-amz-checksum-sha256'],b64);calls.push('upload');await route.fulfill({status:200,headers:{'Access-Control-Allow-Origin':'*'}})
+ });
+ await page.route('**/v1/dossiers/fixture-1/documents/fixture-document/finalize',async route=>{
+  calls.push('finalize');assert.equal(route.request().headers()['if-finance-version'],'v2');assert.equal(route.request().postDataJSON().sha256,hex);keys.push(route.request().headers()['idempotency-key']);
+  if(calls.filter(x=>x==='finalize').length===1){await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({code:'TEMPORARY',message:'fixture temporary failure'})});return}
+  await route.fulfill({status:202,contentType:'application/json',headers:{'Finance-Version':'v3'},body:JSON.stringify({id:'fixture-job',state:'QUEUED',attempt:0,progress:0})})
+ });
+ await page.route('**/v1/jobs/fixture-job',async route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({id:'fixture-job',state:'SUCCEEDED',attempt:1,progress:100})}));
+ await page.locator('input[type=file]').setInputFiles({name:'synthetic.pdf',mimeType:'application/pdf',buffer:fileData});
+ await page.getByRole('button',{name:'Tải lên & quét an toàn'}).click();
+ await page.getByRole('button',{name:'Tiếp tục tải lên'}).waitFor();
+ await page.getByRole('button',{name:'Tiếp tục tải lên'}).click();
+ await page.getByText('Đã tiếp nhận, đang chờ quét an toàn',{exact:true}).waitFor();
+ assert.deepEqual(calls,['metadata','grant','upload','finalize','finalize']);assert.equal(uploadAttempts,1);assert.equal(keys[2],keys[3]);assert.equal(new Set(keys).size,3);
+ await page.getByText('Đã xử lý xong — xem trạng thái tài liệu trong bảng.',{exact:true}).waitFor();
+ assert.equal(writes,0);assert.deepEqual(errors,[]);
+ console.log('PASS source intake and one-click signed upload, checksum, phase version, same-key retry, scan polling (isolated mocked endpoints)');
+ await page.unrouteAll({behavior:'wait'});
+ fixtureRoles=['REQUESTER','POLICY_ADMIN'];await page.setViewportSize({width:1440,height:900});
+ await page.goto('http://127.0.0.1:'+server.address().port+'/admin/policies');
+ await page.getByRole('combobox',{name:'Gói chính sách tham chiếu'}).selectOption('ADVANCE');
+ await page.getByRole('button',{name:'Nạp nháp 2025'}).click();
+ const pd=page.getByRole('dialog',{name:'Tạo mới'});await pd.waitFor();
+ assert.equal(await pd.getByRole('textbox',{name:'Mã điều khoản 2'}).inputValue(),'IV.1.4');
+ assert.equal(await pd.getByRole('textbox',{name:'Bằng chứng điều khoản 2'}).inputValue(),'');
+ await pd.getByText('Hạn mức tạm ứng',{exact:true}).waitFor();
+ await pd.getByRole('tab',{name:'Chứng từ',exact:true}).click();
+ assert.equal(await pd.getByRole('combobox',{name:'Loại chứng từ',exact:true}).count(),0);
+ await pd.getByRole('checkbox',{name:'Tôi xác nhận nội dung và căn cứ.'}).check();
+ await pd.getByRole('button',{name:'Gửi yêu cầu',exact:true}).click();
+ assert.equal(writes,0);
+ await page.keyboard.press('Escape');
+ console.log('PASS Nam Viet 2025 prefilled policy clauses, unbound evidence and checklist, no automatic writes');
+ await page.goto('http://127.0.0.1:'+server.address().port+'/admin/dossier-types?preset=NV-III.1');
+ let pl=page.getByRole('dialog',{name:'Tạo loại hồ sơ'});await pl.waitFor();
+ assert.equal(await pl.getByRole('combobox',{name:'Trường hợp PL01'}).locator('option').count(),20);
+ assert.equal(await pl.getByLabel('Mã loại hồ sơ').inputValue(),'NV-III.1');
+ await pl.getByRole('tab',{name:'Chứng từ',exact:true}).click();
+ assert.ok(await pl.locator('[data-editor-tab=documents] input').evaluateAll(els=>els.some(e=>e.value==='TRAVEL_PAPER')));
+ assert.ok(await pl.locator('[data-editor-tab=documents] input').evaluateAll(els=>els.some(e=>e.value==='TRAVEL_DECISION')));
+ assert.equal(await pl.getByRole('button',{name:'Lưu phiên bản nháp'}).isDisabled(),true);
+ await page.keyboard.press('Escape');
+ await page.goto('http://127.0.0.1:'+server.address().port+'/admin/dossier-types?preset=NV-I.1.1.A');
+ pl=page.getByRole('dialog',{name:'Tạo loại hồ sơ'});await pl.waitFor();
+ await pl.getByRole('tab',{name:'Chứng từ',exact:true}).click();
+ assert.ok(await pl.locator('[data-editor-tab=documents] input').evaluateAll(els=>els.some(e=>e.value==='QUOTATION,PURCHASE_ORDER,CONTRACT')));
+ assert.equal(await pl.locator('[data-editor-tab=documents] input').evaluateAll(els=>els.some(e=>e.value==='INVOICE,VAT_INVOICE')),false);
+ await page.keyboard.press('Escape');assert.equal(writes,0);assert.deepEqual(errors,[]);
+ console.log('PASS 19 PL01 draft options, mandatory travel evidence, OR order alternatives, no premature invoice, no writes');
+ await page.goto('http://127.0.0.1:'+server.address().port+'/admin/dossier-types');
+ await page.getByText('0 phiên bản đã lưu',{exact:true}).waitFor();
+ const catalog=page.locator('.nv-kit-datagrid');
+ assert.equal(await catalog.locator('tbody tr').count(),19);
+ assert.equal(await catalog.locator('tbody').getByText('Mẫu chưa lưu',{exact:true}).count(),19);
+ await catalog.getByRole('combobox',{name:'Lọc loại hồ sơ'}).selectOption('ADVANCE');
+ assert.equal(await catalog.locator('tbody tr').count(),2);
+ await catalog.getByRole('combobox',{name:'Lọc loại hồ sơ'}).selectOption('SETTLEMENT');
+ assert.equal(await catalog.locator('tbody tr').count(),3);
+ await catalog.locator('tbody tr').filter({hasText:'NV-III.1'}).getByRole('button',{name:'Cấu hình',exact:true}).click();
+ const fromCatalog=page.getByRole('dialog',{name:'Tạo loại hồ sơ'});await fromCatalog.waitFor();
+ assert.equal(await fromCatalog.getByLabel('Mã loại hồ sơ').inputValue(),'NV-III.1');
+ assert.equal(await fromCatalog.getByRole('button',{name:'Lưu phiên bản nháp'}).isDisabled(),true);
+ await page.keyboard.press('Escape');
+ assert.equal(writes,0);assert.deepEqual(errors,[]);
+ console.log('PASS empty database displays 19 reference rows, category filters, direct draft editor and no fake saved records');
+ fixtureRoles=['REQUESTER','POLICY_ADMIN','FINANCE_APPROVER','ORG_ADMIN'];await page.setViewportSize({width:1440,height:900});
+ await page.goto('http://127.0.0.1:'+server.address().port+'/admin/settings');
+ await page.locator('.nv-setup-metrics').waitFor();
+ assert.equal(await page.locator('.nv-setup-metrics>div').count(),3);
+ assert.equal(await page.locator('.nv-settings-hub table:visible tbody tr').count(),19);
+ await page.getByRole('navigation',{name:'Nhóm cài đặt'}).getByRole('link',{name:'Quy định',exact:true}).click();
+ await page.getByRole('button',{name:'Xem quy trình 2025'}).waitFor();
+ await page.getByRole('navigation',{name:'Nhóm cài đặt'}).getByRole('link',{name:'Phê duyệt',exact:true}).click();
+ await page.getByRole('button',{name:/Tạo mới/}).click();
+ const wf=page.getByRole('dialog',{name:'Tạo mới'});await wf.waitFor();
+ await wf.getByText('Nạp 11 bước chuẩn',{exact:true}).waitFor();
+ assert.ok(await wf.getByText('Gửi kiểm tra',{exact:true}).count()>0);
+ assert.ok(await wf.getByText('Xem / chỉnh điều kiện',{exact:true}).count()>0);
+ await page.keyboard.press('Escape');
+ await page.setViewportSize({width:390,height:844});
+ await page.goto('http://127.0.0.1:'+server.address().port+'/admin/settings');
+ await page.locator('.nv-setup-metrics').waitFor();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ assert.equal(writes,0);assert.deepEqual(errors,[]);
+ console.log('PASS six settings categories, setup status, Vietnamese workflow and mobile; no writes');
  console.log('PASS: real Chromium; desktop/mobile, dark theme, forms, pagination, dialog, atomic Excel paste, tree, date filter, file validation, keyboard tabs, menu, sorted/filtered DataGrid, selection, pin, hide, pointer/keyboard resize, preference reload, safe viewer, mobile sidebar; no API mutations');
 }finally{await browser?.close();server.close()}

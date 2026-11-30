@@ -1,4 +1,4 @@
-import {Panel,Row,TableFrame} from '../ui-kit';
+import {Panel,Row,TableFrame,Dialog,Icon,Badge,DataGrid} from '../ui-kit';
 import {Input,Select} from '../ui-kit';
 import {useEffect,useRef,useState} from 'react';
 import {Button} from './Controls';
@@ -16,6 +16,7 @@ async function api<T>(path:string,signal:AbortSignal,init:RequestInit={}):Promis
  return await r.json() as T;
 }
 export function WorkflowDesigner(){
+ const [editing,setEditing]=useState(false);
  const [items,setItems]=useState<Workflow[]>([]),[policies,setPolicies]=useState<Policy[]>([]),[cursor,setCursor]=useState(''),[policyCursor,setPolicyCursor]=useState('');
  const [baseline,setBaseline]=useState<Edge[]>([]),[edges,setEdges]=useState<Edge[]>([]),[current,setCurrent]=useState<Definition>(),[name,setName]=useState(''),[policy,setPolicy]=useState(''),[reason,setReason]=useState(''),[version,setVersion]=useState(''),[selected,setSelected]=useState('DRAFT');
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[uncertain,setUncertain]=useState(false);
@@ -45,9 +46,9 @@ export function WorkflowDesigner(){
  async function open(signal:AbortSignal,id:string,revision?:string){
   const d=await api<Definition>('/product-api/workflows/'+encodeURIComponent(id)+'/definition'+(revision?'?'+new URLSearchParams({version:revision}):''),signal);
   if(d.workflow_id!==id||d.definition.version!==d.version||!Array.isArray(d.definition.transitions))throw Error('Phiên bản quy trình không khớp.');
-  if(!signal.aborted){setCurrent(d);setName(d.name);setPolicy(d.policy_id);setEdges(d.definition.transitions);setVersion(String(d.version));setReason('');setMessage('')}
+  if(!signal.aborted){setEditing(true);setCurrent(d);setName(d.name);setPolicy(d.policy_id);setEdges(d.definition.transitions);setVersion(String(d.version));setReason('');setMessage('')}
  }
- function fresh(){setCurrent(undefined);setName('');setPolicy('');setReason('');setVersion('');setEdges(baseline);setMessage('')}
+ function fresh(){setEditing(true);setCurrent(undefined);setName('');setPolicy('');setReason('');setVersion('');setEdges(baseline);setMessage('')}
  const writable=!current||(current.state==='DRAFT'&&items.find(i=>i.id===current.workflow_id)?.version===current.version);
  function save(){void run(async signal=>{
    if(!pending.current){
@@ -67,14 +68,20 @@ export function WorkflowDesigner(){
    if(!signal.aborted)setMessage('Đã lưu '+receipt.name+' · phiên bản '+receipt.version);
  })}
  return <Panel className="space-y-3">
-  <Row ><Button disabled={busy||uncertain} onClick={()=>void run(async s=>{await list(s);await loadPolicies(s)})}>Tải lại</Button><Button disabled={busy||uncertain||!baseline.length} onClick={fresh}>＋ Quy trình mới</Button></Row>
-  {error&&<p role="alert" className="nv-org-error">{error}</p>}{message&&<p role="status">{message}</p>}
-  <TableFrame ><table><thead><tr><th>Tên quy trình</th><th>Phiên bản</th><th>Trạng thái</th><th/></tr></thead><tbody>{items.map(w=><tr key={w.id}><td>{w.name}</td><td>{w.version}</td><td>{w.state}</td><td><Button disabled={busy||uncertain} onClick={()=>void run(s=>open(s,w.id))}>Mở</Button></td></tr>)}{!items.length&&<tr><td colSpan={4}>Chưa có quy trình trong danh mục.</td></tr>}</tbody></table></TableFrame>
-  {cursor&&<Button disabled={busy||uncertain} onClick={()=>void run(s=>list(s,cursor))}>Tải thêm</Button>}
+  {error&&!editing&&<p role="alert" className="nv-org-error">{error}</p>}
+  <DataGrid<Workflow> rows={items} rowKey={w=>w.id} busy={busy&&!editing} empty="Chưa có luồng xử lý đã lưu." columns={[
+ {key:'name',label:'Tên quy trình',width:320,cell:w=>w.name,searchValue:w=>w.name,sortValue:w=>w.name},
+ {key:'version',label:'Phiên bản',width:100,cell:w=>w.version},
+ {key:'state',label:'Trạng thái',width:140,cell:w=><Badge>{w.state==='DRAFT'?'Nháp':w.state}</Badge>},
+ {key:'action',label:'Thao tác',width:110,cell:w=><Button disabled={busy||uncertain} onClick={()=>void run(s=>open(s,w.id))}>Chi tiết</Button>}
+ ]} actions={<><Button disabled={busy||uncertain} onClick={()=>void run(async s=>{await list(s);await loadPolicies(s)})}><Icon name="refresh"/>Làm mới</Button><Button variant="primary" disabled={busy||uncertain||!baseline.length} onClick={fresh}>＋ Quy trình mới</Button></>}/>
+ {cursor&&<Button disabled={busy||uncertain} onClick={()=>void run(s=>list(s,cursor))}>Tải thêm</Button>}
+ <Dialog open={editing} onClose={()=>{if(!busy&&!uncertain)setEditing(false)}} title={current?'Chi tiết luồng xử lý':'Tạo luồng xử lý'} size="wide">
+ {error&&editing&&<p role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
   <form onSubmit={e=>{e.preventDefault();save()}}>
    <fieldset disabled={busy||uncertain||!writable} className="space-y-2">
     <Row className="flex-wrap"><label>Tên quy trình<Input required maxLength={100} value={name} onChange={e=>setName(e.target.value)}/></label>
-     <label>Chính sách nháp<Select required disabled={!!current} value={policy} onChange={e=>setPolicy(e.target.value)}><option value="">Chọn chính sách</option>{policy&&!policies.some(p=>p.id===policy)&&<option value={policy}>Chính sách đã liên kết</option>}{policies.map(p=><option key={p.id} value={p.id}>{p.name??p.dossier_kind??p.id}</option>)}</Select></label>
+     <label>Quy định áp dụng<Select required disabled={!!current} value={policy} onChange={e=>setPolicy(e.target.value)}><option value="">Chọn quy định</option>{policy&&!policies.some(p=>p.id===policy)&&<option value={policy}>Chính sách đã liên kết</option>}{policies.map(p=><option key={p.id} value={p.id}>{p.name??p.dossier_kind??p.id}</option>)}</Select></label>
      {policyCursor&&!current&&<Button onClick={()=>void run(s=>loadPolicies(s,policyCursor))}>Tải thêm chính sách</Button>}</Row>
     {current&&<label>Lý do tạo phiên bản mới<Input required maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></label>}
    </fieldset>
@@ -82,9 +89,9 @@ export function WorkflowDesigner(){
   </form>
   {uncertain&&!busy&&<Button onClick={()=>{pending.current=null;setUncertain(false);fresh();void run(s=>list(s))}}>Bỏ lệnh chờ và kiểm tra danh mục</Button>}
   {current&&<Row className="flex-wrap"><label>Phiên bản lịch sử<Input type="number" min={1} value={version} onChange={e=>setVersion(e.target.value)}/></label><Button disabled={busy||uncertain||!/^\d+$/.test(version)} onClick={()=>void run(s=>open(s,current.workflow_id,version))}>Xem phiên bản</Button><Button disabled={busy||uncertain} onClick={()=>void run(s=>open(s,current.workflow_id))}>Mới nhất</Button></Row>}
-  <p>Luồng chuẩn bắt buộc của Core. Chưa cho thêm trạng thái, đổi vai trò hoặc bỏ guard; chưa thực thi điều kiện phê duyệt tùy chỉnh.</p>
+  <p className="text-muted">Các bước kiểm tra bắt buộc được giữ nguyên. Cấp duyệt theo chức vụ thiết lập tại từng loại hồ sơ.</p>
   <Row className="flex-wrap" aria-label="Trạng thái quy trình">{Object.keys(states).map(s=><Button key={s} variant={selected===s?'primary':'secondary'} aria-pressed={selected===s} onClick={()=>setSelected(s)}>{states[s]}</Button>)}</Row>
   <TableFrame ><table><thead><tr><th>Thao tác</th><th>Từ</th><th>Đến</th><th>Vai trò</th><th>Điều kiện bắt buộc</th></tr></thead><tbody>{edges.filter(e=>e.from===selected||e.to===selected).map(e=><tr key={e.command+e.from+e.to}><td>{e.command}</td><td>{states[e.from]??e.from}</td><td>{states[e.to]??e.to}</td><td>{roles[e.role]??e.role}</td><td>{e.guard_refs.map(g=><span className="block" key={g}>{g}</span>)}</td></tr>)}</tbody></table></TableFrame>
-  {current&&<small>Phiên bản đã lưu: {current.version} · {current.state} · SHA-256 {current.hash}</small>}
- </Panel>
+  {current&&<details className="nv-config-technical"><summary>Thông tin phiên bản</summary><small>Phiên bản đã lưu: {current.version} · {current.state} · SHA-256 {current.hash}</small></details>}
+ </Dialog></Panel>
 }

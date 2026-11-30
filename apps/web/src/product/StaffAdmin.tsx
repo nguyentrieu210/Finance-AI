@@ -1,4 +1,4 @@
-import {Panel,TableFrame,Row} from '../ui-kit';
+import {Panel,TableFrame,Row,Dialog,Icon,Tabs} from '../ui-kit';
 import {Input,Select} from '../ui-kit';
 import {useEffect,useRef,useState} from 'react';
 import {Button} from './Controls';
@@ -61,12 +61,12 @@ export function StaffAdmin({members,units,initialMember}:{members:Member[];units
  const row=edit?.row;
  const selectedRole=data.roles.find(r=>r.id===row?.role_id);
  const canCreate=ready&&!busy;
- return <Panel className="nv-org"><div className="nv-org-toolbar"><div className="nv-org-tabs" role="tablist">{kinds.map(k=><Button key={k} variant="tab" role="tab" aria-selected={kind===k} onClick={()=>{setKind(k);setEdit(null)}}>{labels[k]}</Button>)}</div><Button onClick={()=>void load()}>Làm mới</Button><Button variant="primary" disabled={!canCreate} onClick={()=>open()}>＋ Thêm</Button></div>
- <p>Vai trò tùy chỉnh là cấu hình quản trị, chưa cấp quyền nghiệp vụ tài chính. Lời mời cần được phát hành; Resend chỉ gửi sau khi dịch vụ email được cấu hình. Người nhận phải xác minh email và được quản trị viên phê duyệt trước khi có quyền.</p>
+ return <Panel className="nv-org"><div className="nv-org-toolbar"><Tabs label="Nhân sự và chức vụ" items={kinds.map(id=>({id,label:labels[id]}))} value={kind} onChange={k=>{setKind(k);setEdit(null)}}/><Button onClick={()=>void load()}><Icon name="refresh"/>Làm mới</Button><Button variant="primary" disabled={!canCreate} onClick={()=>open()}>＋ Thêm</Button></div>
+ <details className="nv-config-technical"><summary>Điều kiện cấp quyền và gửi lời mời</summary><p>Vai trò tùy chỉnh chưa cấp quyền nghiệp vụ tài chính. Lời mời cần phát hành và dịch vụ email được cấu hình; người nhận xác minh email và được phê duyệt.</p></details>
  {err&&<p role="alert" className="nv-org-error">{err}</p>}
  {ready&&kind==="invitations"&&<StaffImport existing={[...members.map(m=>m.email??""),...data.invitations.map(r=>r.email??"")]} onSaved={load}/>}
  {ready&&<TableFrame ><table><thead><tr><th>Đối tượng</th><th>Thông tin</th><th>Trạng thái</th><th>Phiên bản</th><th>Thao tác</th></tr></thead><tbody>{data[kind].map(r=><tr key={r.id}><td>{r.name||r.email||memberName(r.actor_id)}</td><td>{kind==='departments'?unitName(r.department_id)+' · '+positionName(r.position_id)+(r.is_primary?' · Chính':''):kind==='roles'?r.capabilities?.map(c=>capabilityLabel(c)).join(', '):kind==='assignments'?roleName(r.role_id)+' · '+(r.department_id?unitName(r.department_id):'Công ty')+' · phiên bản '+r.role_version:'—'}</td><td>{kind==='invitations'?invitationState(r):r.status||(r.active?'Hoạt động':'Ngừng')}</td><td>{r.version}</td><td>{kind==='invitations'?r.status==='DRAFT'?<Button disabled={busy} variant="primary" onClick={()=>void issueInvitation(r,true)}>Gửi lời mời</Button>:r.status==='ISSUED'?<Button disabled={busy} onClick={()=>void issueInvitation(r,false)}>Thu hồi</Button>:<Button disabled>{r.status==='ACCEPTED'?'Đã nhận':'Đã thu hồi'}</Button>:<Button disabled={r.active===false||r.status==='CANCELLED'} onClick={()=>open(r)}>{kind==='assignments'?'Thu hồi':'Sửa'}</Button>}</td></tr>)}{!data[kind].length&&<tr><td colSpan={5}>Chưa có dữ liệu.</td></tr>}</tbody></table></TableFrame>}
- {edit&&row&&<div className="nv-org-modal" role="dialog" aria-modal="true"><div className="nv-card nv-panel"><Row ><strong>{labels[kind]}</strong><Button variant="icon" aria-label="Đóng" onClick={()=>setEdit(null)}>×</Button></Row><form onSubmit={e=>{e.preventDefault();void save()}}>
+ {edit&&row&&<Dialog open={!!edit} onClose={()=>{if(!busy)setEdit(null)}} title={labels[kind]}><form onSubmit={e=>{e.preventDefault();void save()}}>
  {(kind==='positions'||kind==='roles')&&<label>Tên<Input required maxLength={200} value={row.name||''} onChange={e=>change({name:e.target.value})}/></label>}
  {kind==='invitations'&&<label>Email<Input type="email" required disabled={edit.version!==null} value={row.email||''} onChange={e=>change({email:e.target.value})}/></label>}
  {(kind==='departments'||kind==='assignments')&&<label>Nhân viên<Select required disabled={edit.version!==null} value={row.actor_id||''} onChange={e=>change({actor_id:e.target.value})}><option value="">Chọn nhân viên</option>{members.filter(m=>m.active||m.subject_id===row.actor_id).map(m=><option value={m.subject_id} key={m.id}>{memberName(m.subject_id)}</option>)}</Select></label>}
@@ -75,6 +75,6 @@ export function StaffAdmin({members,units,initialMember}:{members:Member[];units
  {kind==='roles'&&<fieldset><legend>Quyền nghiệp vụ dự kiến</legend>{Object.entries(caps).map(([c,l])=><label key={c}><Input type="checkbox" checked={row.capabilities?.includes(c)||false} onChange={e=>change({capabilities:e.target.checked?[...(row.capabilities||[]),c]:(row.capabilities||[]).filter(v=>v!==c)})}/>{l}</label>)}<p>Sửa vai trò tạo phiên bản mới, không tự mở rộng quyền gán cũ.</p></fieldset>}
  {kind==='assignments'&&<><label>Vai trò<Select required disabled={edit.version!==null} value={row.role_id||''} onChange={e=>change({role_id:e.target.value})}><option value="">Chọn vai trò</option>{data.roles.filter(r=>r.active||r.id===row.role_id).map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</Select></label><p>{selectedRole?.capabilities?.map(c=>capabilityLabel(c)).join(', ')}</p><label>Hết hạn<Input type="datetime-local" disabled={edit.version!==null} onChange={e=>change({valid_until:e.target.value?new Date(e.target.value).toISOString():null})}/></label></>}
  <Row ><Button type="button" onClick={()=>setEdit(null)}>Hủy</Button>{edit.version!==null&&['positions','departments','roles'].includes(kind)&&<Button type="button" disabled={busy} onClick={()=>void save(true)}>Ngừng hoạt động</Button>}<Button type="submit" variant="primary" disabled={busy}>{edit.version!==null&&['invitations','assignments'].includes(kind)?'Xác nhận thu hồi':'Lưu'}</Button></Row>
- </form></div></div>}
+ </form></Dialog>}
  </Panel>
 }

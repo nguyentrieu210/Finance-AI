@@ -1,6 +1,5 @@
 import {DocumentViewer} from '../ui-kit';
-import {lazy,Suspense,useEffect,useState} from 'react';
-const PdfCanvasViewer=lazy(()=>import('./PdfCanvasViewer'));
+import {useEffect,useState} from 'react';
 import {sessionApi,message} from './sessionApi';
 import type {components} from '../generated/api';
 const limit=25*1024*1024;
@@ -20,12 +19,12 @@ async function checkedBlob(path:string,sha:string,signal:AbortSignal,rendered:bo
  if(rendered&&!pdf)throw Error('Bản kết xuất không phải PDF');
  return {blob:new Blob([data],{type:pdf?'application/pdf':png?'image/png':jpeg?'image/jpeg':'application/octet-stream'}),mime:pdf?'application/pdf':png?'image/png':jpeg?'image/jpeg':'application/octet-stream'};
 }
-export function VerifiedPreview({dossierId,documentId,evidenceId,renderedSha,expectedSha,page,onClose,allowLayoutDraft=false}:{dossierId?:string;documentId?:string;evidenceId?:string;renderedSha?:string;expectedSha?:string;page?:number;onClose:()=>void;allowLayoutDraft?:boolean}){
- const [url,setUrl]=useState(''),[mime,setMime]=useState(''),[pdfBlob,setPdfBlob]=useState<Blob>(),[err,setErr]=useState(''),[busy,setBusy]=useState(true);
- useEffect(()=>{const c=new AbortController();let objectUrl='';setUrl('');setPdfBlob(undefined);setErr('');setBusy(true);async function load(){let path:string,sha:string;
+export function VerifiedPreview({dossierId,documentId,evidenceId,renderedSha,expectedSha,page,onClose}:{dossierId?:string;documentId?:string;evidenceId?:string;renderedSha?:string;expectedSha?:string;page?:number;onClose:()=>void}){
+ const [url,setUrl]=useState(''),[mime,setMime]=useState(''),[err,setErr]=useState(''),[busy,setBusy]=useState(true);
+ useEffect(()=>{const c=new AbortController();let objectUrl='';setUrl('');setErr('');setBusy(true);async function load(){let path:string,sha:string;
  if(evidenceId&&renderedSha){path='/v1/evidence/'+encodeURIComponent(evidenceId)+'/rendered';sha=renderedSha}
  else {if(!dossierId||!documentId)throw Error('Thiếu phạm vi chứng từ');const base='/v1/dossiers/'+encodeURIComponent(dossierId)+'/documents/'+encodeURIComponent(documentId);const {data}=await sessionApi<components['schemas']['Download']>(base+'/download',{signal:c.signal});const u=new URL(data.url,location.origin);if(u.origin!==location.origin||u.pathname!==base+'/content'||Date.parse(data.expires_at)<=Date.now()||(expectedSha&&expectedSha!==data.sha256))throw Error('Biên nhận tải xuống không hợp lệ');path=u.href;sha=data.sha256}
- const result=await checkedBlob(path,sha,c.signal,!!renderedSha);if(c.signal.aborted)return;objectUrl=URL.createObjectURL(result.blob);setUrl(objectUrl);setMime(result.mime);if(result.mime==='application/pdf')setPdfBlob(result.blob)
+ const result=await checkedBlob(path,sha,c.signal,!!renderedSha);if(c.signal.aborted)return;objectUrl=URL.createObjectURL(result.blob);setUrl(objectUrl);setMime(result.mime)
  }load().catch(e=>{if(!c.signal.aborted)setErr(message(e))}).finally(()=>{if(!c.signal.aborted)setBusy(false)});return()=>{c.abort();if(objectUrl)URL.revokeObjectURL(objectUrl)}},[dossierId,documentId,evidenceId,renderedSha,expectedSha]);
- return <DocumentViewer url={url} mime={mime} busy={busy} error={err} title={renderedSha?'PDF kết xuất':'Tài liệu gốc'} page={page??0} onClose={onClose} pdfContent={pdfBlob?<Suspense fallback={<p role="status">Đang tải công cụ PDF…</p>}><PdfCanvasViewer key={url} blob={pdfBlob} initialPage={page} allowLayoutDraft={allowLayoutDraft&&!evidenceId&&!renderedSha}/></Suspense>:undefined}/>;
+ return <DocumentViewer url={url} mime={mime} busy={busy} error={err} title={renderedSha?'PDF kết xuất':'Tài liệu gốc'} page={page??0} onClose={onClose}/>;
 }

@@ -12,12 +12,14 @@ test('settings consolidates administration without removing existing routes',()=
 test('setup status comes from scoped API and never treats failed requests as empty',()=>{
  const s=read('SettingsHub.tsx');
  assert.match(s,/\/v1\/session\/scope/);assert.match(s,/t.active&&t.compatible/);
- assert.match(s,/st.error\?'Không truy cập được'/);assert.match(s,/Chưa kích hoạt/);
+ assert.match(s,/st.error\?['"]Không truy cập được['"]/);assert.match(s,/Mẫu chưa lưu/);assert.match(s,/nv2025Drafts/);
 });
-test('dossier selector uses only server-confirmed active compatible types; dev preview cannot create',()=>{
+test('dossier intake pins only active types, allows authorized standard drafts and denies read-only preview',()=>{
  const s=read('DossierPages.tsx');
- assert.match(s,/t.code===p.code&&t.active&&t.compatible/);
+ assert.match(s,/usableTypes\(catalog.items\)/);
  assert.match(s,/VITE_DEV_READONLY==='true'\|\|inflight.current/);
- assert.match(s,/!standard&&!typeId/);
+ assert.match(s,/!scope\?\.company_id\|\|!scope.can_create_dossier/);
+ assert.match(s,/if\(p.body.type_id\)/);
+ assert.ok(s.includes("sessionApi<D>('/v1/dossiers'"));
  assert.match(s,/Idempotency-Key/);
 });

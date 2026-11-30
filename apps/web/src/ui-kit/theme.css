@@ -1,5 +1,7 @@
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities);
+/* Keep utility generation deterministic in exported build workspaces. */
+@source "../";
 
 /* One semantic palette and density contract for all product screens. */
 :root {
@@ -22,7 +24,7 @@
   --nv-control-selected:var(--nv-active); --nv-control-selected-text:var(--nv-accent);
   --nv-control-selected-border:var(--nv-accent);
   --nv-font:system-ui,sans-serif;
-  --nv-nav-font:12px; --nv-nav-heading:12px; --nv-nav-height:35px; --nv-nav-icon:18px;
+  --nv-nav-font:12px; --nv-nav-heading:12px; --nv-nav-height:32px; --nv-nav-icon:18px;
   --nv-header-bg:var(--nv-surface); --nv-header-text:var(--nv-text); --nv-header-muted:var(--nv-muted);
   --nv-header-control:var(--nv-surface); --nv-header-hover:var(--nv-subtle);
   --nv-header-line:var(--nv-border);
