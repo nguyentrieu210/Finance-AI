@@ -399,7 +399,8 @@ fn replace_row_markers(e: &mut Element, values: &Values) -> Result<()> {
     }
     Ok(())
 }
-fn range(raw: &str) -> Result<((&str, u32), (&str, u32))> {
+type CellRange<'a> = ((&'a str, u32), (&'a str, u32));
+fn range(raw: &str) -> Result<CellRange<'_>> {
     let (a, b) = raw.split_once(':').unwrap_or((raw, raw));
     let a = coord(a)?;
     let b = coord(b)?;

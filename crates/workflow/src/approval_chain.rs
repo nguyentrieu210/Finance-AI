@@ -58,11 +58,11 @@ pub enum Error {
     OutOfOrder,
     Rejected,
 }
-pub fn required<'a>(
-    stages: &'a [Stage],
+pub fn required(
+    stages: &[Stage],
     amount: Option<Money>,
     department: Option<Uuid>,
-) -> Result<Vec<&'a Stage>, Error> {
+) -> Result<Vec<&Stage>, Error> {
     if !valid(stages) {
         return Err(Error::Invalid);
     }

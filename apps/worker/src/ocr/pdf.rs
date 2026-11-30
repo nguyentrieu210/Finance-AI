@@ -79,7 +79,9 @@ impl PrivatePdf {
             .map_err(|_| RunFailure::Transient)?
             .as_nanos();
         let dir = env::temp_dir().join(format!("finance-pdf-{}-{nonce}", std::process::id()));
-        let mut builder = fs::DirBuilder::new();
+        let builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        let mut builder = builder;
         #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt;

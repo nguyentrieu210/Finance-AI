@@ -1165,7 +1165,9 @@ fn private(path: &Path) -> Result<()> {
     Ok(())
 }
 fn mkdir(path: &Path) -> Result<()> {
-    let mut builder = fs::DirBuilder::new();
+    let builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    let mut builder = builder;
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;

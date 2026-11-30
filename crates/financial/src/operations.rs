@@ -494,7 +494,7 @@ pub enum PreviewRequest {
         allow_without_advance: bool,
     },
     Supplier {
-        payment: SupplierPayment,
+        payment: Box<SupplierPayment>,
     },
 }
 #[derive(Debug, Serialize)]
