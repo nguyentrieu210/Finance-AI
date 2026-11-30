@@ -7,6 +7,7 @@ pub mod repository;
 pub mod requirements;
 pub mod s3;
 pub mod scan;
+pub mod signature_fields;
 pub mod signing_lineage;
 pub mod storage_runtime;
 use chrono::{DateTime, TimeDelta, Utc};
