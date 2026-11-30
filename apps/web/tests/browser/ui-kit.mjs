@@ -31,6 +31,9 @@ try{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port+'/admin/ui-kit');
  await page.getByText('Nam Việt UI Kit · v5').waitFor();
+ const threeColumns=page.locator('.nv-fields.nv-kit-form-3').first();
+ assert.equal(await threeColumns.evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length),3);
+
  assert.equal(await page.locator('.nv-nav-label').first().evaluate(e=>getComputedStyle(e).fontSize),'14px');
  assert.equal(await page.locator('.nv-top').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(255, 255, 255)');
  const headerAligned=()=>page.locator('.nv-top').evaluate(el=>{
@@ -131,6 +134,8 @@ try{
  await page.getByText('Chưa có tài liệu',{exact:true}).waitFor();
  assert.equal(await page.locator('.nv-kit-viewer iframe').count(),0);
  await page.setViewportSize({width:390,height:844});
+ assert.equal(await threeColumns.evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length),1);
+
  assert.equal(await headerAligned(),true);
  assert.equal(await fullTable(),true);
  assert.equal(await height(primary),40);
@@ -177,7 +182,8 @@ try{
  const modal=page.getByRole('dialog',{name:'Chi tiết chỉ tiêu hệ thống'});await modal.waitFor();
  assert.ok(await modal.getByRole('row').count()>10);
  await page.keyboard.press('Escape');assert.equal(await modal.count(),0);
- assert.equal(await page.locator('.nv-dash-hero h1').innerText(),'Tổng quan');
+ assert.equal(await page.locator('.nv-dash-hero h1').innerText(),'Payment & Advanced NV');
+ assert.match(await page.locator('.nv-dash-hero p').innerText(),/Quản lý tập trung hồ sơ/);
  await page.setViewportSize({width:1440,height:900});
  const side=page.locator('#nv-workspace-sidebar');
  for(const [roles,yes,no] of [

@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import type { components } from './generated/api';
 import './ui-kit/theme.css';
 import './style.css';
+import './ui-kit/workspace.css';
+import './ui-kit/controls.css';
 import './ui-kit/kit.css';
 import { Workspace } from './product/Workspace';
 import { Drafts } from './features/workflow/Drafts';

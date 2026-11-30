@@ -46,3 +46,12 @@ test('advanced grid preferences are display-only and bounded',()=>{
  assert.match(read('product/components.css'),/ui-kit\/controls.css/);
  assert.match(read('ui-kit/icons.tsx'),/stroke="currentColor"/);
 });
+test('workspace chrome and component geometry have a single stylesheet entry',()=>{
+ const main=read('main.tsx'),workspace=read('product/Workspace.tsx'),css=read('ui-kit/workspace.css'),kit=read('ui-kit/kit.css');
+ const order=['theme.css','workspace.css','controls.css','kit.css'].map(f=>main.indexOf("import './ui-kit/"+f+"'"));
+ assert.ok(order.every(i=>i>=0));assert.deepEqual(order,[...order].sort((a,b)=>a-b));
+ assert.doesNotMatch(workspace,/import ['"][^'"]+\.css['"]/);
+ assert.equal((css.match(/(?:^|\n)\.nv-top\{/g)||[]).length,1);
+ assert.doesNotMatch(css,/\.nv-fields\s*\{/);
+ assert.match(kit,/\.nv-fields\.nv-kit-form-3\{grid-template-columns:repeat\(3/);
+});

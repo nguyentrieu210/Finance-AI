@@ -4,7 +4,6 @@ import {Panel,Loading,Alert} from '../ui-kit';
 import {Button} from '../ui-kit';
 import {useEffect,useState,useRef,type ReactNode} from 'react';
 import {resolve,breadcrumbs} from './routes';
-import '../ui-kit/workspace.css';
 import {Login} from './Login';
 import {AccountMenu} from './AccountMenu';
 import {OrganizationAdmin} from './OrganizationAdmin';
@@ -28,7 +27,6 @@ import {TableDesigner} from './TableDesigner';
 import {SettingsHub} from './SettingsHub';
 import {Showcase} from '../ui-kit/Showcase';
 import {Sidebar,Header,NavLink,Icon,NavigationIcon} from '../ui-kit';
-import '../ui-kit/controls.css';
 const kinds=[['PAYMENT','Thanh toán','Thanh toán hóa đơn, hợp đồng và chi phí'],['ADVANCE','Tạm ứng','Đề nghị tạm ứng phục vụ công việc'],['SETTLEMENT','Quyết toán tạm ứng','Đối chiếu và tất toán khoản tạm ứng']];
 function go(to:string){history.pushState(null,'',to);dispatchEvent(new PopStateEvent('popstate'))}
 function Link({to,children,cls,label}:{to:string;children:ReactNode;cls?:string;label?:string}){return <NavLink to={to} className={cls} label={label} onNavigate={go}>{children}</NavLink>}

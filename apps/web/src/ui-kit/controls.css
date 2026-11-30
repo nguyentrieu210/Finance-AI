@@ -1,5 +1,5 @@
 /* Same dimensions for primary, secondary, tabs and icon controls. */
-.nv-shell :is(.nv-btn,.nv-btn-secondary,.nv-btn-tab,.nv-btn-icon,.nv-collapse-btn,.nv-search-btn,.nv-theme-btn,.nv-login-link,.nv-profile-action) {
+.nv-shell :is(.nv-btn,.nv-btn-secondary,.nv-btn-tab,.nv-btn-icon,.nv-collapse-btn,.nv-search-btn,.nv-theme-btn,.nv-mobile,.nv-login-link,.nv-profile-action) {
   box-sizing:border-box;
   display:inline-flex;
   align-items:center;
@@ -12,13 +12,13 @@
   border-radius:var(--nv-control-radius);
   background:var(--nv-control-bg);
   color:var(--nv-control-fg);
-  font:500 var(--nv-control-font)/1.25 system-ui,sans-serif;
+  font:500 var(--nv-control-font)/1.25 var(--nv-font);
   white-space:nowrap;
   cursor:pointer;
 }
-.nv-shell .nv-btn{background:var(--nv-control-primary);border-color:var(--nv-control-primary);color:#fff!important;font-weight:500}
+.nv-shell .nv-btn{background:var(--nv-control-primary);border-color:var(--nv-control-primary);color:var(--nv-on-brand);font-weight:500}
 .nv-shell .nv-btn:not(:disabled):hover{background:var(--nv-control-primary-hover);border-color:var(--nv-control-primary-hover)}
-.nv-shell :is(.nv-btn-secondary,.nv-btn-tab,.nv-btn-icon,.nv-collapse-btn,.nv-search-btn,.nv-theme-btn,.nv-login-link,.nv-profile-action):not(:disabled):hover{background:var(--nv-control-hover)}
+.nv-shell :is(.nv-btn-secondary,.nv-btn-tab,.nv-btn-icon,.nv-collapse-btn,.nv-search-btn,.nv-theme-btn,.nv-mobile,.nv-login-link,.nv-profile-action):not(:disabled):hover{background:var(--nv-control-hover)}
 .nv-shell .nv-btn-tab[aria-selected=true]{background:var(--nv-control-selected);color:var(--nv-control-selected-text);border-color:var(--nv-control-selected-border);font-weight:500}
 .nv-shell :is(.nv-btn-icon,.nv-collapse-btn,.nv-theme-btn){width:var(--nv-control-height);padding:0;flex:none}
 .nv-shell .nv-search-btn{justify-content:flex-start;gap:8px}
@@ -35,14 +35,14 @@
   border-radius:var(--nv-control-radius);
   background:var(--nv-control-bg);
   color:var(--nv-control-fg);
-  font:400 var(--nv-control-font)/1.25 system-ui,sans-serif;
+  font:400 var(--nv-control-font)/1.25 var(--nv-font);
 }
 .nv-shell textarea{height:auto;min-height:80px;padding:8px;resize:vertical}
 .nv-shell input:is([type=checkbox],[type=radio]){width:14px;height:14px;min-height:0;min-width:0;padding:0;accent-color:var(--nv-control-primary)}
 .nv-shell .nv-palette-search input{border:0;background:transparent}
 .nv-shell .nv-account-trigger{height:var(--nv-control-height);min-height:var(--nv-control-height);font-size:var(--nv-control-font)}
 .nv-shell .nv-account-popover>:is(button,a){height:var(--nv-control-height);font-size:var(--nv-control-font);padding:0 8px}
-.nv-shell .nv-table :is(th,td){font-size:12px;line-height:1.4;height:var(--nv-row-height);padding:4px 8px}
+
 .nv-shell .nv-profile-head{font-size:13px}
 .nv-shell .nv-org-toolbar,.nv-shell .nv-row{align-items:center}
 .nv-shell .nv-profile-head .nv-btn-icon{font-size:16px}
@@ -58,31 +58,7 @@
 .nv-shell .nv-membership-form .nv-role-option{display:flex;flex-direction:row;align-items:center;gap:8px;font-weight:400;min-height:28px}
 .nv-membership-form .nv-row{justify-content:flex-end}
 
-/* One physical size for every shared action control, regardless of color variant. */
-.nv-shell .nv-control:is(.nv-btn,.nv-btn-secondary,.nv-btn-tab,.nv-btn-icon){
-  box-sizing:border-box;
-  appearance:none;
-  display:inline-flex;
-  align-items:center;
-  justify-content:center;
-  flex:0 0 auto;
-  height:var(--nv-control-height);
-  min-height:var(--nv-control-height);
-  max-height:var(--nv-control-height);
-  padding:0 var(--nv-control-padding);
-  margin:0;
-  border-width:1px;
-  border-style:solid;
-  border-radius:var(--nv-control-radius);
-  font-family:system-ui,sans-serif;
-  font-size:var(--nv-control-font);
-  font-weight:500;
-  line-height:16px;
-  vertical-align:middle;
-}
-.nv-shell .nv-control.nv-btn-icon{width:var(--nv-control-height);padding:0}
-.nv-shell .nv-org-actions,.nv-shell .nv-org-tabs{display:flex;align-items:center;gap:var(--nv-control-gap)}
-
+.nv-shell .nv-control{appearance:none;flex:0 0 auto;margin:0;vertical-align:middle}
 /* Header controls inherit header colors even on hover; avoid white-on-white glyphs. */
 .nv-shell .nv-top{
  --nv-control-bg:var(--nv-header-control);

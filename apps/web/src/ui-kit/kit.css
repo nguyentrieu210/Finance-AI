@@ -1,6 +1,6 @@
 @reference "./theme.css";
 .nv-kit-toolbar{@apply flex flex-wrap items-center gap-2;min-width:0}
-.nv-kit-panel{padding:var(--nv-panel-padding);border-radius:var(--nv-panel-radius)}
+.nv-card,.nv-panel{background:var(--nv-surface);border:1px solid var(--nv-border);padding:var(--nv-panel-padding);border-radius:var(--nv-panel-radius);min-width:0;margin:8px 0 0;box-shadow:0 2px 4px #26374d05}.nv-content>.nv-panel:first-child,.nv-panel:first-child{margin-top:0}.nv-kit-panel{min-width:0}
 .nv-kit-field{@apply grid gap-1 min-w-0}
 .nv-kit-field>label{@apply grid gap-1}
 .nv-kit-input{width:100%}
@@ -32,8 +32,18 @@
 .nv-kit-swatches{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
 .nv-kit-swatch{border:1px solid var(--nv-border);border-radius:var(--nv-control-radius);padding:8px}
 .nv-kit-swatch>div{height:32px;border:1px solid var(--nv-border);border-radius:4px;margin-bottom:4px}
+.nv-shell :where(label){display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:650;color:var(--nv-muted)}
 /* Product base elements; legacy bare elements receive the shared defaults. */
 .nv-shell table{border-collapse:collapse;width:100%;text-align:left}
+.nv-table{width:100%;min-width:0;max-width:100%;overflow:auto;margin-top:8px}
+.nv-shell .nv-table :is(th,td){font-size:12px;line-height:1.4;height:var(--nv-row-height);padding:4px 8px;vertical-align:middle}
+.nv-shell .nv-table th{background:var(--nv-table-head);color:var(--nv-table-head-text);font-weight:650;white-space:nowrap}
+.nv-shell .nv-table tbody tr:nth-child(odd)>td{background:var(--nv-surface)}
+.nv-shell .nv-table tbody tr:nth-child(even)>td{background:var(--nv-table-stripe)}
+.nv-shell .nv-table tbody tr[aria-selected=true]>td{background:var(--nv-active)}
+.nv-shell .nv-grid-fixed th{white-space:normal}
+.nv-shell .nv-grid-fixed :is(th,td).nv-grid-select{padding:0}
+
 .nv-shell th,.nv-shell td{border-bottom:1px solid var(--nv-border)}
 .nv-shell h2{font-size:16px;line-height:1.4;margin:0 0 8px}
 .nv-shell button:not([class]){display:inline-flex;align-items:center;justify-content:center;gap:var(--nv-control-gap);min-height:var(--nv-control-height);padding:0 var(--nv-control-padding);border:1px solid var(--nv-control-border);border-radius:var(--nv-control-radius);background:var(--nv-control-bg);color:var(--nv-control-fg);font:500 var(--nv-control-font)/1.25 var(--nv-font)}
@@ -56,9 +66,9 @@
 @media(max-width:760px){.nv-kit-split{display:grid;grid-template-columns:minmax(0,1fr)}.nv-kit-split-divider{display:none}.nv-kit-filter-fields{width:100%}}
 .nv-kit-sidebar-backdrop{display:none}
 .nv-kit-tabs{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
-.nv-kit-form-1{grid-template-columns:minmax(0,1fr)}
-.nv-kit-form-2{grid-template-columns:repeat(2,minmax(0,1fr))}
-.nv-kit-form-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.nv-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0;min-width:0}.nv-fields.nv-kit-form-1{grid-template-columns:minmax(0,1fr)}
+.nv-fields.nv-kit-form-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.nv-fields.nv-kit-form-3{grid-template-columns:repeat(3,minmax(0,1fr))}
 .nv-kit-menu{position:relative;display:inline-block}
 .nv-kit-menu-pop{position:absolute;top:calc(100% + 4px);right:0;z-index:20;min-width:160px;display:grid;gap:4px;padding:4px;background:var(--nv-surface);border:1px solid var(--nv-border);border-radius:var(--nv-control-radius)}
 .nv-kit-menu-pop button{justify-content:flex-start}
@@ -70,7 +80,7 @@
 .nv-kit-viewer-content{overflow:auto;max-height:65dvh;background:var(--nv-subtle);min-width:0}
 .nv-kit-viewer iframe{width:100%;height:60vh;border:0;display:block}
 .nv-kit-viewer img{display:block;height:auto;object-fit:contain;margin:auto}
-@media(max-width:760px){.nv-kit-form-2,.nv-kit-form-3{grid-template-columns:minmax(0,1fr)}.nv-kit-sidebar-backdrop{display:block;position:fixed;inset:0;z-index:9;background:var(--nv-overlay);border:0}.nv-kit-menu-pop{max-width:calc(100vw - 24px)}}
+@media(max-width:760px){.nv-fields,.nv-fields.nv-kit-form-2,.nv-fields.nv-kit-form-3{grid-template-columns:minmax(0,1fr)}.nv-kit-sidebar-backdrop{display:block;position:fixed;inset:0;z-index:9;background:var(--nv-overlay);border:0}.nv-kit-menu-pop{max-width:calc(100vw - 24px)}}
 .nv-nav svg,.nv-command svg{display:block;margin:auto}
 .nv-grid-fixed{table-layout:fixed;min-width:0}
 .nv-shell .nv-grid-fixed{width:100%}
@@ -99,7 +109,7 @@
 .nv-dash-titlebar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:4px 0 2px}
 .nv-dash-titlebar h1{font-size:27px;line-height:1.2;margin:0;font-weight:750;letter-spacing:-.025em}
 .nv-dash-titlebar p{margin:4px 0 0;color:var(--nv-muted);font-size:12px}
-.nv-dash-titlebar .nv-kit-toolbar{justify-content:flex-end}
+.nv-dash-titlebar .nv-kit-toolbar{justify-content:flex-end;flex:0 0 auto;max-width:100%}
 .nv-dash-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 .nv-dash-tone-brand{--dash-color:var(--nv-chart-brand);--dash-bg:var(--nv-dash-brand-bg)}
 .nv-dash-tone-warning{--dash-color:var(--nv-chart-warning);--dash-bg:var(--nv-dash-warning-bg)}
@@ -156,7 +166,7 @@
 @media(max-width:900px){.nv-dash-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.nv-dash-bottom{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.nv-dash-middle{grid-template-columns:minmax(0,1fr)}.nv-dash-titlebar h1{font-size:23px}.nv-dash-titlebar .nv-kit-toolbar{justify-content:flex-start}.nv-dash-kpis{gap:8px}.nv-dashboard .nv-dash-kpi{padding:9px;gap:7px;min-height:108px}.nv-dash-kpi-icon{width:29px;height:29px}.nv-dash-kpi-icon svg{width:19px;height:19px}.nv-dash-kpi-body>span{font-size:12px}.nv-dash-kpi-body>strong{font-size:25px}.nv-dash-metric-row{grid-template-columns:minmax(80px,1fr) minmax(45px,1fr) auto;gap:6px}}
 .nv-dash-hero{position:relative;overflow:hidden;padding:16px 20px;min-height:96px;border:1px solid var(--nv-border);border-radius:10px;background:radial-gradient(ellipse at 15% 110%,var(--nv-dash-brand-bg),transparent 65%),linear-gradient(105deg,var(--nv-surface),var(--nv-dash-brand-bg));}
-.nv-dash-hero-copy{display:flex;align-items:center;gap:14px;min-width:0}
+.nv-dash-hero-copy{display:flex;align-items:center;gap:14px;min-width:0;flex:1 1 320px}
 .nv-dash-hero-icon{display:grid;place-items:center;width:48px;height:48px;flex:none;color:var(--nv-accent);border:1px solid var(--nv-border);border-radius:10px;background:var(--nv-surface)}
 .nv-dash-hero h1{color:var(--nv-text)}
 .nv-dash-hero .nv-kit-toolbar{gap:8px}
