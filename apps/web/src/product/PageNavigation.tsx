@@ -15,49 +15,49 @@ export function SettingsNavigation({path,scope,onNavigate}:{path:string;scope:Se
  const group=groups.find(g=>g.items.some(i=>i.to===match?.to))??groups[0];
  return <div className="nv-sticky-navigation nv-settings-navigation"><RouteTabs label="Nhóm cài đặt" items={groups.map(g=>({to:g.items[0].to,label:g.label,icon:g.icon}))} active={group?.items[0].to??''} onNavigate={onNavigate}/>{group&&group.items.length>1&&<RouteTabs label="Chức năng cài đặt" items={group.items} active={match?.to??''} onNavigate={onNavigate}/>}</div>;
 }
-const descriptions:Record<string,[string,IconName]> = {
- '/dossiers':['Theo dõi, tìm kiếm và xử lý hồ sơ trong phạm vi được cấp quyền.','folder'],
- '/review':['Kiểm tra chứng từ, số liệu và các hồ sơ chờ kế toán kiểm soát.','clipboard'],
- '/approvals':['Xem hồ sơ và thực hiện quyết định trong phạm vi thẩm quyền.','check'],
- '/risk':['Theo dõi tín hiệu rủi ro và xử lý ngoại lệ có căn cứ.','risk'],
- '/finance/command-queue':['Danh sách hồ sơ mà tài khoản được phép truy cập và thực hiện nghiệp vụ.','folder'],
- '/finance/reservations':['Theo dõi hạn mức khả dụng, đã sử dụng và đang giữ chỗ.','money'],
- '/integration/reconciliation':['Đối soát giao dịch và xác minh các kết quả chưa xác định.','swap'],
- '/audit':['Tra cứu lịch sử thao tác và biên nhận kiểm toán.','clock'],
- '/ops':['Theo dõi hàng đợi xử lý và tình trạng dịch vụ.','settings'],
- '/admin/settings':['Quản lý cấu hình nghiệp vụ, tổ chức và phân quyền tập trung.','settings'],
- '/admin/organization':['Quản lý thành viên, đơn vị và quyền truy cập.','users'],
- '/admin/policies':['Quản lý phiên bản chính sách và hiệu lực áp dụng.','clipboard'],
- '/admin/rules':['Thiết lập quy tắc kiểm tra và điều kiện nghiệp vụ.','workflow'],
- '/admin/forms':['Quản lý biểu mẫu và cấu trúc dữ liệu theo phiên bản.','file'],
- '/admin/forms/table-preview':['Thiết kế, kiểm tra cấu trúc bảng kê.','table'],
- '/admin/templates':['Quản lý mẫu tài liệu và phiên bản kết xuất.','file'],
- '/admin/workflows':['Cấu hình luồng xử lý, kiểm soát và phê duyệt.','workflow'],
- '/admin/dossier-types':['Liên kết chính sách, biểu mẫu và quy trình cho từng loại hồ sơ.','folder'],
- '/admin/dossier-types/activation':['Kiểm duyệt độc lập và ban hành cấu hình đủ điều kiện.','check'],
- '/admin/simulation':['Mô phỏng kết quả quy tắc trước khi áp dụng.','chart'],
- '/admin/references':['Quản lý nguồn dữ liệu tham chiếu và trạng thái xác minh.','table'],
- '/financial/preview':['Tính thử số liệu theo dữ liệu khai báo; không ghi nhận giao dịch.','money'],
- '/dossiers/:id':['Nhập thông tin, kiểm tra yêu cầu và theo dõi hồ sơ.','file'],
- '/dossiers/:id/documents':['Tải chứng từ, theo dõi kiểm tra an toàn và xử lý tài liệu.','folder'],
- '/dossiers/:id/viewer':['Xem bằng chứng và tài liệu gốc đã xác minh.','search'],
- '/dossiers/:id/fields':['Đối chiếu kết quả trích xuất với bằng chứng nguồn.','clipboard'],
- '/dossiers/:id/matching':['Đối chiếu các chứng từ và xử lý sai lệch.','swap'],
- '/dossiers/:id/checklist':['Theo dõi yêu cầu chứng từ theo chính sách.','check'],
- '/dossiers/:id/checks':['Kiểm tra điều kiện nghiệp vụ trước khi chuyển bước.','check'],
- '/dossiers/:id/waivers':['Quản lý đề nghị ngoại lệ và căn cứ xử lý.','risk'],
- '/dossiers/:id/exports':['Theo dõi kết xuất hồ sơ và tài liệu theo phiên bản.','file'],
- '/dossiers/:id/handoffs':['Theo dõi biên nhận bàn giao và xác nhận tích hợp.','swap'],
- '/dossiers/:id/payment':['Xem trạng thái thanh toán theo nguồn được xác minh.','money'],
- '/dossiers/:id/reservations':['Kiểm tra và quản lý giữ hạn mức cho hồ sơ.','money'],
- '/review/:id':['Kiểm soát hồ sơ và ghi nhận quyết định theo quyền.','clipboard']
+const pageIcons:Record<string,IconName> = {
+ '/dossiers':'folder',
+ '/review':'clipboard',
+ '/approvals':'check',
+ '/risk':'risk',
+ '/finance/command-queue':'folder',
+ '/finance/reservations':'money',
+ '/integration/reconciliation':'swap',
+ '/audit':'clock',
+ '/ops':'settings',
+ '/admin/settings':'settings',
+ '/admin/organization':'users',
+ '/admin/policies':'clipboard',
+ '/admin/rules':'workflow',
+ '/admin/forms':'file',
+ '/admin/forms/table-preview':'table',
+ '/admin/templates':'file',
+ '/admin/workflows':'workflow',
+ '/admin/dossier-types':'folder',
+ '/admin/dossier-types/activation':'check',
+ '/admin/simulation':'chart',
+ '/admin/references':'table',
+ '/financial/preview':'money',
+ '/dossiers/:id':'file',
+ '/dossiers/:id/documents':'folder',
+ '/dossiers/:id/viewer':'search',
+ '/dossiers/:id/fields':'clipboard',
+ '/dossiers/:id/matching':'swap',
+ '/dossiers/:id/checklist':'check',
+ '/dossiers/:id/checks':'check',
+ '/dossiers/:id/waivers':'risk',
+ '/dossiers/:id/exports':'file',
+ '/dossiers/:id/handoffs':'swap',
+ '/dossiers/:id/payment':'money',
+ '/dossiers/:id/reservations':'money',
+ '/review/:id':'clipboard'
 };
 export function BusinessPageHeading({path,kind}:{path:string;kind:string}){
  const route=resolve(path);if(!route||path==='/'||path==='/dossiers/new'||path==='/admin/ui-kit')return null;
- const key=route.path,entry=descriptions[path]??descriptions[key]??(path.startsWith('/admin/policies/')?descriptions['/admin/policies']:path.startsWith('/admin/forms/')?descriptions['/admin/forms']:path.startsWith('/admin/rules/')?descriptions['/admin/rules']:undefined);
+ const key=route.path,entry=pageIcons[path]??pageIcons[key]??(path.startsWith('/admin/policies/')?pageIcons['/admin/policies']:path.startsWith('/admin/forms/')?pageIcons['/admin/forms']:path.startsWith('/admin/rules/')?pageIcons['/admin/rules']:undefined);
  if(!entry)return null;
  const title=path==='/dossiers'?(kind==='PAYMENT'?'Thanh toán':kind==='ADVANCE'?'Tạm ứng':kind==='SETTLEMENT'?'Quyết toán tạm ứng':route.title):route.title;
- return <PageHeading title={title} description={entry[0]} icon={entry[1]}/>;
+ return <PageHeading title={title} icon={entry}/>;
 }
 export function DossierNavigation({path,scope,onNavigate}:{path:string;scope:SessionScope;onNavigate:(to:string)=>void}){
  const m=path.match(/^\/dossiers\/([^/]+)(?:\/([^/]+))?$/);if(!m||m[1]==='new'||!scope.roles.includes('REQUESTER'))return null;

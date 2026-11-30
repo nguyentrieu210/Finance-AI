@@ -1,6 +1,6 @@
 import {DashboardHero,Dialog,KpiCard,DashboardSection,DashboardLink,StatusDonut,ActivityBars,MetricBars,Badge,Icon,Toolbar,EmptyState,Loading,Alert,DataTable,NavLink,type ChartPart,type DashboardTone,type IconName} from '../ui-kit';
 import {Panel,Row,TableFrame} from '../ui-kit';
-import {Button,Input,Select} from '../ui-kit';
+import {Button,Input,Select,DataGrid,Pagination} from '../ui-kit';
 import {useEffect,useState} from 'react';
 import type {components,operations} from '../generated/api';
 import {sessionApi,query,message} from './sessionApi';
@@ -47,4 +47,21 @@ export function ReportingDashboard(){
   </div>
  </div>
 }
-export function AuditPage(){const [cursor,setCursor]=useState(''),[filter,setFilter]=useState(''),[action,setAction]=useState(''),[detail,setDetail]=useState<S['Audit']>();const p=usePage<S['Audit']>(query('/v1/audit',{limit:'50',cursor}));const rows=p.data?.items??[];const visible=rows.filter(r=>(!action||r.action===action)&&[r.actor_id,r.resource_id,r.action,r.correlation_id].some(x=>x.toLowerCase().includes(filter.toLowerCase())));return <Panel className="space-y-2"><Row ><Input aria-label="Tìm trong trang audit" placeholder="Người, đối tượng, mã liên hệ" value={filter} onChange={e=>setFilter(e.target.value)}/><Select aria-label="Lọc thao tác" value={action} onChange={e=>setAction(e.target.value)}><option value="">Mọi thao tác trong trang</option>{[...new Set(rows.map(r=>r.action))].map(a=><option key={a}>{a}</option>)}</Select><Button type="submit" onClick={p.reload} disabled={p.busy}>Làm mới</Button></Row>{p.error&&<p role="alert">{p.error}</p>}{p.busy?<p>Đang tải…</p>:<TableFrame ><table><thead><tr><th>Thời điểm</th><th>Thao tác</th><th>Người thực hiện</th><th>Đối tượng</th><th/></tr></thead><tbody>{visible.map(r=><tr key={r.id}><td>{new Date(r.occurred_at).toLocaleString('vi-VN')}</td><td>{r.action}</td><td>{r.actor_id}</td><td>{r.resource_id}</td><td><Button type="submit" onClick={()=>setDetail(r)}>Chi tiết</Button></td></tr>)}{!visible.length&&<tr><td colSpan={5}>Không có sự kiện phù hợp trong trang.</td></tr>}</tbody></table></TableFrame>}<Row ><Button type="submit" disabled={p.busy||!cursor} onClick={()=>{setCursor('');setAction('');setDetail(undefined)}}>Trang đầu</Button><Button type="submit" disabled={p.busy||!p.data?.next_cursor} onClick={()=>{setCursor(p.data?.next_cursor??'');setAction('');setDetail(undefined)}}>Trang tiếp</Button></Row><Dialog open={!!detail} onClose={()=>setDetail(undefined)} title="Biên nhận sự kiện (chỉ đọc)" size="wide" footer={<Button onClick={()=>setDetail(undefined)}>Đóng</Button>}>{detail&&<dl><dt>ID sự kiện</dt><dd>{detail.id}</dd><dt>Correlation ID</dt><dd>{detail.correlation_id}</dd><dt>Digest</dt><dd className="break-all">{detail.digest}</dd></dl>}</Dialog></Panel>}
+export function AuditPage(){
+ const [cursor,setCursor]=useState(''),[action,setAction]=useState(''),[detail,setDetail]=useState<S['Audit']>();
+ const p=usePage<S['Audit']>(query('/v1/audit',{limit:'50',cursor})),rows=p.data?.items??[];
+ const visible=rows.filter(r=>!action||r.action===action);
+ const cell=(value:string)=><span className="nv-grid-cell-text" title={value}>{value}</span>;
+ return <Panel>{p.error&&<Alert tone="danger">{p.error}</Alert>}<DataGrid<S['Audit']> rows={visible} rowKey={r=>r.id} busy={p.busy} empty={p.error?'Không tải được nhật ký.':'Không có sự kiện phù hợp trong trang.'}
+ filters={<label>Thao tác<Select aria-label="Lọc thao tác" value={action} onChange={e=>setAction(e.target.value)}><option value="">Tất cả</option>{[...new Set(rows.map(r=>r.action))].map(a=><option key={a}>{a}</option>)}</Select></label>}
+ actions={<Button onClick={p.reload} disabled={p.busy}><Icon name="refresh"/>Làm mới</Button>}
+ columns={[
+ {key:'date',label:'Thời điểm',width:160,cell:r=>cell(dateTime(r.occurred_at)),sortValue:r=>r.occurred_at,searchValue:r=>dateTime(r.occurred_at)},
+ {key:'action',label:'Hành động',width:175,cell:r=>cell(r.action),sortValue:r=>r.action,searchValue:r=>r.action},
+ {key:'actor',label:'Người thực hiện',width:200,cell:r=>cell(r.actor_id),searchValue:r=>r.actor_id},
+ {key:'resource',label:'Đối tượng',width:240,cell:r=>cell(r.resource_id),searchValue:r=>r.resource_id},
+ {key:'correlation',label:'Mã liên hệ',width:180,cell:r=>cell(r.correlation_id),searchValue:r=>r.correlation_id},
+ {key:'detail',label:'Chi tiết',width:85,cell:r=><Button onClick={()=>setDetail(r)}>Chi tiết</Button>}
+ ]}/><Pagination previous={!!cursor} next={!!p.data?.next_cursor} busy={p.busy} onPrevious={()=>{setCursor('');setAction('');setDetail(undefined)}} onNext={()=>{setCursor(p.data?.next_cursor??'');setAction('');setDetail(undefined)}}/>
+ <Dialog open={!!detail} onClose={()=>setDetail(undefined)} title="Biên nhận sự kiện (chỉ đọc)" size="wide" footer={<Button onClick={()=>setDetail(undefined)}>Đóng</Button>}>{detail&&<dl><dt>ID sự kiện</dt><dd>{detail.id}</dd><dt>Thời điểm</dt><dd>{dateTime(detail.occurred_at)}</dd><dt>Hành động</dt><dd>{detail.action}</dd><dt>Người thực hiện</dt><dd>{detail.actor_id}</dd><dt>Đối tượng</dt><dd>{detail.resource_id}</dd><dt>Correlation ID</dt><dd>{detail.correlation_id}</dd><dt>Digest</dt><dd className="break-all">{detail.digest}</dd></dl>}</Dialog></Panel>
+}

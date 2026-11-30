@@ -19,6 +19,7 @@ const server=createServer((req,res)=>{
  if(path==='/v1/dossiers'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({items:[{id:'fixture-1',code:'SYN-example-long-identifier-001',kind:'PAYMENT',status:'DRAFT',revision:0,updated_at:'2026-11-30T03:52:29Z'},{id:'fixture-2',code:'SYN-example-long-identifier-002',kind:'PAYMENT',status:'DRAFT',revision:0,updated_at:'2026-11-30T03:55:52Z'}]}));return;}
  if(path==='/product-api/dossier-types/runtime'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({items:[{id:'fixture-hs01',code:'HS01',name:'Tạm ứng nhân viên',kind:'ADVANCE',version:1,active:true,compatible:true},{id:'fixture-hs04-2',code:'HS04.2',name:'Thanh toán nhà cung cấp sau giao hàng',kind:'PAYMENT',version:2,active:true,compatible:true}]}));return;}
  if(path==='/v1/dossiers/fixture-1'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({id:'fixture-1',code:'SYN-example-long-identifier-001',kind:'PAYMENT',status:'DRAFT',revision:0,version:1,updated_at:'2026-11-30T03:52:29Z'}));return;}
+ if(path==='/v1/audit'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({items:[{id:'fixture-audit',occurred_at:'2026-11-30T05:00:00Z',action:'DOSSIER_CREATED',actor_id:'fixture-actor',resource_id:'fixture-resource',correlation_id:'fixture-correlation',digest:'fixture-digest'}]}));return;}
  if(path==='/v1/dossiers/fixture-1/documents'||path==='/v1/dossiers/fixture-1/checklist'||path==='/v1/reservable-resources'||path==='/v1/policies'||path==='/v1/forms'||path==='/v1/workflows'||path==='/v1/templates'||path==='/v1/audit'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({items:[]}));return;}
  if(path.startsWith('/profile-api/')||path.startsWith('/v1/')||path.startsWith('/product-api/')){res.writeHead(404).end();return;}
  let f=resolve(root,'.'+path);
@@ -272,5 +273,31 @@ try{
  for(const w of [1440,390]){await page.setViewportSize({width:w,height:900});await page.waitForTimeout(100);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'route tabs overflow '+w)}
  assert.equal(writes,0);assert.deepEqual(errors,[]);
  console.log('PASS settings tabs, role visibility, browser back, dossier navigation and resource grid');
+ fixtureRoles=['REQUESTER','ACCOUNTANT','POLICY_ADMIN','ORG_ADMIN','FINANCE_APPROVER','AUDITOR'];
+ await page.setViewportSize({width:1440,height:900});
+ for(const route of ['/audit','/ops','/dossiers','/review','/approvals','/risk','/finance/reservations','/integration/reconciliation','/admin/settings','/admin/forms','/admin/organization','/dossiers/fixture-1/documents']){
+  await page.goto('http://127.0.0.1:'+server.address().port+route);
+  const heading=page.locator('.nv-page-heading');await heading.waitFor();
+  assert.equal(await heading.locator('p').count(),0,route);
+  assert.ok(await heading.evaluate(el=>el.getBoundingClientRect().height<=34),route);
+  assert.equal(await page.locator('.nv-dash-hero').count(),0,route);
+ }
+ await page.goto('http://127.0.0.1:'+server.address().port+'/audit');
+ const audit=page.locator('.nv-kit-datagrid');await audit.locator('tbody').getByText('DOSSIER_CREATED',{exact:true}).waitFor();
+ assert.equal(await audit.locator('thead th').count(),6);
+ assert.equal(await audit.locator('.nv-grid-toolbar').evaluate(el=>{const r=[...el.querySelectorAll('select,input,button')].map(e=>e.getBoundingClientRect());return r.every(b=>Math.abs(b.y+b.height/2-r[0].y-r[0].height/2)<2)}),true);
+ assert.equal(await audit.locator('.nv-grid-scroll').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+ await audit.getByRole('button',{name:'Chi tiết',exact:true}).click();
+ await page.getByRole('dialog',{name:'Biên nhận sự kiện (chỉ đọc)'}).waitFor();
+ await page.keyboard.press('Escape');
+ await page.setViewportSize({width:390,height:844});await page.waitForTimeout(100);
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ for(const route of ['/','/dossiers/new']){
+  await page.goto('http://127.0.0.1:'+server.address().port+route);
+  await page.locator('.nv-dash-hero p').waitFor();
+  assert.ok((await page.locator('.nv-dash-hero p').innerText()).length>20);
+ }
+ assert.equal(writes,0);assert.deepEqual(errors,[]);
+ console.log('PASS compact page titles, only two hero descriptions, audit grid/filter/modal and responsive layout');
  console.log('PASS: real Chromium; desktop/mobile, dark theme, forms, pagination, dialog, atomic Excel paste, tree, date filter, file validation, keyboard tabs, menu, sorted/filtered DataGrid, selection, pin, hide, pointer/keyboard resize, preference reload, safe viewer, mobile sidebar; no API mutations');
 }finally{await browser?.close();server.close()}
