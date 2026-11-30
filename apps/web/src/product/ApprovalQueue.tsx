@@ -1,3 +1,4 @@
+import {Select,Textarea,Input} from '../ui-kit';
 import {useEffect,useRef,useState} from 'react';
 import {Button} from './Controls';
 
@@ -56,9 +57,9 @@ export function ApprovalQueue(){
    <details><summary>Chứng từ đã ghi nhận ({detail.documents.length})</summary><div className="nv-table"><table><tbody>{detail.documents.map(d=><tr key={d.id}><td>{d.kind}</td><td>{d.mime}</td><td>{d.bytes} byte</td><td>{d.id}</td></tr>)}</tbody></table></div></details>
    <details><summary>Giá trị người lập khai báo (chưa xác minh)</summary><pre className="overflow-auto whitespace-pre-wrap">{JSON.stringify(detail.declared_values,null,2)}</pre></details></>}
    {!detail&&<p role="status">Chưa tải được dữ liệu kiểm tra; không thể ghi quyết định.</p>}
-   <label>Quyết định<select required value={decision} onChange={e=>{setDecision(e.target.value);setConfirmed(false)}}><option value="">Chọn</option><option value="APPROVE">Đồng ý</option><option value="RETURN">Yêu cầu sửa revision</option><option value="REJECT">Không đồng ý revision</option></select></label>
-   <label>Lý do<textarea required maxLength={500} value={reason} onChange={e=>{setReason(e.target.value);setConfirmed(false)}}/></label>
-   <label><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> Tôi đã kiểm tra hồ sơ và xác nhận quyết định trên đúng revision này.</label></fieldset>
+   <label>Quyết định<Select required value={decision} onChange={e=>{setDecision(e.target.value);setConfirmed(false)}}><option value="">Chọn</option><option value="APPROVE">Đồng ý</option><option value="RETURN">Yêu cầu sửa revision</option><option value="REJECT">Không đồng ý revision</option></Select></label>
+   <label>Lý do<Textarea required maxLength={500} value={reason} onChange={e=>{setReason(e.target.value);setConfirmed(false)}}/></label>
+   <label><Input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> Tôi đã kiểm tra hồ sơ và xác nhận quyết định trên đúng revision này.</label></fieldset>
    <Button type="submit" variant="primary" disabled={busy||(!uncertain&&(!detail||!confirmed||!decision||!reason.trim()))}>{uncertain?'Thử lại cùng yêu cầu':'Ghi quyết định'}</Button>
    {uncertain&&!busy&&<Button onClick={()=>{pending.current=null;setUncertain(false);setBack([]);void run(s=>load(s))}}>Kiểm tra lại hàng đợi</Button>}
   </form>}

@@ -43,11 +43,34 @@ try{
  await page.getByRole('button',{name:'Chuyển nền tối'}).click();
  assert.equal(await page.locator('.nv-shell').getAttribute('data-theme'),'dark');
  const dark=await secondary.evaluate(e=>getComputedStyle(e).backgroundColor);assert.equal(dark,'rgb(25, 33, 45)');
+ // Excel paste is atomic, preserves strings and rejects read-only/overflow targets.
+ const cell=page.getByRole('textbox',{name:'Dòng 1 Mặt hàng',exact:true});
+ const paste=async text=>cell.evaluate((el,text)=>{const dt=new DataTransfer();dt.setData('text/plain',text);el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}))},text);
+ await paste('Bút\t12.50\nGiấy\t003');
+ assert.equal(await cell.inputValue(),'Bút');
+ assert.equal(await page.getByRole('textbox',{name:'Dòng 2 Số lượng',exact:true}).inputValue(),'003');
+ await paste('Không ghi\t9\t500');
+ await page.getByText('Vùng dán vượt bảng hoặc có cột chỉ đọc.').waitFor();
+ assert.equal(await cell.inputValue(),'Bút');
+ await page.getByRole('button',{name:'＋ Thêm dòng',exact:true}).click();
+ await page.getByRole('textbox',{name:'Dòng 3 Mặt hàng',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Thu gọn Công ty',exact:true}).click();
+ assert.equal(await page.getByRole('button',{name:'Kế toán',exact:true}).count(),0);
+ await page.getByRole('button',{name:'Mở Công ty',exact:true}).click();
+ await page.getByRole('button',{name:'Kế toán',exact:true}).click();
+ await page.getByText('Đơn vị đã chọn: 2').waitFor();
+ await page.getByLabel('Ngày lập',{exact:true}).fill('2026-11-30');
+ await page.getByRole('button',{name:'Xóa bộ lọc',exact:true}).click();
+ assert.equal(await page.getByLabel('Ngày lập',{exact:true}).inputValue(),'');
+ await page.locator('input[type=file]').setInputFiles({name:'sample.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7 sample')});
+ await page.getByText('Đã chọn 1 tệp · chưa upload lên máy chủ.').waitFor();
+ await page.locator('input[type=file]').setInputFiles({name:'empty.pdf',mimeType:'application/pdf',buffer:Buffer.alloc(0)});
+ await page.getByText('Tệp rỗng hoặc vượt giới hạn dung lượng.').waitFor();
  await page.setViewportSize({width:390,height:844});
  assert.equal(await height(primary),40);
  const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);
  if(overflow) console.log(await page.evaluate(()=>[...document.querySelectorAll(".nv-shell *")].filter(e=>e.getBoundingClientRect().right>innerWidth+1).slice(0,18).map(e=>({tag:e.tagName,cls:e.className,width:Math.round(e.getBoundingClientRect().width),right:Math.round(e.getBoundingClientRect().right)}))));
  assert.equal(overflow,false);
  assert.deepEqual(errors,[]);assert.equal(writes,0);
- console.log('PASS: real Chromium; desktop/mobile sizes, dark theme, form, pagination, dialog Escape, no API mutations');
+ console.log('PASS: real Chromium; desktop/mobile, dark theme, forms, pagination, dialog, atomic Excel paste, tree, date filter, file validation; no API mutations');
 }finally{await browser?.close();server.close()}

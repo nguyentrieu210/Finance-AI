@@ -1,3 +1,4 @@
+import {Button} from '../ui-kit';
 import { useEffect, useState } from 'react';
 import type { operations } from '../generated/api';
 import {VerifiedPreview} from './VerifiedPreview';
@@ -52,15 +53,15 @@ export function SessionEvidenceViewer({ id, onClose,dossierId }: { id: string; o
 
   return <section aria-label="Chi tiết bằng chứng">
     <h4>Chi tiết bằng chứng</h4>
-    <button type="button" onClick={onClose}>Đóng bằng chứng</button>
+    <Button type="button" onClick={onClose}>Đóng bằng chứng</Button>
     <p role="status">{message}</p>
-    {value && <div className='nv-row'>{dossierId&&<button type='button' onClick={()=>setPreview('original')}>Xem tài liệu gốc</button>}{value.locator.startsWith('derived-pdf:')&&<button type='button' onClick={()=>setPreview('rendered')}>Xem PDF kết xuất</button>}</div>}
+    {value && <div className='nv-row'>{dossierId&&<Button type='button' onClick={()=>setPreview('original')}>Xem tài liệu gốc</Button>}{value.locator.startsWith('derived-pdf:')&&<Button type='button' onClick={()=>setPreview('rendered')}>Xem PDF kết xuất</Button>}</div>}
     {value && preview && <VerifiedPreview dossierId={dossierId} documentId={value.document_id} evidenceId={preview==='rendered'?id:undefined} renderedSha={preview==='rendered'?value.locator.split(':')[1]:undefined} page={value.page} onClose={()=>setPreview(undefined)}/>}
     {value && <dl>
       <dt>Tài liệu nguồn</dt><dd>{value.document_id}</dd>
       <dt>Trang</dt><dd>{value.page ?? 'Không xác định'}</dd>
       <dt>Vị trí</dt><dd>{value.locator}</dd>
-      {value.locator.startsWith('derived-pdf:') && <><dt>Bản đối chiếu</dt><dd><button type="button" onClick={()=>void downloadRendered()}>Tải PDF kết xuất</button> (không phải tài liệu Office gốc)</dd></>}
+      {value.locator.startsWith('derived-pdf:') && <><dt>Bản đối chiếu</dt><dd><Button type="button" onClick={()=>void downloadRendered()}>Tải PDF kết xuất</Button> (không phải tài liệu Office gốc)</dd></>}
       <dt>Nội dung OCR</dt><dd>{value.excerpt ?? 'Không có nội dung'}</dd>
       <dt>SHA-256</dt><dd style={{ overflowWrap: 'anywhere' }}>{value.sha256}</dd>
     </dl>}

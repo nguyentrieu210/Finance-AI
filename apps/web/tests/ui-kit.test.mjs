@@ -19,3 +19,11 @@ test('authenticated showcase has no business API mutations',()=>{
  assert.match(read('product/Workspace.tsx'),/path==='\/admin\/ui-kit'\?<Showcase\/>/);
  assert.match(read('product/routes.ts'),/path==='\/admin\/ui-kit'/);
 });
+test('ERP kit uses atomic bounded paste and preserves financial decimal strings',()=>{
+ const s=read('ui-kit/erp.tsx');
+ for(const name of ['EditableGrid','TreeView','DatePicker','FileUpload','FilterBar','SplitPanel'])assert.match(s,new RegExp('export function '+name+'\\b'));
+ assert.match(s,/262144/);assert.match(s,/lines.length>100/);assert.match(s,/col.readonly/);assert.match(s,/onPatch\(changes\)/);
+ assert.doesNotMatch(s,/parseFloat\(/);
+ assert.match(read('product/TableDesigner.tsx'),/<EditableGrid/);
+ assert.match(read('product/DocumentPage.tsx'),/<FileUpload/);
+});

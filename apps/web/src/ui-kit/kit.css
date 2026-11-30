@@ -44,3 +44,13 @@
 /* Grid children must shrink before their tables scroll. */
 .nv-kit-panel,.nv-kit-table,.nv-settings-hub{min-width:0;max-width:100%}
 .nv-kit-panel .nv-table{overflow-x:auto;max-width:100%}
+.nv-kit-filter{justify-content:space-between;align-items:flex-end}
+.nv-kit-filter-fields{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;min-width:0}
+.nv-kit-upload{display:grid;gap:4px;padding:8px;border:1px dashed var(--nv-border);border-radius:var(--nv-control-radius);min-width:0}
+.nv-kit-upload small{overflow-wrap:anywhere;color:var(--nv-muted)}
+.nv-kit-tree-list{list-style:none;padding-left:16px;margin:0}.nv-kit-tree>ul{padding:0}
+.nv-kit-tree-row{flex-wrap:nowrap;gap:4px}.nv-kit-tree-indent{width:var(--nv-control-height);flex:none}
+.nv-kit-tree-row button[aria-pressed=true]{background:var(--nv-active);color:var(--nv-accent)}
+.nv-kit-split{display:flex;gap:8px;min-width:0}.nv-kit-split-left,.nv-kit-split-right{min-width:0;overflow:auto}.nv-kit-split-right{flex:1}.nv-kit-split-divider{width:44px;display:grid;place-items:center}.nv-kit-split-divider input[type=range]{width:44px;min-width:0;padding:0}
+.nv-kit-grid{min-width:0;max-width:100%}.nv-kit-grid .nv-table{overflow-x:auto}.nv-kit-grid td input{min-width:104px;width:100%;max-width:320px}
+@media(max-width:760px){.nv-kit-split{display:grid;grid-template-columns:minmax(0,1fr)}.nv-kit-split-divider{display:none}.nv-kit-filter-fields{width:100%}}

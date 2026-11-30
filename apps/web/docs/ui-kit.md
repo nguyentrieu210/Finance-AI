@@ -15,3 +15,6 @@ Use 4px spacing, 8px gaps, 8–12px panels, 32px controls/rows, 40px mobile cont
 
 ## Components
 Button, Input, Select, Textarea, Checkbox, Field, Panel, Toolbar, Stack, Badge, Alert, EmptyState, Loading, DataTable, Pagination, Dialog. Add new variants to this kit, not per-screen CSS. Existing page-specific layout CSS stays until migrated; do not claim all legacy JSX is already converted. Technical workbench stays separate.
+
+## ERP extension
+EditableGrid, TreeView, FilterBar, DatePicker, FileUpload and SplitPanel are exported from the same kit. EditableGrid supports bounded rectangular TSV paste into existing rows (100 rows, 32 columns, 256 KiB clipboard), rejects the entire patch if it crosses a read-only or out-of-range cell, preserves decimal strings and does not calculate or approve money. The TableDesigner uses it for preview rows; calculated values remain server-owned. FileUpload provides selection/drop and size validation; DocumentPage retains its existing signed upload and verification pipeline. The other four are demonstrated in the catalog. Generic native controls in 27 product modules were migrated to kit primitives with existing form semantics and callbacks retained. Custom navigation/account/login and some page-specific layout remain.

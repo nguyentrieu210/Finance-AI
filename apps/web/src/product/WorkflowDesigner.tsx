@@ -1,3 +1,4 @@
+import {Input,Select} from '../ui-kit';
 import {useEffect,useRef,useState} from 'react';
 import {Button} from './Controls';
 type Edge={command:string;from:string;to:string;role:string;guard_refs:string[]};
@@ -71,15 +72,15 @@ export function WorkflowDesigner(){
   {cursor&&<Button disabled={busy||uncertain} onClick={()=>void run(s=>list(s,cursor))}>Tải thêm</Button>}
   <form onSubmit={e=>{e.preventDefault();save()}}>
    <fieldset disabled={busy||uncertain||!writable} className="space-y-2">
-    <div className="nv-row flex-wrap"><label>Tên quy trình<input required maxLength={100} value={name} onChange={e=>setName(e.target.value)}/></label>
-     <label>Chính sách nháp<select required disabled={!!current} value={policy} onChange={e=>setPolicy(e.target.value)}><option value="">Chọn chính sách</option>{policy&&!policies.some(p=>p.id===policy)&&<option value={policy}>Chính sách đã liên kết</option>}{policies.map(p=><option key={p.id} value={p.id}>{p.name??p.dossier_kind??p.id}</option>)}</select></label>
+    <div className="nv-row flex-wrap"><label>Tên quy trình<Input required maxLength={100} value={name} onChange={e=>setName(e.target.value)}/></label>
+     <label>Chính sách nháp<Select required disabled={!!current} value={policy} onChange={e=>setPolicy(e.target.value)}><option value="">Chọn chính sách</option>{policy&&!policies.some(p=>p.id===policy)&&<option value={policy}>Chính sách đã liên kết</option>}{policies.map(p=><option key={p.id} value={p.id}>{p.name??p.dossier_kind??p.id}</option>)}</Select></label>
      {policyCursor&&!current&&<Button onClick={()=>void run(s=>loadPolicies(s,policyCursor))}>Tải thêm chính sách</Button>}</div>
-    {current&&<label>Lý do tạo phiên bản mới<input required maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></label>}
+    {current&&<label>Lý do tạo phiên bản mới<Input required maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></label>}
    </fieldset>
    <Button type="submit" variant="primary" disabled={busy||(!uncertain&&(!writable||!name.trim()||!policy||edges.length!==11||!!current&&!reason.trim()))}>{uncertain?'Thử lại cùng lệnh':'Lưu phiên bản nháp'}</Button>
   </form>
   {uncertain&&!busy&&<Button onClick={()=>{pending.current=null;setUncertain(false);fresh();void run(s=>list(s))}}>Bỏ lệnh chờ và kiểm tra danh mục</Button>}
-  {current&&<div className="nv-row flex-wrap"><label>Phiên bản lịch sử<input type="number" min={1} value={version} onChange={e=>setVersion(e.target.value)}/></label><Button disabled={busy||uncertain||!/^\d+$/.test(version)} onClick={()=>void run(s=>open(s,current.workflow_id,version))}>Xem phiên bản</Button><Button disabled={busy||uncertain} onClick={()=>void run(s=>open(s,current.workflow_id))}>Mới nhất</Button></div>}
+  {current&&<div className="nv-row flex-wrap"><label>Phiên bản lịch sử<Input type="number" min={1} value={version} onChange={e=>setVersion(e.target.value)}/></label><Button disabled={busy||uncertain||!/^\d+$/.test(version)} onClick={()=>void run(s=>open(s,current.workflow_id,version))}>Xem phiên bản</Button><Button disabled={busy||uncertain} onClick={()=>void run(s=>open(s,current.workflow_id))}>Mới nhất</Button></div>}
   <p>Luồng chuẩn bắt buộc của Core. Chưa cho thêm trạng thái, đổi vai trò hoặc bỏ guard; chưa thực thi điều kiện phê duyệt tùy chỉnh.</p>
   <div className="nv-row flex-wrap" aria-label="Trạng thái quy trình">{Object.keys(states).map(s=><Button key={s} variant={selected===s?'primary':'secondary'} aria-pressed={selected===s} onClick={()=>setSelected(s)}>{states[s]}</Button>)}</div>
   <div className="nv-table"><table><thead><tr><th>Thao tác</th><th>Từ</th><th>Đến</th><th>Vai trò</th><th>Điều kiện bắt buộc</th></tr></thead><tbody>{edges.filter(e=>e.from===selected||e.to===selected).map(e=><tr key={e.command+e.from+e.to}><td>{e.command}</td><td>{states[e.from]??e.from}</td><td>{states[e.to]??e.to}</td><td>{roles[e.role]??e.role}</td><td>{e.guard_refs.map(g=><span className="block" key={g}>{g}</span>)}</td></tr>)}</tbody></table></div>
