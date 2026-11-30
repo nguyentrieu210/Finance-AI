@@ -1,6 +1,6 @@
 import {DashboardHero,Dialog,KpiCard,DashboardSection,DashboardLink,StatusDonut,ActivityBars,MetricBars,Badge,Icon,Toolbar,EmptyState,Loading,Alert,DataTable,NavLink,type ChartPart,type DashboardTone,type IconName} from '../ui-kit';
 import {Panel,Row,TableFrame} from '../ui-kit';
-import {Button,Input,Select,DataGrid,Pagination} from '../ui-kit';
+import {Button,Input,Select,DataGrid,Pagination,CompactCode} from '../ui-kit';
 import {useEffect,useState} from 'react';
 import type {components,operations} from '../generated/api';
 import {sessionApi,query,message} from './sessionApi';
@@ -31,7 +31,7 @@ export function ReportingDashboard(){
  const days=Array.from({length:7},(_,i)=>new Date(Date.now()-(6-i)*86400000)).map(d=>({key:dayKey(d),label:d.toLocaleDateString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',day:'2-digit',month:'2-digit'})}));
  const points=days.map(d=>({label:d.label,value:recentRows.filter(r=>dayKey(new Date(r.updated_at))===d.key).length}));
  const statusBadge=(status:string)=><Badge tone={status==='ACCEPTED'?'success':status==='NEEDS_INPUT'||status==='RETURNED'?'warning':status==='CANCELLED'?'danger':status==='DRAFT'?'neutral':'info'}>{stateLabels[status]??status}</Badge>;
- const listTable=(rows:S['Dossier'][],review:boolean)=> <DataTable rows={rows.slice(0,5)} rowKey={d=>d.id} columns={[{key:'code',label:'Mã hồ sơ',cell:d=><NavLink to={(review?'/review/':'/dossiers/')+d.id} onNavigate={navigate}>{d.code}</NavLink>},{key:'state',label:'Trạng thái',cell:d=>statusBadge(d.status)},{key:'date',label:'Cập nhật',cell:d=>dateTime(d.updated_at)},{key:'action',label:'Thao tác',cell:d=><Button variant="ghost" onClick={()=>navigate((review?'/review/':'/dossiers/')+d.id)}>Chi tiết</Button>}]} empty="Không có hồ sơ trong phạm vi."/>;
+ const listTable=(rows:S['Dossier'][],review:boolean)=> <DataTable rows={rows.slice(0,5)} rowKey={d=>d.id} columns={[{key:'code',label:'Mã hồ sơ',cell:d=><NavLink to={(review?'/review/':'/dossiers/')+d.id} onNavigate={navigate}><CompactCode value={d.code}/></NavLink>},{key:'state',label:'Trạng thái',cell:d=>statusBadge(d.status)},{key:'date',label:'Cập nhật',cell:d=>dateTime(d.updated_at)},{key:'action',label:'Thao tác',cell:d=><Button variant="ghost" onClick={()=>navigate((review?'/review/':'/dossiers/')+d.id)}>Chi tiết</Button>}]} empty="Không có hồ sơ trong phạm vi."/>;
  return <div className="nv-dashboard">
   <DashboardHero title="Payment & Advanced NV" subtitle="Quản lý tập trung hồ sơ thanh toán, tạm ứng và quyết toán. Theo dõi tiến độ, kiểm soát và phê duyệt trên cùng một hệ thống." actions={<><Button onClick={()=>{setRefresh(x=>x+1);metrics.reload();recent.reload();queue.reload()}}><Icon name="refresh"/>Làm mới</Button>{scope?.can_create_dossier&&<Button variant="primary" onClick={()=>navigate('/dossiers/new')}><Icon name="plus"/>Tạo hồ sơ</Button>}<Button onClick={()=>navigate('/finance/command-queue')}><Icon name="users"/>Hồ sơ được cấp quyền</Button></>}/>
   {error&&<Alert tone="danger">{error}</Alert>}{metrics.error&&<Alert tone="danger">{metrics.error}</Alert>}

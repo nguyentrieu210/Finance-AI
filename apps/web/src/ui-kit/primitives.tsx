@@ -35,3 +35,10 @@ export function Dialog({open,onClose,title,children,footer,size="default"}: {ope
  useEffect(()=>{const el=ref.current;if(!el)return;if(open&&!el.open)el.showModal();if(!open&&el.open)el.close();return()=>{if(el.open)el.close()}},[open]);
  return <dialog ref={ref} className={cx("nv-kit-dialog",size==="wide"&&"nv-kit-dialog-wide")} aria-labelledby={id} onCancel={e=>{e.preventDefault();onClose()}}><div className="nv-kit-dialog-head"><strong id={id}>{title}</strong><Button variant="icon" aria-label="Đóng" onClick={onClose}>×</Button></div><div className="nv-kit-dialog-body">{children}</div>{footer&&<div className="nv-kit-dialog-foot">{footer}</div>}</dialog>;
 }
+
+/** Compact presentation only: full identifiers remain available for copying and lookup. */
+export function CompactCode({value}:{value:string}){
+ const match=value.match(/^SYN-([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-([0-9a-f]{12})$/i);
+ const short=match?'SYN-'+match[1]+'…'+match[2].slice(-4):value;
+ return <span className="nv-compact-code" title={value} aria-label={value}>{short}</span>;
+}

@@ -21,6 +21,7 @@ const server=createServer((req,res)=>{
  if(path==='/v1/dossiers/fixture-1'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({id:'fixture-1',code:'SYN-example-long-identifier-001',kind:'PAYMENT',status:'DRAFT',revision:0,version:1,updated_at:'2026-11-30T03:52:29Z'}));return;}
  if(path==='/v1/audit'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({items:[{id:'fixture-audit',occurred_at:'2026-11-30T05:00:00Z',action:'DOSSIER_CREATED',actor_id:'fixture-actor',resource_id:'fixture-resource',correlation_id:'fixture-correlation',digest:'fixture-digest'}]}));return;}
  if(path==='/v1/dossiers/fixture-1/documents'||path==='/v1/dossiers/fixture-1/checklist'||path==='/v1/reservable-resources'||path==='/v1/policies'||path==='/v1/forms'||path==='/v1/workflows'||path==='/v1/templates'||path==='/v1/audit'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({items:[]}));return;}
+ if(path==='/v1/workspace/dossiers'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({items:[{id:'fixture-1',code:'SYN-b04ab7a2-928b-46c2-86f3-b5cc1993925c',kind:'PAYMENT',status:'DRAFT',can_request:true,can_account:false,can_approve:false},{id:'fixture-2',code:'SYN-f1bf328c-4ed9-47d7-b4b6-e58c5ba5c8f8',kind:'ADVANCE',status:'REVIEWABLE',can_request:false,can_account:true,can_approve:false}]}));return;}
  if(path.startsWith('/profile-api/')||path.startsWith('/v1/')||path.startsWith('/product-api/')){res.writeHead(404).end();return;}
  let f=resolve(root,'.'+path);
  if(!f.startsWith(root+'/')||!existsSync(f)||!statSync(f).isFile())f=resolve(root,'index.html');
@@ -298,5 +299,27 @@ try{
  }
  assert.equal(writes,0);assert.deepEqual(errors,[]);
  console.log('PASS no redundant page headings, only two hero descriptions, audit grid/filter/modal and responsive layout');
+ await page.setViewportSize({width:1440,height:900});
+ await page.goto('http://127.0.0.1:'+server.address().port+'/finance/command-queue');
+ const queueGrid=page.locator('.nv-kit-datagrid');
+ await queueGrid.getByText('SYN-b04ab7a2…925c',{exact:true}).waitFor();
+ assert.equal(await queueGrid.locator('.nv-compact-code').first().getAttribute('title'),'SYN-b04ab7a2-928b-46c2-86f3-b5cc1993925c');
+ assert.equal(await queueGrid.locator('.nv-grid-toolbar').evaluate(el=>{const r=[...el.querySelectorAll('select,input,button')].map(e=>e.getBoundingClientRect());return r.every(b=>Math.abs(b.y+b.height/2-r[0].y-r[0].height/2)<2)}),true);
+ assert.equal(await queueGrid.locator('.nv-grid-scroll').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+ await queueGrid.getByRole('textbox',{name:'Lọc dữ liệu trang hiện tại'}).fill('b5cc1993925c');
+ assert.equal(await queueGrid.locator('tbody .nv-compact-code').count(),1);
+ await queueGrid.getByRole('button',{name:'Xóa tìm kiếm'}).click();
+ assert.equal(await queueGrid.locator('tbody .nv-compact-code').count(),2);
+ await queueGrid.getByRole('button',{name:/Thao tác hồ sơ SYN-f1bf/}).click();
+ const actionsDialog=page.getByRole('dialog',{name:'Thao tác hồ sơ'});
+ await actionsDialog.waitFor();
+ assert.equal(await actionsDialog.getByRole('button',{name:'Chi tiết hồ sơ',exact:true}).count(),0);
+ assert.equal(await actionsDialog.getByRole('button',{name:'Thanh toán',exact:true}).count(),0);
+ assert.equal(await actionsDialog.getByRole('button',{name:'Kiểm soát',exact:true}).count(),1);
+ await page.keyboard.press('Escape');
+ await page.setViewportSize({width:390,height:844});await page.waitForTimeout(100);
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ assert.equal(writes,0);assert.deepEqual(errors,[]);
+ console.log('PASS compact dossier codes, full-code search, one-row toolbar, scoped actions, mobile');
  console.log('PASS: real Chromium; desktop/mobile, dark theme, forms, pagination, dialog, atomic Excel paste, tree, date filter, file validation, keyboard tabs, menu, sorted/filtered DataGrid, selection, pin, hide, pointer/keyboard resize, preference reload, safe viewer, mobile sidebar; no API mutations');
 }finally{await browser?.close();server.close()}

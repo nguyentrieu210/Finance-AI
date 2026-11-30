@@ -79,7 +79,7 @@
 /* Canonical workspace chrome: readable menu and aligned single-line header. */
 .nv-content,.nv-content>.nv-panel,.nv-kit-datagrid{width:100%;min-width:0;max-width:100%}
 .nv-kit-datagrid>.nv-kit-toolbar{flex-wrap:nowrap;justify-content:flex-start;gap:8px}
-.nv-kit-datagrid>.nv-kit-toolbar>.nv-kit-input{flex:1;min-width:0;max-width:280px}
+
 .nv-kit-datagrid>.nv-kit-toolbar>small{margin-left:auto;white-space:nowrap;font-size:11px}
 .nv-kit-datagrid>.nv-kit-toolbar>button{flex:none}
 @media(max-width:760px){.nv-top .nv-mobile{display:grid;place-items:center;width:36px;height:40px;padding:0;border-radius:var(--nv-control-radius)}.nv-top .nv-user-name{display:none}.nv-top .nv-dev .nv-dev-detail{display:none}.nv-kit-datagrid>.nv-kit-toolbar>small{overflow:hidden;text-overflow:ellipsis;max-width:100px}}
@@ -89,7 +89,7 @@
 .nv-grid-filters,.nv-grid-actions{display:flex;align-items:center;gap:8px;flex:none;min-width:0}
 .nv-shell .nv-grid-filters label{display:flex;flex-direction:row;align-items:center;gap:6px;white-space:nowrap;font-weight:600}
 .nv-grid-filters select{width:120px;min-width:0;max-width:100%}
-.nv-shell .nv-grid-toolbar>.nv-kit-input{flex:1 1 160px;min-width:80px;max-width:260px}
+
 .nv-shell .nv-grid-toolbar>.nv-grid-count{margin-left:auto;white-space:nowrap;flex:none}
 .nv-grid-actions button,.nv-grid-toolbar>button{flex:none}
 .nv-shell .nv-grid-toolbar :is(button,select,input:not([type=checkbox])){height:var(--nv-control-height);min-height:var(--nv-control-height)}
@@ -142,3 +142,13 @@
  .nv-collapsed .nv-brand-header .nv-brand{padding:5px 12px;justify-content:flex-start}
  .nv-collapsed .nv-brand-mark{width:44px;height:44px}
 }
+
+.nv-shell .nv-grid-search{position:relative;display:flex;align-items:center;flex:1 1 200px;min-width:120px;max-width:300px;color:var(--nv-muted)}
+.nv-grid-search>svg{position:absolute;left:9px;pointer-events:none}
+.nv-shell .nv-grid-search>.nv-kit-input{width:100%;min-width:0;padding-left:30px;padding-right:32px}
+.nv-shell .nv-grid-search>.nv-control{position:absolute;right:3px;min-width:24px;width:24px;padding:0;border:0;background:transparent}
+.nv-compact-code{display:block;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:600}
+.nv-queue-actions{display:flex;gap:6px;flex-wrap:wrap}
+.nv-queue-dialog-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.nv-queue-dialog-actions>.nv-control{justify-content:space-between}
+@media(max-width:600px){.nv-shell .nv-grid-search{max-width:none;flex-basis:100%}.nv-queue-dialog-actions{grid-template-columns:1fr}}
