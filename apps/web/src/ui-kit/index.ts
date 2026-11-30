@@ -1,3 +1,5 @@
 export * from './primitives';
 export * from './erp';
 export * from './layout';
+export * from './icons';
+export * from './datagrid';

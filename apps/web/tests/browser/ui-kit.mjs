@@ -26,7 +26,7 @@ try{
  const page=await browser.newPage({viewport:{width:1366,height:900},colorScheme:'light'});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port+'/admin/ui-kit');
- await page.getByText('Nam Việt UI Kit · v3').waitFor();
+ await page.getByText('Nam Việt UI Kit · v4').waitFor();
  const primary=page.getByRole('button',{name:'Lưu',exact:true});
  const secondary=page.getByRole('button',{name:'Hủy',exact:true}).first();
  const height=el=>el.evaluate(e=>Math.round(e.getBoundingClientRect().height));
@@ -81,7 +81,30 @@ try{
  await dg.getByRole('textbox',{name:'Lọc dữ liệu trang hiện tại'}).fill('');
  await dg.getByRole('button',{name:'Mã ↕',exact:true}).click();
  await dg.getByRole('button',{name:'Mã ↑',exact:true}).click();
- assert.equal(await dg.locator('tbody tr').first().locator('td').first().innerText(),'HS04.2');
+ assert.equal(await dg.locator('tbody tr').first().locator('td').nth(1).innerText(),'HS04.2');
+ await dg.getByRole('checkbox',{name:'Chọn mọi dòng đang hiển thị'}).check();
+ assert.equal(await dg.locator('tbody tr[aria-selected=true]').count(),3);
+ await dg.getByRole('textbox',{name:'Lọc dữ liệu trang hiện tại'}).fill('tam ung');
+ assert.equal(await dg.locator('tbody tr[aria-selected=true]').count(),0);
+ await dg.getByRole('textbox',{name:'Lọc dữ liệu trang hiện tại'}).fill('');
+ await dg.getByRole('button',{name:'Cột',exact:true}).click();
+ await dg.getByRole('button',{name:'Ghim Nghiệp vụ',exact:true}).click();
+ assert.equal(await dg.locator('thead th.nv-grid-pinned').innerText(),'Nghiệp vụ');
+ const handle=dg.getByRole('separator',{name:'Độ rộng Nghiệp vụ',exact:true});
+ const old=Number(await handle.getAttribute('aria-valuenow'));
+ await handle.focus();await page.keyboard.press('ArrowRight');
+ assert.equal(Number(await handle.getAttribute('aria-valuenow')),old+10);
+ await handle.scrollIntoViewIfNeeded();const box=await handle.boundingBox();assert.ok(box);await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width/2+30,box.y+box.height/2,{steps:3});await page.mouse.up();
+ assert.equal(Number(await handle.getAttribute('aria-valuenow')),old+40);
+ await dg.getByRole('checkbox',{name:'Trạng thái',exact:true}).uncheck();
+ assert.equal(await dg.getByRole('columnheader',{name:'Trạng thái',exact:true}).count(),0);
+ await page.reload();await page.getByText('Nam Việt UI Kit · v4').waitFor();
+ assert.equal(await dg.locator('thead th.nv-grid-pinned').innerText(),'Nghiệp vụ');
+ assert.equal(Number(await handle.getAttribute('aria-valuenow')),old+40);
+ assert.equal(await dg.getByRole('columnheader',{name:'Trạng thái',exact:true}).count(),0);
+ await dg.getByRole('button',{name:'Cột',exact:true}).click();
+ await dg.getByRole('button',{name:'Khôi phục mặc định',exact:true}).click();
+ assert.equal(await dg.locator('thead th.nv-grid-pinned').count(),0);
  await page.getByText('Chưa có tài liệu',{exact:true}).waitFor();
  assert.equal(await page.locator('.nv-kit-viewer iframe').count(),0);
  await page.setViewportSize({width:390,height:844});
@@ -94,5 +117,5 @@ try{
  await page.keyboard.press('Escape');
  assert.equal(await page.locator('#nv-workspace-sidebar').isVisible(),false);
  assert.deepEqual(errors,[]);assert.equal(writes,0);
- console.log('PASS: real Chromium; desktop/mobile, dark theme, forms, pagination, dialog, atomic Excel paste, tree, date filter, file validation, keyboard tabs, menu, sorted/filtered DataGrid, safe viewer, mobile sidebar; no API mutations');
+ console.log('PASS: real Chromium; desktop/mobile, dark theme, forms, pagination, dialog, atomic Excel paste, tree, date filter, file validation, keyboard tabs, menu, sorted/filtered DataGrid, selection, pin, hide, pointer/keyboard resize, preference reload, safe viewer, mobile sidebar; no API mutations');
 }finally{await browser?.close();server.close()}
