@@ -27,3 +27,12 @@ test('ERP kit uses atomic bounded paste and preserves financial decimal strings'
  assert.match(read('product/TableDesigner.tsx'),/<EditableGrid/);
  assert.match(read('product/DocumentPage.tsx'),/<FileUpload/);
 });
+test('workspace high-level components are reusable and retain verified document boundary',()=>{
+ const s=read('ui-kit/layout.tsx');
+ for(const name of ['Sidebar','Header','NavLink','Tabs','Menu','FormLayout','DataGrid','DocumentViewer'])assert.match(s,new RegExp('export function '+name+'\\b'));
+ assert.match(s,/ArrowRight/);assert.match(s,/aria-sort/);assert.match(s,/blob:'\+window.location.origin/);assert.match(s,/sandbox=""/);
+ assert.match(read('product/Workspace.tsx'),/<Sidebar groups=\{menu\}/);assert.match(read('product/Workspace.tsx'),/<Header open=/);
+ assert.match(read('product/OrganizationAdmin.tsx'),/<Tabs label=/);
+ assert.match(read('product/DossierPages.tsx'),/<DataGrid rows=/);assert.match(read('product/DossierPages.tsx'),/<Menu label="Thao tác nghiệp vụ khác"/);
+ const preview=read('product/VerifiedPreview.tsx');assert.match(preview,/crypto.subtle.digest\('SHA-256'/);assert.match(preview,/URL.revokeObjectURL/);assert.match(preview,/<DocumentViewer/);
+});

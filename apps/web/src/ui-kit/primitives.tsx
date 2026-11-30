@@ -1,8 +1,8 @@
-import {useEffect,useId,useRef,type ReactNode,type HTMLAttributes,type ButtonHTMLAttributes,type InputHTMLAttributes,type SelectHTMLAttributes,type TextareaHTMLAttributes} from 'react';
+import {useEffect,useId,useRef,type ReactNode,type HTMLAttributes,type ButtonHTMLAttributes,type Ref,type InputHTMLAttributes,type SelectHTMLAttributes,type TextareaHTMLAttributes} from 'react';
 export const cx=(...values:(string|false|null|undefined)[])=>values.filter(Boolean).join(' ');
 export type ButtonVariant='primary'|'secondary'|'tab'|'icon'|'danger'|'ghost';
 const variants:Record<ButtonVariant,string>={primary:'nv-btn',secondary:'nv-btn-secondary',tab:'nv-btn-tab',icon:'nv-btn-icon',danger:'nv-kit-danger',ghost:'nv-kit-ghost'};
-export function Button({variant='secondary',className,type='button',busy,disabled,children,...props}:ButtonHTMLAttributes<HTMLButtonElement>&{variant?:ButtonVariant;busy?:boolean}){
+export function Button({variant='secondary',className,type='button',busy,disabled,children,...props}:ButtonHTMLAttributes<HTMLButtonElement>&{variant?:ButtonVariant;busy?:boolean;ref?:Ref<HTMLButtonElement>}){
  return <button {...props} type={type} disabled={disabled||busy} aria-busy={busy||undefined} className={cx('nv-control',variants[variant],className)}>{busy&&<span className="nv-kit-spinner" aria-hidden="true"/>}{children}</button>;
 }
 export function Input(props:InputHTMLAttributes<HTMLInputElement>){return <input {...props} className={cx('nv-kit-input',props.className)}/>;}

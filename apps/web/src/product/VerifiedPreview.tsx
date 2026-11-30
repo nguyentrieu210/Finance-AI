@@ -1,4 +1,4 @@
-import {Button} from '../ui-kit';
+import {DocumentViewer} from '../ui-kit';
 import {useEffect,useState} from 'react';
 import {sessionApi,message} from './sessionApi';
 import type {components} from '../generated/api';
@@ -26,5 +26,5 @@ export function VerifiedPreview({dossierId,documentId,evidenceId,renderedSha,exp
  else {if(!dossierId||!documentId)throw Error('Thiếu phạm vi chứng từ');const base='/v1/dossiers/'+encodeURIComponent(dossierId)+'/documents/'+encodeURIComponent(documentId);const {data}=await sessionApi<components['schemas']['Download']>(base+'/download',{signal:c.signal});const u=new URL(data.url,location.origin);if(u.origin!==location.origin||u.pathname!==base+'/content'||Date.parse(data.expires_at)<=Date.now()||(expectedSha&&expectedSha!==data.sha256))throw Error('Biên nhận tải xuống không hợp lệ');path=u.href;sha=data.sha256}
  const result=await checkedBlob(path,sha,c.signal,!!renderedSha);if(c.signal.aborted)return;objectUrl=URL.createObjectURL(result.blob);setUrl(objectUrl);setMime(result.mime)
  }load().catch(e=>{if(!c.signal.aborted)setErr(message(e))}).finally(()=>{if(!c.signal.aborted)setBusy(false)});return()=>{c.abort();if(objectUrl)URL.revokeObjectURL(objectUrl)}},[dossierId,documentId,evidenceId,renderedSha,expectedSha]);
- return <section className="space-y-2 border border-current/20 p-2 rounded"><div className="nv-row"><strong>{renderedSha?'PDF kết xuất':'Tài liệu gốc'}</strong><Button type="button" onClick={onClose}>Đóng xem trước</Button>{url&&<a href={url} download="finance-verified-document">Tải bản đã kiểm tra hash</a>}</div>{busy&&<p role="status">Đang đọc và kiểm tra SHA-256…</p>}{err&&<p role="alert">{err}</p>}{url&&<><p>SHA-256 khớp biên nhận. {page&&page>0?'Trang '+page:''}</p>{mime==='application/pdf'?<iframe title="PDF đã xác minh" sandbox="" referrerPolicy="no-referrer" className="w-full h-[60vh] border-0" src={url+'#page='+(Math.max(1,page??1))}/>:mime.startsWith('image/')?<img src={url} className="max-h-[60vh] max-w-full object-contain" alt="Tài liệu gốc đã xác minh"/>:<p>Định dạng này chỉ hỗ trợ tải xuống an toàn, không chạy nội dung trong trình duyệt.</p>}</>}</section>
+ return <DocumentViewer url={url} mime={mime} busy={busy} error={err} title={renderedSha?'PDF kết xuất':'Tài liệu gốc'} page={page??0} onClose={onClose}/>;
 }

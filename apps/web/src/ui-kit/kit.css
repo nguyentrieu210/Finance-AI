@@ -54,3 +54,20 @@
 .nv-kit-split{display:flex;gap:8px;min-width:0}.nv-kit-split-left,.nv-kit-split-right{min-width:0;overflow:auto}.nv-kit-split-right{flex:1}.nv-kit-split-divider{width:44px;display:grid;place-items:center}.nv-kit-split-divider input[type=range]{width:44px;min-width:0;padding:0}
 .nv-kit-grid{min-width:0;max-width:100%}.nv-kit-grid .nv-table{overflow-x:auto}.nv-kit-grid td input{min-width:104px;width:100%;max-width:320px}
 @media(max-width:760px){.nv-kit-split{display:grid;grid-template-columns:minmax(0,1fr)}.nv-kit-split-divider{display:none}.nv-kit-filter-fields{width:100%}}
+.nv-kit-sidebar-backdrop{display:none}
+.nv-kit-tabs{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.nv-kit-form-1{grid-template-columns:minmax(0,1fr)}
+.nv-kit-form-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.nv-kit-form-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.nv-kit-menu{position:relative;display:inline-block}
+.nv-kit-menu-pop{position:absolute;top:calc(100% + 4px);right:0;z-index:20;min-width:160px;display:grid;gap:4px;padding:4px;background:var(--nv-surface);border:1px solid var(--nv-border);border-radius:var(--nv-control-radius)}
+.nv-kit-menu-pop button{justify-content:flex-start}
+.nv-kit-datagrid{min-width:0;max-width:100%}.nv-kit-datagrid .nv-table{overflow:auto}
+.nv-kit-datagrid .nv-kit-toolbar>.nv-kit-input{max-width:240px}
+.nv-kit-datagrid th .nv-control{height:auto;min-height:24px;padding:0 4px}
+.nv-kit-datagrid td.text-right{font-variant-numeric:tabular-nums}
+.nv-kit-viewer{min-width:0;border:1px solid var(--nv-border);border-radius:var(--nv-panel-radius);padding:8px}
+.nv-kit-viewer-content{overflow:auto;max-height:65dvh;background:var(--nv-subtle);min-width:0}
+.nv-kit-viewer iframe{width:100%;height:60vh;border:0;display:block}
+.nv-kit-viewer img{display:block;height:auto;object-fit:contain;margin:auto}
+@media(max-width:760px){.nv-kit-form-2,.nv-kit-form-3{grid-template-columns:minmax(0,1fr)}.nv-kit-sidebar-backdrop{display:block;position:fixed;inset:0;z-index:9;background:var(--nv-overlay);border:0}.nv-kit-menu-pop{max-width:calc(100vw - 24px)}}
