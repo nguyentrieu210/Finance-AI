@@ -129,6 +129,7 @@ pub mod configured_transition;
 pub mod dossier_catalog;
 pub mod dossier_type;
 pub mod dossier_type_repository;
+pub mod enterprise_graph;
 pub mod draft;
 pub mod lifecycle;
 

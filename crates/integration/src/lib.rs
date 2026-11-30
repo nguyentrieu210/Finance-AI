@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 //! Synthetic-only domain prototype. No authorization, durable mutation or production claim.
 pub mod bridge;
+pub mod ca_status;
 pub mod callback;
 pub mod erp_stage;
 pub mod ports;
