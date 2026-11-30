@@ -31,10 +31,15 @@ try{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port+'/admin/ui-kit');
  await page.getByText('Nam Việt UI Kit · v5').waitFor();
+ const sidebar=page.locator('#nv-workspace-sidebar');
+ assert.equal(await sidebar.locator('.nv-group>small').first().evaluate(e=>getComputedStyle(e).fontSize),'12px');
+ assert.equal(await sidebar.locator('.nv-nav').first().evaluate(e=>Math.round(e.getBoundingClientRect().height)),35);
+ assert.equal(await sidebar.locator('.nv-nav svg').first().evaluate(e=>Math.round(e.getBoundingClientRect().width)),18);
+
  const threeColumns=page.locator('.nv-fields.nv-kit-form-3').first();
  assert.equal(await threeColumns.evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length),3);
 
- assert.equal(await page.locator('.nv-nav-label').first().evaluate(e=>getComputedStyle(e).fontSize),'14px');
+ assert.equal(await page.locator('.nv-nav-label').first().evaluate(e=>getComputedStyle(e).fontSize),'12px');
  assert.equal(await page.locator('.nv-top').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(255, 255, 255)');
  const headerAligned=()=>page.locator('.nv-top').evaluate(el=>{
   const visible=[...el.querySelectorAll('.nv-collapse-btn,.nv-search-btn,.nv-theme-btn,.nv-dev,.nv-account-trigger,.nv-mobile')].filter(e=>e.getBoundingClientRect().width>0);

@@ -22,7 +22,7 @@
   --nv-control-selected:var(--nv-active); --nv-control-selected-text:var(--nv-accent);
   --nv-control-selected-border:var(--nv-accent);
   --nv-font:system-ui,sans-serif;
-  --nv-nav-font:14px; --nv-nav-heading:14px; --nv-nav-height:34px;
+  --nv-nav-font:12px; --nv-nav-heading:12px; --nv-nav-height:35px; --nv-nav-icon:18px;
   --nv-header-bg:var(--nv-surface); --nv-header-text:var(--nv-text); --nv-header-muted:var(--nv-muted);
   --nv-header-control:var(--nv-surface); --nv-header-hover:var(--nv-subtle);
   --nv-header-line:var(--nv-border);

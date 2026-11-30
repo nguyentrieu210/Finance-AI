@@ -109,10 +109,10 @@
 .nv-brand-mark{width:44px;height:44px;object-fit:contain;flex:none}
 .nv-brand-text{display:flex;flex-direction:column;gap:2px;font-size:15px;font-weight:750;line-height:1.2;letter-spacing:-.02em;white-space:nowrap}
 .nv-brand-text span{display:block}
-.nv-group>small{display:block;padding:0 8px 4px;font-size:var(--nv-nav-heading);font-weight:750;color:var(--nv-muted);letter-spacing:.04em}
-.nv-nav{display:flex;align-items:center;gap:8px;min-height:var(--nv-nav-height);margin:1px 0;padding:4px 8px;border-radius:5px;font-size:var(--nv-nav-font);font-weight:550;line-height:1.3}
+.nv-group>small{display:block;padding:0 8px 4px;font-size:var(--nv-nav-heading);font-weight:750;color:var(--nv-muted);letter-spacing:.09em}
+.nv-nav{display:flex;align-items:center;gap:8px;min-height:var(--nv-nav-height);margin:1px 0;padding:4px 8px;border-radius:5px;font-size:var(--nv-nav-font);font-weight:550;line-height:1.5}
 .nv-nav>span:first-child{display:grid;place-items:center;width:20px;flex:none;color:var(--nv-muted)}
-.nv-nav svg{width:17px;height:17px}
+.nv-nav svg{width:var(--nv-nav-icon);height:var(--nv-nav-icon)}
 .nv-nav .nv-nav-label{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nv-collapsed .nv-brand-header{margin-inline:-5px}
 .nv-collapsed .nv-brand-header .nv-brand{padding:5px 0;justify-content:center}
