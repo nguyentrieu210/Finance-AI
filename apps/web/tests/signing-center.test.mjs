@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 const source=name=>readFile(new URL('../src/product/'+name,import.meta.url),'utf8');
 test('Signing Center uses the existing authenticated workspace and approval component',async()=>{
- const [workspace,routes,center]=await Promise.all(['Workspace.tsx','routes.ts','SigningCenter.tsx'].map(source));
+ const [workspace,routes,center,navigation]=await Promise.all(['Workspace.tsx','routes.ts','SigningCenter.tsx','navigation.ts'].map(source));
  assert.match(routes,/path==='\/signing'/);
- assert.match(workspace,/\['\/signing','Trình ký'/);
+ assert.match(navigation,/\['\/signing','Trình ký'/);
  assert.match(workspace,/path==='\/signing'\?<SigningCenter key=\{auth.user\}/);
  assert.ok(workspace.indexOf('if(auth.checking)return')<workspace.indexOf('<SigningCenter key='));
  assert.match(center,/<ApprovalQueue\/>/);

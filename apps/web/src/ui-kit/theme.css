@@ -1,0 +1,78 @@
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+/* One semantic palette and density contract for all product screens. */
+:root {
+  --nv-bg:#f5f6f9; --nv-surface:#fff; --nv-subtle:#f7f8fa;
+  --nv-border:#dce1e9; --nv-text:#202a3b; --nv-muted:#647188;
+  --nv-accent:#cf1322; --nv-active:#fff1f0;
+  --nv-logo-red:#eb1a23; --nv-logo-yellow:#f9ef00; --nv-logo-blue:#164499;
+  --nv-brand-color:#cf1322; --nv-brand-hover:#a8071a;
+  --nv-on-brand:#fff;
+  --nv-success:#166534; --nv-success-bg:#f0fdf4;
+  --nv-warning:#92400e; --nv-warning-bg:#fffbeb;
+  --nv-danger:#b91c1c; --nv-danger-bg:#fef2f2;
+  --nv-info:#1e40af; --nv-info-bg:#eff6ff;
+  --nv-control-height:32px; --nv-control-font:12px;
+  --nv-control-radius:4px; --nv-control-padding:8px; --nv-control-gap:4px;
+  --nv-row-height:32px; --nv-panel-padding:12px; --nv-panel-radius:6px;
+  --nv-control-border:var(--nv-border); --nv-control-bg:var(--nv-surface);
+  --nv-control-fg:var(--nv-text); --nv-control-hover:var(--nv-subtle);
+  --nv-control-primary:var(--nv-brand-color); --nv-control-primary-hover:var(--nv-brand-hover);
+  --nv-control-selected:var(--nv-active); --nv-control-selected-text:var(--nv-accent);
+  --nv-control-selected-border:var(--nv-accent);
+  --nv-font:system-ui,sans-serif;
+  --nv-nav-font:12px; --nv-nav-heading:12px; --nv-nav-height:35px; --nv-nav-icon:18px;
+  --nv-header-bg:var(--nv-surface); --nv-header-text:var(--nv-text); --nv-header-muted:var(--nv-muted);
+  --nv-header-control:var(--nv-surface); --nv-header-hover:var(--nv-subtle);
+  --nv-header-line:var(--nv-border);
+  --nv-table-head:#fff1f0; --nv-table-head-text:#a8071a; --nv-table-stripe:#f8f9fb;
+  --nv-overlay:rgb(15 23 42 / .44);
+  --nv-chart-brand:#cf1322; --nv-chart-warning:#ea821a; --nv-chart-success:#268c4c; --nv-chart-neutral:#98a2b3; --nv-chart-info:#4878b8;
+  --nv-dash-brand-bg:#fff1f0; --nv-dash-warning-bg:#fff5e7; --nv-dash-success-bg:#e9f8ef; --nv-dash-neutral-bg:#f1f3f6; --nv-dash-info-bg:#eaf2ff;
+}
+[data-theme="dark"] {
+  color-scheme:dark;
+  --nv-header-bg:var(--nv-surface); --nv-header-muted:var(--nv-muted);
+  --nv-table-head:#402125; --nv-table-head-text:#ffe0e0; --nv-table-stripe:#202a38;
+  --nv-bg:#10151e; --nv-surface:#19212d; --nv-subtle:#202a38;
+  --nv-border:#303c4d; --nv-text:#e5eaf1; --nv-muted:#a3b1c5;
+  --nv-accent:#ff8292; --nv-active:#44252f;
+  --nv-success:#86efac; --nv-success-bg:#163524;
+  --nv-warning:#fcd34d; --nv-warning-bg:#3a2b16;
+  --nv-danger:#fca5a5; --nv-danger-bg:#42252a;
+  --nv-info:#93c5fd; --nv-info-bg:#1d304a;
+  --nv-overlay:rgb(0 0 0 / .65);
+  --nv-dash-brand-bg:#44252f; --nv-dash-warning-bg:#3a2b16; --nv-dash-success-bg:#163524; --nv-dash-neutral-bg:#283548; --nv-dash-info-bg:#1d304a;
+}
+@theme inline {
+  --spacing:4px;
+  --font-sans:var(--nv-font);
+  --color-canvas:var(--nv-bg);
+  --color-surface:var(--nv-surface);
+  --color-subtle:var(--nv-subtle);
+  --color-line:var(--nv-border);
+  --color-ink:var(--nv-text);
+  --color-muted:var(--nv-muted);
+  --color-accent:var(--nv-accent);
+  --color-brand:var(--nv-brand-color);
+  --color-logo-red:var(--nv-logo-red);
+  --color-logo-yellow:var(--nv-logo-yellow);
+  --color-logo-blue:var(--nv-logo-blue);
+  --color-selected:var(--nv-active);
+  --color-success:var(--nv-success);
+  --color-warning:var(--nv-warning);
+  --color-danger:var(--nv-danger);
+  --color-info:var(--nv-info);
+  --radius-control:var(--nv-control-radius);
+  --radius-panel:var(--nv-panel-radius);
+}
+@media(max-width:760px){
+  :root {--nv-control-height:40px;--nv-row-height:40px;--nv-panel-padding:8px}
+}
+[data-theme="dark"] {
+  --nv-control-border:var(--nv-border);--nv-control-bg:var(--nv-surface);
+  --nv-control-fg:var(--nv-text);--nv-control-hover:var(--nv-subtle);
+  --nv-control-selected:var(--nv-active);--nv-control-selected-text:var(--nv-accent);
+  --nv-control-selected-border:var(--nv-accent);
+}

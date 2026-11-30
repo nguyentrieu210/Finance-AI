@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {Button} from './Controls';
+import {Button,Row,Panel,TableFrame} from '../ui-kit';
 import {message,query,sessionApi} from './sessionApi';
 import type {paths} from '../generated/api';
 
@@ -20,16 +20,16 @@ export function SigningInbox(){
   return ()=>controller.abort();
  },[cursor,refresh]);
  return <div className="space-y-2">
-  <div className="nv-row flex-wrap"><Button disabled={busy} onClick={()=>setRefresh(x=>x+1)}>Làm mới</Button>
+  <Row className="flex-wrap"><Button disabled={busy} onClick={()=>setRefresh(x=>x+1)}>Làm mới</Button>
    <Button disabled={busy||!previous.length} onClick={()=>{setCursor(previous[previous.length-1]);setPrevious(p=>p.slice(0,-1))}}>Trang trước</Button>
    <Button disabled={busy||!page?.next_cursor} onClick={()=>{setPrevious(p=>[...p,cursor]);setCursor(page?.next_cursor)}}>Trang sau</Button>
-  </div>
+  </Row>
   {busy&&<p role="status">Đang tải nhiệm vụ được giao…</p>}
   {error&&<p role="alert">{error}</p>}
   {page&&<><p className="text-xs">Danh sách nhiệm vụ được giao trực tiếp. Chưa mở thao tác ký hoặc phát hành.</p>
-   {page.items.length===0?<p role="status">Không có nhiệm vụ trong trang này.</p>:<div className="nv-table overflow-auto"><table><thead><tr><th>Hồ sơ</th><th>Loại nghĩa vụ</th><th>Trạng thái</th><th>Hạn xử lý</th></tr></thead><tbody>
+   {page.items.length===0?<p role="status">Không có nhiệm vụ trong trang này.</p>:<TableFrame className="overflow-auto"><table><thead><tr><th>Hồ sơ</th><th>Loại nghĩa vụ</th><th>Trạng thái</th><th>Hạn xử lý</th></tr></thead><tbody>
    {page.items.map(t=><tr key={t.envelope_id+'/'+t.revision_id+'/'+t.obligation_id}><td>{t.title}</td><td>{kinds[t.kind]}</td><td>{states[t.task_state]}</td><td>{t.due_at?new Date(t.due_at).toLocaleString('vi-VN'):'—'}</td></tr>)}
-   </tbody></table></div>}
+   </tbody></table></TableFrame>}
   </>}
  </div>;
 }

@@ -1,7 +1,7 @@
 import {contracts} from './contracts';
 const titles=['Tổng quan','Hồ sơ của tôi','Tạo hồ sơ','Chi tiết hồ sơ','Chứng từ đính kèm','Xem chứng từ','Xác minh dữ liệu AI','Đối chiếu chứng từ','Checklist hồ sơ','Kiểm tra Preflight','Ngoại lệ','Xuất hồ sơ','Bàn giao hồ sơ','Hồ sơ chờ kiểm soát','Không gian kế toán','Trạng thái thanh toán','Chính sách','Soạn chính sách','Thiết kế quy tắc','Mô phỏng quy tắc','Thiết kế biểu mẫu','Mẫu tài liệu','Quy trình','Dữ liệu tham chiếu','Hạn mức & giữ chỗ','Tổ chức & phân quyền','Rủi ro & ngoại lệ','Đối soát tích hợp','Nhật ký kiểm toán','Giám sát vận hành'];
 export const screens=contracts.map((r,i)=>({path:r[1],title:titles[i]??r[0]}));
-export function resolve(path:string){if(path==='/signing')return {path,title:'Trình ký'};if(path==='/financial/preview')return {path,title:'Tính thử tài chính'};if(path==='/approvals')return {path,title:'Chờ phê duyệt'};if(path==='/admin/dossier-types/activation')return {path,title:'Kích hoạt loại hồ sơ'};if(path==='/admin/dossier-types')return {path,title:'Loại hồ sơ'};if(path==='/admin/forms/table-preview')return {path,title:'Thiết kế bảng kê'};return (path==="/finance/command-queue"?{path,title:"Hồ sơ cần xử lý"}:/^\/dossiers\/[^/]+\/reservations$/.test(path)?{path:"/dossiers/:id/reservations",title:"Giữ hạn mức"}:path==="/admin/rules"?{path:"/admin/rules",title:"Quy tắc"}:path==="/admin/forms"?{path:"/admin/forms",title:"Biểu mẫu"}:undefined)??screens.find(s=>s.path===path)??screens.find(s=>s.path.includes(':id')&&s.path.split('/').length===path.split('/').length&&s.path.split('/').every((p,i)=>p===':id'?Boolean(path.split('/')[i]):p===path.split('/')[i]));}
+export function resolve(path:string){if(path==='/signing')return {path,title:'Trình ký'};if(path==='/admin/ui-kit')return {path,title:'UI Kit'};if(path==='/admin/settings')return {path,title:'Cài đặt'};if(path==='/financial/preview')return {path,title:'Tính thử tài chính'};if(path==='/approvals')return {path,title:'Chờ phê duyệt'};if(path==='/admin/dossier-types/activation')return {path,title:'Kích hoạt loại hồ sơ'};if(path==='/admin/dossier-types')return {path,title:'Loại hồ sơ'};if(path==='/admin/forms/table-preview')return {path,title:'Thiết kế bảng kê'};return (path==="/finance/command-queue"?{path,title:"Hồ sơ cần xử lý"}:/^\/dossiers\/[^/]+\/reservations$/.test(path)?{path:"/dossiers/:id/reservations",title:"Giữ hạn mức"}:path==="/admin/rules"?{path:"/admin/rules",title:"Quy tắc"}:path==="/admin/forms"?{path:"/admin/forms",title:"Biểu mẫu"}:undefined)??screens.find(s=>s.path===path)??screens.find(s=>s.path.includes(':id')&&s.path.split('/').length===path.split('/').length&&s.path.split('/').every((p,i)=>p===':id'?Boolean(path.split('/')[i]):p===path.split('/')[i]));}
 
 export type Crumb={title:string;to?:string};
 export function breadcrumbs(location:string):Crumb[]{
@@ -24,6 +24,7 @@ export function breadcrumbs(location:string):Crumb[]{
   return out;
  }
  if(parts[1]==='review'&&parts.length>2&&current)out.push({title:'Hồ sơ chờ kiểm soát',to:'/review'});
+ if(parts[1]==='admin'&&parts[2]!=='settings')out.push({title:'Cài đặt',to:'/admin/settings'});
  if(parts[1]==='admin'&&parts[2]==='policies'&&parts.length>3&&current)out.push({title:'Chính sách',to:'/admin/policies'});
  out.push({title:current?.title??'Không tìm thấy trang'});
  return out;
