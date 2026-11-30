@@ -137,3 +137,4 @@ pub mod repository;
 pub mod review;
 pub mod signing_consent;
 pub mod signing_obligation;
+pub mod signing_query;
