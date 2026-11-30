@@ -34,6 +34,8 @@ pub struct DraftField {
     pub layout_width: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub condition_ref: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table: Option<crate::schema::TableSpec>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, sqlx::FromRow)]
@@ -68,7 +70,7 @@ fn schema(fields: &[DraftField], version: i64) -> Result<Value, Error> {
             || field.label.chars().any(char::is_control)
             || !matches!(
                 field.field_type.as_str(),
-                "text" | "date" | "decimal" | "money" | "boolean" | "enum"
+                "text" | "date" | "decimal" | "money" | "boolean" | "enum" | "table"
             )
         {
             return Err(Error::InvalidInput);
@@ -106,7 +108,7 @@ fn schema(fields: &[DraftField], version: i64) -> Result<Value, Error> {
             .condition_ref
             .as_ref()
             .map(|control| json!({"field":control,"equals":true}));
-        normalized.push(json!({
+        let mut item = json!({
             "key": field.path,
             "label": field.label,
             "type": field.field_type,
@@ -116,7 +118,11 @@ fn schema(fields: &[DraftField], version: i64) -> Result<Value, Error> {
             "options": field.options,
             "source_path": source_path,
             "layout": layout
-        }));
+        });
+        if let Some(table) = &field.table {
+            item["table"] = serde_json::to_value(table).map_err(|_| Error::InvalidInput)?;
+        }
+        normalized.push(item);
     }
     let value = json!({"version":version,"fields":normalized});
     let bytes = serde_json::to_vec(&value).map_err(|_| Error::InvalidInput)?;
@@ -432,6 +438,22 @@ async fn require_designer(
             GrantError::Forbidden => Error::Forbidden,
             GrantError::Database(e) => Error::Database(e),
         })
+}
+
+/// Authenticated preview of a repeatable table, without saving user values.
+pub async fn preview_table(
+    pool: &sqlx::PgPool,
+    proof: &AuthenticatedCommand,
+    input: &crate::table_preview::Request,
+) -> Result<crate::table_preview::Preview, Error> {
+    binding(proof)?;
+    let mut tx = scoped_transaction(pool, proof.context()).await?;
+    require_designer(&mut tx, proof).await?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    let result = crate::table_preview::preview(input).map_err(|_| Error::InvalidInput)?;
+    recheck_authenticated(&mut tx, Some(proof)).await?;
+    tx.commit().await?;
+    Ok(result)
 }
 
 fn compile_stored(value: &Value) -> Result<crate::schema::Schema, Error> {

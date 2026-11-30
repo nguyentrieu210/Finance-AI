@@ -70,7 +70,20 @@ pub async fn create(
     id: Uuid,
     revision_id: Uuid,
 ) -> Result<Draft, Error> {
-    if id.is_nil()
+    create_typed(pool, proof, key, kind, id, revision_id, None).await
+}
+
+pub async fn create_typed(
+    pool: &PgPool,
+    proof: &AuthenticatedCommand,
+    key: &IdempotencyKey,
+    kind: Kind,
+    id: Uuid,
+    revision_id: Uuid,
+    type_id: Option<Uuid>,
+) -> Result<Draft, Error> {
+    if type_id.is_some_and(|v| v.is_nil())
+        || id.is_nil()
         || revision_id.is_nil()
         || id == revision_id
         || proof.context().expected_version.is_some()
@@ -90,9 +103,20 @@ pub async fn create(
         .await
         .map_err(grant_error)?;
     recheck_authenticated(&mut tx, Some(proof)).await?;
-    let hash =
-        Sha256::digest(format!("finance.createDossier/v1/{t}/{c}/{}", kind.as_str()).as_bytes())
-            .to_vec();
+    let hash = match type_id {
+        None => {
+            Sha256::digest(format!("finance.createDossier/v1/{t}/{c}/{}", kind.as_str()).as_bytes())
+                .to_vec()
+        }
+        Some(i) => Sha256::digest(
+            format!(
+                "finance.createDossier/type/v1/{t}/{c}/{}/{i}",
+                kind.as_str()
+            )
+            .as_bytes(),
+        )
+        .to_vec(),
+    };
     let prior: Option<(Vec<u8>, Uuid)> = sqlx::query_as("SELECT request_hash,result_id FROM finance.idempotency_record WHERE tenant_id=$1 AND company_id=$2 AND actor_id=$3 AND operation_id='prototype.createDossier' AND key=$4")
         .bind(t).bind(c).bind(a).bind(key.as_str()).fetch_optional(&mut *tx).await?;
     let result_id = if let Some((old_hash, old_id)) = prior {
@@ -102,8 +126,8 @@ pub async fn create(
         old_id
     } else {
         let code = format!("SYN-{id}");
-        sqlx::query("INSERT INTO finance.dossier(tenant_id,company_id,id,owner_id,code,kind) VALUES($1,$2,$3,$4,$5,$6)")
-            .bind(t).bind(c).bind(id).bind(a).bind(code).bind(kind.as_str()).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO finance.dossier(tenant_id,company_id,id,owner_id,code,kind,dossier_type_version_id) VALUES($1,$2,$3,$4,$5,$6,$7)")
+            .bind(t).bind(c).bind(id).bind(a).bind(code).bind(kind.as_str()).bind(type_id).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO finance.dossier_revision(tenant_id,company_id,dossier_id,id,owner_id,number) VALUES($1,$2,$3,$4,$5,0)")
             .bind(t).bind(c).bind(id).bind(revision_id).bind(a).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO finance.audit_event(tenant_id,company_id,id,actor_id,command_id,correlation_id,resource_id,action) VALUES($1,$2,$3,$4,$3,$5,$6,'DOSSIER_CREATED')")

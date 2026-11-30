@@ -235,6 +235,25 @@ pub(super) async fn designer_preview(
     }
 }
 
+pub(super) async fn table_preview(
+    State(state): State<Arc<OrganizationState>>,
+    headers: HeaderMap,
+    body: Result<Json<finance_forms::table_preview::Request>, JsonRejection>,
+) -> Response {
+    let correlation = random_id();
+    let proof = match dossiers::authenticate_version(&state, &headers, correlation, None).await {
+        Ok(p) => p,
+        Err(s) => return error(s, correlation),
+    };
+    let Ok(Json(body)) = body else {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    };
+    match repository::preview_table(&state.runtime, &proof, &body).await {
+        Ok(result) => private_json(result),
+        Err(e) => error(dossiers::status(e), correlation),
+    }
+}
+
 pub(super) async fn exact_version(
     State(state): State<Arc<OrganizationState>>,
     headers: HeaderMap,
@@ -376,9 +395,18 @@ pub(super) async fn validate_revision_form(
     let Ok(compiled) = finance_forms::schema::compile(&bytes) else {
         return error(StatusCode::CONFLICT, correlation);
     };
+    let validation = compiled.inspect(&body.values);
+    let computed = if validation.valid {
+        match compiled.computed_tables(&body.values) {
+            Ok(result) => Some(result),
+            Err(_) => return error(StatusCode::BAD_REQUEST, correlation),
+        }
+    } else {
+        None
+    };
     private_json(
         serde_json::json!({"revision_id":pin.revision_id,"schema_hash":pin.schema_hash,
-      "preview_only":true,"validation":compiled.inspect(&body.values)}),
+      "preview_only":true,"validation":validation,"computed_tables":computed}),
     )
 }
 
@@ -419,7 +447,22 @@ pub(super) async fn save_revision_values(
         values: &body.values,
     };
     match repository::save_values(&state.runtime, &proof, &key, input).await {
-        Ok(saved) => private_json(saved),
+        Ok(saved) => {
+            let Ok(version) = Version::try_from(saved.dossier_version) else {
+                return error(StatusCode::SERVICE_UNAVAILABLE, correlation);
+            };
+            let token = VersionToken {
+                target: VersionTarget::Dossier,
+                resource_id: ResourceId::try_from(dossier).expect("validated dossier"),
+                version,
+            };
+            let mut response = private_json(saved);
+            response.headers_mut().insert(
+                "finance-version",
+                HeaderValue::from_str(&token.to_string()).expect("canonical version"),
+            );
+            response
+        }
         Err(e) => error(dossiers::status(e), correlation),
     }
 }

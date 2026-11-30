@@ -6,7 +6,7 @@ import {navigate} from './DossierPages';
 import {VerifiedPreview} from './VerifiedPreview';
 type S=components['schemas'];type Doc=S['Document'];type Grant=S['UploadGrant'];type Job=S['Job'];type Body=operations['createDocument']['requestBody']['content']['application/json'];
 const mimes=['application/pdf','image/jpeg','image/png','application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'];
-const kinds=['INVOICE','CONTRACT','PAYMENT_REQUEST','ADVANCE_REQUEST','ADVANCE_SETTLEMENT','CONTRACT_APPENDIX','PAYMENT_VOUCHER','ACCEPTANCE_RECORD','POLICY_SOURCE','TEMPLATE_SOURCE','REFERENCE_SOURCE','OTHER'];
+const kinds=['INVOICE','CONTRACT','PAYMENT_REQUEST','ADVANCE_REQUEST','ADVANCE_SETTLEMENT','CONTRACT_APPENDIX','PAYMENT_VOUCHER','ACCEPTANCE_RECORD','POLICY_SOURCE','TEMPLATE_SOURCE','REFERENCE_SOURCE','QUOTATION','SUPPLIER_PAYMENT_REQUEST','PURCHASE_PROPOSAL','TRAVEL_DECISION','TRAVEL_PAPER','TRANSFER_RECEIPT','ORDINARY_PURCHASE_INVOICE','RECEIPT','OTHER_EVIDENCE','VAT_INVOICE','HANDOVER_RECORD','OTHER'];
 async function digest(f:File){const b=new Uint8Array(await crypto.subtle.digest('SHA-256',await f.arrayBuffer()));return {hex:Array.from(b,x=>x.toString(16).padStart(2,'0')).join(''),base64:btoa(String.fromCharCode(...b))}}
 export function DocumentPage({id}:{id:string}){
  const base='/v1/dossiers/'+encodeURIComponent(id),cmd=useFinanceCommand();

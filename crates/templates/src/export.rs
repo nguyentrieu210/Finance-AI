@@ -104,8 +104,14 @@ pub async fn request(
     if dossier.is_nil()
         || snapshot.is_nil()
         || package.is_nil()
-        || template_ids.len() != 1
-        || template_ids[0].is_nil()
+        || template_ids.is_empty()
+        || template_ids.len() > 32
+        || template_ids.iter().any(Uuid::is_nil)
+        || template_ids
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            != template_ids.len()
     {
         return Err(Error::InvalidInput);
     }
@@ -126,7 +132,20 @@ pub async fn request(
         ))
         .execute(&mut *tx)
         .await?;
-    let digest = hash_request(dossier, snapshot, template, version);
+    // Preserve the historical idempotency key for a primary-only request.
+    let digest = if template_ids.len() == 1 {
+        hash_request(dossier, snapshot, template, version)
+    } else {
+        let mut hash = Sha256::new();
+        hash.update(b"finance.export.bundle.request/v1");
+        hash.update(dossier.as_bytes());
+        hash.update(snapshot.as_bytes());
+        hash.update(version.to_be_bytes());
+        for id in template_ids {
+            hash.update(id.as_bytes());
+        }
+        hash.finalize().to_vec()
+    };
     let prior: Option<(Vec<u8>, Uuid)> = sqlx::query_as(
         "SELECT request_hash,result_id FROM finance.idempotency_record WHERE tenant_id=$1 AND company_id=$2 AND actor_id=$3 AND operation_id='export.request' AND key=$4",
     )
@@ -164,7 +183,8 @@ pub async fn request(
         });
     }
     let valid: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM finance.dossier_snapshot s JOIN finance.dossier d ON (d.tenant_id,d.company_id,d.id)=(s.tenant_id,s.company_id,s.dossier_id) JOIN finance.template_version tv ON (tv.tenant_id,tv.company_id,tv.id)=(s.tenant_id,s.company_id,s.template_version_id) WHERE s.tenant_id=$1 AND s.company_id=$2 AND s.id=$3 AND s.dossier_id=$4 AND d.owner_id=$5 AND d.status='READY' AND d.version=$6 AND tv.id=$7 AND tv.state='PUBLISHED')",
+        "SELECT EXISTS(SELECT 1 FROM finance.dossier_snapshot s JOIN finance.dossier d ON (d.tenant_id,d.company_id,d.id)=(s.tenant_id,s.company_id,s.dossier_id) JOIN finance.template_version tv ON (tv.tenant_id,tv.company_id,tv.id)=(s.tenant_id,s.company_id,s.template_version_id) WHERE s.tenant_id=$1 AND s.company_id=$2 AND s.id=$3 AND s.dossier_id=$4 AND d.owner_id=$5 AND d.status='READY' AND d.version=$6 AND tv.id=$7 AND tv.state='PUBLISHED'
+         AND ($8=ARRAY[tv.id] OR $8=ARRAY(SELECT (p->>'id')::uuid FROM jsonb_array_elements(s.export_material->'template_plan') WITH ORDINALITY z(p,n) ORDER BY n)))",
     )
     .bind(tenant)
     .bind(company)
@@ -173,6 +193,7 @@ pub async fn request(
     .bind(actor)
     .bind(version)
     .bind(template)
+    .bind(template_ids)
     .fetch_one(&mut *tx)
     .await?;
     if !valid {

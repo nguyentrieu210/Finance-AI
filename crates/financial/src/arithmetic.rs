@@ -19,7 +19,7 @@ pub struct Precision {
 
 /// Multiply two NUMERIC(28,8) values using integer arithmetic. Reject an
 /// intermediate overflow instead of allowing Decimal to silently round it.
-fn product(amount: Amount, rate: Amount, precision: Precision) -> Result<Amount, Error> {
+pub(crate) fn product(amount: Amount, rate: Amount, precision: Precision) -> Result<Amount, Error> {
     if precision.scale > 8 {
         return Err(Error::Unknown);
     }

@@ -3,6 +3,7 @@
 //! object-store provider, parser, clean transition or download.
 pub mod evidence;
 pub mod repository;
+pub mod requirements;
 pub mod s3;
 pub mod scan;
 pub mod storage_runtime;

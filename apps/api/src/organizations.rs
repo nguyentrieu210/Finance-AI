@@ -33,6 +33,7 @@ mod checklist;
 mod checks;
 mod dashboard;
 mod documents;
+mod dossier_types;
 mod dossiers;
 mod exports;
 mod fields;
@@ -518,6 +519,10 @@ pub fn router(state: OrganizationState) -> Router {
             "/v1/memberships/{item_id}/revoke",
             axum::routing::post(memberships::revoke),
         )
+        .route(
+            "/product-api/dossiers",
+            axum::routing::post(dossiers::create_for_session),
+        )
         .route("/v1/session/scope", get(session::get))
         .route("/v1/dossiers", get(dossiers::list).post(dossiers::create))
         .route("/v1/dossiers/{dossier_id}", get(dossiers::get))
@@ -770,11 +775,17 @@ pub fn router(state: OrganizationState) -> Router {
             "/v1/workflows/{item_id}/revise",
             axum::routing::post(workflows::revise),
         )
-        .route("/v1/forms", get(forms::list).post(forms::create))
+        .route(
+            "/v1/forms",
+            get(forms::list)
+                .post(forms::create)
+                .layer(axum::extract::DefaultBodyLimit::max(524288)),
+        )
         .route("/v1/forms/{item_id}", get(forms::get))
         .route(
             "/v1/forms/designer-preview",
-            axum::routing::post(forms::designer_preview),
+            axum::routing::post(forms::designer_preview)
+                .layer(axum::extract::DefaultBodyLimit::max(524288)),
         )
         .route(
             "/v1/forms/{item_id}/versions/{version}",
@@ -782,7 +793,8 @@ pub fn router(state: OrganizationState) -> Router {
         )
         .route(
             "/__diagnostics/forms/designer-preview",
-            axum::routing::post(forms::designer_preview),
+            axum::routing::post(forms::designer_preview)
+                .layer(axum::extract::DefaultBodyLimit::max(524288)),
         )
         .route(
             "/__diagnostics/forms/{item_id}/versions/{version}",
@@ -797,16 +809,116 @@ pub fn router(state: OrganizationState) -> Router {
             get(checks::snapshot_history),
         )
         .route(
+            "/product-api/forms/table-preview",
+            axum::routing::post(forms::table_preview)
+                .layer(axum::extract::DefaultBodyLimit::max(524288)),
+        )
+        .route(
+            "/product-api/forms",
+            get(forms::list)
+                .post(forms::create)
+                .layer(axum::extract::DefaultBodyLimit::max(524288)),
+        )
+        .route(
+            "/product-api/workflows",
+            get(workflows::list).post(workflows::create),
+        )
+        .route(
+            "/product-api/workflows/defaults",
+            get(workflows::designer_defaults),
+        )
+        .route(
+            "/product-api/workflows/{item_id}/definition",
+            get(workflows::designer_version),
+        )
+        .route(
+            "/product-api/workflows/{item_id}/revise",
+            axum::routing::post(workflows::revise),
+        )
+        .route(
+            "/product-api/dossier-types",
+            get(dossier_types::list)
+                .post(dossier_types::save)
+                .layer(axum::extract::DefaultBodyLimit::max(524288)),
+        )
+        .route(
+            "/product-api/dossier-types/components",
+            get(dossier_types::components),
+        )
+        .route(
+            "/product-api/dossier-types/approval-directory",
+            get(dossier_types::approval_directory),
+        )
+        .route(
+            "/product-api/dossier-types/runtime",
+            get(dossier_types::runtime_catalog),
+        )
+        .route("/product-api/approvals", get(dossier_types::approval_queue))
+        .route(
+            "/product-api/financial/preview",
+            axum::routing::post(dossier_types::financial_preview)
+                .layer(axum::extract::DefaultBodyLimit::max(524288)),
+        )
+        .route(
+            "/product-api/dossiers/{dossier_id}/type-requirements",
+            get(dossier_types::document_requirements),
+        )
+        .route(
+            "/product-api/dossiers/{dossier_id}/calculation",
+            get(dossier_types::dossier_calculation),
+        )
+        .route(
+            "/product-api/approvals/{dossier_id}/detail",
+            get(dossier_types::approval_detail),
+        )
+        .route(
+            "/product-api/approvals/{dossier_id}/decide",
+            axum::routing::post(dossier_types::approval_decide),
+        )
+        .route(
+            "/product-api/dossier-types/{type_id}/activate",
+            axum::routing::post(dossier_types::activate),
+        )
+        .route("/product-api/policies", get(policies::list))
+        .route(
+            "/product-api/dossiers/{dossier_id}/documents",
+            get(documents::list),
+        )
+        .route(
+            "/product-api/dossiers/{dossier_id}/requirements",
+            get(checklist::get),
+        )
+        .route(
+            "/product-api/dossiers/{dossier_id}/revision-form",
+            get(forms::revision_form),
+        )
+        .route(
+            "/product-api/dossiers/{dossier_id}/revision-form/validate",
+            axum::routing::post(forms::validate_revision_form)
+                .layer(axum::extract::DefaultBodyLimit::max(524288)),
+        )
+        .route(
+            "/product-api/dossiers/{dossier_id}/revision-form/values",
+            axum::routing::post(forms::save_revision_values)
+                .layer(axum::extract::DefaultBodyLimit::max(524288)),
+        )
+        .route(
+            "/product-api/dossiers/{dossier_id}/revision-form/values/{revision_id}",
+            get(forms::read_revision_values),
+        )
+        .route(
             "/v1/dossiers/{dossier_id}/revision-form",
             get(forms::revision_form),
         )
         .route(
             "/v1/dossiers/{dossier_id}/revision-form/validate",
-            axum::routing::post(forms::validate_revision_form),
+            axum::routing::post(forms::validate_revision_form)
+                .layer(axum::extract::DefaultBodyLimit::max(524288)),
         )
         .route(
             "/v1/dossiers/{dossier_id}/revision-form/values",
-            axum::routing::post(forms::save_revision_values),
+            axum::routing::post(forms::save_revision_values)
+                .layer(axum::extract::DefaultBodyLimit::max(524288)),
         )
         .route(
             "/v1/dossiers/{dossier_id}/revision-form/values/{revision_id}",
@@ -818,11 +930,13 @@ pub fn router(state: OrganizationState) -> Router {
         )
         .route(
             "/__diagnostics/dossiers/{dossier_id}/revision-form/validate",
-            axum::routing::post(forms::validate_revision_form),
+            axum::routing::post(forms::validate_revision_form)
+                .layer(axum::extract::DefaultBodyLimit::max(524288)),
         )
         .route(
             "/__diagnostics/dossiers/{dossier_id}/revision-form/values",
-            axum::routing::post(forms::save_revision_values),
+            axum::routing::post(forms::save_revision_values)
+                .layer(axum::extract::DefaultBodyLimit::max(524288)),
         )
         .route(
             "/__diagnostics/dossiers/{dossier_id}/revision-form/values/{revision_id}",

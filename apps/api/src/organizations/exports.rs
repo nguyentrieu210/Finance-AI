@@ -277,10 +277,10 @@ pub(super) async fn content(
                     let scope = state.scope;
                     let digest = bundle.sha256.clone();
                     let bytes = tokio::task::spawn_blocking(move || {
-                        if let Some(socket) = socket {
+                        if let Some(_socket) = socket {
                             #[cfg(unix)]
                             return finance_templates::artifact_reader::read_remote(
-                                std::path::Path::new(&socket),
+                                std::path::Path::new(&_socket),
                                 scope,
                                 &bundle,
                             );

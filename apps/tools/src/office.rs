@@ -24,6 +24,8 @@ const INPUT_LIMIT: usize = 25 * 1024 * 1024;
 const WORD: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const INVALID: &str = "invalid render material or template";
 type Values = BTreeMap<String, String>;
+#[path = "office_tables.rs"]
+mod office_tables;
 
 fn require(ok: bool) -> Result<()> {
     if ok { Ok(()) } else { Err(INVALID.into()) }
@@ -299,7 +301,7 @@ fn walk(node: &Element, action: &mut impl FnMut(&Element) -> Result<()>) -> Resu
 fn placeholder() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"\{\{([A-Za-z][A-Za-z0-9_.]{0,127})(?:\|(decimal_vi|date_vi|money_vnd))?\}\}")
+        Regex::new(r"\{\{([A-Za-z][A-Za-z0-9_.]{0,191})(?:\|(decimal_vi|date_vi|money_vnd))?\}\}")
             .unwrap()
     })
 }
@@ -375,7 +377,7 @@ pub fn mapping_values(material: &Value) -> Result<Values> {
         let value = text(field, "value")?;
         require(value.chars().count() <= 16384 && field.get("evidence").is_some_and(truthy))?;
         require(
-            !["form.", "declared.", "document."]
+            !["form.", "declared.", "document.", "declared_table."]
                 .iter()
                 .any(|prefix| key.starts_with(prefix)),
         )?;
@@ -423,6 +425,14 @@ pub fn mapping_values(material: &Value) -> Result<Values> {
             .ok_or(INVALID)?
         {
             require(keys.contains(key))?;
+            if value.is_array() {
+                require(
+                    fields
+                        .iter()
+                        .any(|f| f["key"].as_str() == Some(key.as_str()) && f["type"] == "table"),
+                )?;
+                continue;
+            }
             let label = match value {
                 Value::String(s) => s.clone(),
                 Value::Bool(v) => if *v { "Có" } else { "Không" }.into(),
@@ -438,6 +448,34 @@ pub fn mapping_values(material: &Value) -> Result<Values> {
                 format!("declared.{key}"),
                 format!("[Chưa xác minh] {label}"),
             );
+        }
+    }
+    // Only known optional or conditionally hidden fields may render a
+    // missing-value label. Missing mandatory and unknown markers still fail.
+    if let Some(assertions) = material.get("form_assertions").filter(|v| !v.is_null()) {
+        let input = assertions["values"].as_object().ok_or(INVALID)?;
+        for field in fields {
+            if field["type"] == "table" {
+                continue;
+            }
+            let key = text(field, "key")?;
+            if input.contains_key(key) {
+                continue;
+            }
+            let hidden = field
+                .get("visible_if")
+                .filter(|v| !v.is_null())
+                .is_some_and(|condition| {
+                    condition["field"]
+                        .as_str()
+                        .and_then(|k| input.get(k))
+                        .is_some_and(|v| v != &condition["equals"])
+                });
+            if hidden {
+                values.insert(format!("declared.{key}"), "Không áp dụng".into());
+            } else if field["required"] == false && field["required_when_visible"] == false {
+                values.insert(format!("declared.{key}"), "Chưa khai báo".into());
+            }
         }
     }
     Ok(values)
@@ -504,7 +542,9 @@ fn row_text(e: &mut Element, row: &Values) -> Result<()> {
                 for cap in placeholder().captures_iter(&original) {
                     let m = cap.get(0).ok_or(INVALID)?;
                     out.push_str(&original[at..m.start()]);
-                    if cap[1].starts_with("document.") {
+                    if cap[1].starts_with("document.")
+                        || cap[1].starts_with("declared_table.") && cap[1].contains(".row.")
+                    {
                         let value = row.get(&cap[1]).ok_or(INVALID)?;
                         let mode = cap.get(2).map(|m| m.as_str());
                         require(
@@ -530,7 +570,12 @@ fn row_text(e: &mut Element, row: &Values) -> Result<()> {
     }
     Ok(())
 }
-fn expand_tables(e: &mut Element, rows: &[Values]) -> Result<()> {
+fn expand_tables(
+    e: &mut Element,
+    rows: &[Values],
+    tables: &office_tables::Tables,
+    budget: &mut usize,
+) -> Result<()> {
     if word_element(e, "tbl") {
         let direct = e
             .children
@@ -541,23 +586,52 @@ fn expand_tables(e: &mut Element, rows: &[Values]) -> Result<()> {
                 _ => None,
             })
             .collect::<Vec<_>>();
-        let repeat = direct
-            .iter()
-            .copied()
-            .filter(|i| matches!(&e.children[*i], Node::Element(e) if has_document_marker(e)))
-            .collect::<Vec<_>>();
+        let mut repeat = Vec::new();
+        let mut group = None;
+        for i in &direct {
+            let Node::Element(row) = &e.children[*i] else {
+                return fail();
+            };
+            let key = office_tables::row_group(row, tables)?;
+            if has_document_marker(row) || key.is_some() {
+                require(!(has_document_marker(row) && key.is_some()))?;
+                repeat.push(*i);
+                group = key;
+            }
+        }
         if !repeat.is_empty() {
+            let items = match &group {
+                Some(key) => office_tables::rows(tables, key)?,
+                None => rows,
+            };
             require(
                 repeat.len() == 1
                     && direct.len() >= 2
                     && repeat[0] != direct[0]
-                    && !rows.is_empty()
-                    && rows.len() <= 64,
+                    && !items.is_empty()
+                    && items.len() <= if group.is_some() { 5000 } else { 64 },
             )?;
             let Node::Element(row) = &e.children[repeat[0]] else {
                 return fail();
             };
-            walk(row, &mut |n| require(!word_element(n, "tbl")))?;
+            walk(row, &mut |n| {
+                require(
+                    !word_element(n, "tbl")
+                        && (group.is_none()
+                            || ![
+                                "bookmarkStart",
+                                "bookmarkEnd",
+                                "commentRangeStart",
+                                "commentRangeEnd",
+                                "drawing",
+                                "vMerge",
+                                "sdt",
+                                "footnoteReference",
+                                "endnoteReference",
+                            ]
+                            .contains(&local(&n.name))),
+                )
+            })?;
             for child in &row.children {
                 if let Node::Element(p) = child {
                     if word_element(p, "trPr") {
@@ -596,7 +670,20 @@ fn expand_tables(e: &mut Element, rows: &[Values]) -> Result<()> {
                 p.children.push(Node::Element(new_word(p, "tblHeader")));
             }
             e.children.remove(repeat[0]);
-            for (offset, item) in rows.iter().enumerate() {
+            let seed_size = xml_bytes(&row).len();
+            for (offset, item) in items.iter().enumerate() {
+                *budget = budget
+                    .checked_add(seed_size)
+                    .and_then(|v| {
+                        v.checked_add(
+                            item.values()
+                                .map(String::len)
+                                .sum::<usize>()
+                                .saturating_mul(6),
+                        )
+                    })
+                    .ok_or(INVALID)?;
+                require(*budget <= INPUT_LIMIT)?;
                 let mut clone = row.clone();
                 row_text(&mut clone, item)?;
                 e.children.insert(repeat[0] + offset, Node::Element(clone));
@@ -605,7 +692,7 @@ fn expand_tables(e: &mut Element, rows: &[Values]) -> Result<()> {
     }
     for child in &mut e.children {
         if let Node::Element(e) = child {
-            expand_tables(e, rows)?;
+            expand_tables(e, rows, tables, budget)?;
         }
     }
     Ok(())
@@ -853,8 +940,51 @@ pub fn render_ooxml(
     rows: &[Values],
     approved: Option<&BTreeSet<String>>,
 ) -> Result<Vec<u8>> {
+    render_ooxml_tables(
+        source,
+        values,
+        format,
+        rows,
+        approved,
+        &office_tables::Tables::default(),
+    )
+}
+fn render_ooxml_tables(
+    source: &[u8],
+    values: &Values,
+    format: &str,
+    rows: &[Values],
+    approved: Option<&BTreeSet<String>>,
+    tables: &office_tables::Tables,
+) -> Result<Vec<u8>> {
     require(matches!(format, "DOCX" | "XLSX"))?;
     let mut entries = archive_entries(source, &format.to_ascii_lowercase(), Admission::Export)?;
+    let mut global = values.clone();
+    for (k, v) in &tables.totals {
+        require(global.insert(k.clone(), v.clone()).is_none())?;
+    }
+    let values = &global;
+    let dynamic = office_tables::active(tables);
+    let shared = if format == "XLSX" && dynamic {
+        if let Some((_, bytes)) = entries
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case("xl/sharedStrings.xml"))
+        {
+            let root = xml_root(bytes)?;
+            validate_xml(&root, true)?;
+            if let Some(approved) = approved {
+                check_fonts(&root, approved)?;
+            }
+            Some(office_tables::shared_items(&root)?)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let mut budget = 0usize;
+    let mut expanded_sheet = false;
+    let mut workbook_has_names = false;
     let members = entries
         .iter()
         .map(|(name, _)| name.clone())
@@ -884,8 +1014,37 @@ pub fn render_ooxml(
                     }
                 }
             }
+            if format == "XLSX" && dynamic {
+                if lower == "xl/workbook.xml" {
+                    walk(&root, &mut |e| {
+                        if local(&e.name) == "definedName" {
+                            workbook_has_names = true;
+                        }
+                        Ok(())
+                    })?;
+                }
+                if lower == "xl/sharedstrings.xml" && shared.is_some() {
+                    root.children.clear();
+                    root.attrs.insert("count".into(), "0".into());
+                    root.attrs.insert("uniqueCount".into(), "0".into());
+                }
+                if lower.starts_with("xl/worksheets/")
+                    && lower.ends_with(".xml")
+                    && !lower.contains("/_rels/")
+                {
+                    if let Some(strings) = &shared {
+                        office_tables::inline_shared(&mut root, strings)?;
+                    }
+                    office_tables::validate_placement(&root, tables)?;
+                    expanded_sheet |= office_tables::expand_sheet(&mut root, tables)?;
+                } else {
+                    office_tables::validate_placement(&root, tables)?;
+                }
+            } else {
+                office_tables::validate_placement(&root, tables)?;
+            }
             if format == "DOCX" && lower == "word/document.xml" {
-                expand_tables(&mut root, rows)?;
+                expand_tables(&mut root, rows, tables, &mut budget)?;
             }
             fn replace(e: &mut Element, values: &Values) -> Result<()> {
                 for value in e.attrs.values() {
@@ -905,8 +1064,11 @@ pub fn render_ooxml(
             }
             replace(&mut root, values)?;
             *bytes = xml_bytes(&root);
+            require(bytes.len() <= INPUT_LIMIT)?;
         }
     }
+    require(!(expanded_sheet && workbook_has_names))?;
+    require(entries.iter().map(|(_, b)| b.len()).sum::<usize>() <= LIMIT)?;
     zip_entries(&entries, false)
 }
 pub fn validate_ingest(source: &[u8], format: &str) -> Result<()> {
@@ -1003,7 +1165,9 @@ fn private(path: &Path) -> Result<()> {
     Ok(())
 }
 fn mkdir(path: &Path) -> Result<()> {
-    let mut builder = fs::DirBuilder::new();
+    let builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    let mut builder = builder;
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;
@@ -1096,6 +1260,15 @@ pub fn write_originals(directory: &Path, material: &Value, originals: &[Value]) 
 /// exclusive files and fsynced; neither metadata nor a terminal marker is proof
 /// of the content digest.
 pub fn receive_frame(stream: &mut impl Read, directory: &Path) -> Result<(Value, Vec<u8>)> {
+    let (payload, template, additional) = receive_bundle_frame(stream, directory)?;
+    require(additional.is_empty())?;
+    Ok((payload, template))
+}
+
+fn receive_bundle_frame(
+    stream: &mut impl Read,
+    directory: &Path,
+) -> Result<(Value, Vec<u8>, Vec<Vec<u8>>)> {
     require(exact(stream, 4)? == b"FEX2")?;
     let length = u32::from_be_bytes(exact(stream, 4)?.try_into().map_err(|_| INVALID)?) as usize;
     require(length > 0 && length <= 4 * 1024 * 1024)?;
@@ -1109,6 +1282,44 @@ pub fn receive_frame(stream: &mut impl Read, directory: &Path) -> Result<(Value,
         digest(&template) == text(&payload, "template_sha256")?
             && text(&payload, "template_sha256")? == text(material, "template_digest")?,
     )?;
+    let empty = Vec::new();
+    let packets = match payload.get("additional_templates") {
+        None => &empty,
+        Some(v) => v.as_array().ok_or(INVALID)?,
+    };
+    let mut additional = Vec::new();
+    let mut total = size;
+    match material.get("template_plan") {
+        None => require(packets.is_empty())?,
+        Some(value) => {
+            let plan = value.as_array().ok_or(INVALID)?;
+            require(!plan.is_empty() && plan.len() <= 32 && packets.len() + 1 == plan.len())?;
+            require(
+                plan[0]["id"] == material["template"]
+                    && plan[0]["sha256"] == material["template_digest"]
+                    && plan[0]["format"] == payload["format"],
+            )?;
+            let mut seen = BTreeSet::new();
+            for (i, pin) in plan.iter().enumerate() {
+                require(seen.insert(uid(text(pin, "id")?)?) && integer(pin, "version")? > 0)?;
+                require(matches!(text(pin, "format")?, "DOCX" | "XLSX" | "PDF"))?;
+                if i == 0 {
+                    continue;
+                }
+                let packet = &packets[i - 1];
+                for k in ["id", "version", "format", "sha256"] {
+                    require(packet[k] == pin[k])?;
+                }
+                let bytes = integer(packet, "bytes")?;
+                require(bytes > 0 && bytes <= INPUT_LIMIT as u64)?;
+                total = total.checked_add(bytes).ok_or(INVALID)?;
+                require(total <= 64 * 1024 * 1024)?;
+                let source = exact(stream, bytes as usize)?;
+                require(digest(&source) == text(pin, "sha256")?)?;
+                additional.push(source);
+            }
+        }
+    }
     let originals = list(&payload, "originals")?;
     let mut expected = expected_documents(material, originals)?;
     let mut index = vec![];
@@ -1139,7 +1350,7 @@ pub fn receive_frame(stream: &mut impl Read, directory: &Path) -> Result<(Value,
     let mut trailing = [0u8; 1];
     require(io(stream.read(&mut trailing))? == 0)?;
     original_index(directory, material, index)?;
-    Ok((payload, template))
+    Ok((payload, template, additional))
 }
 
 fn command(
@@ -1301,35 +1512,90 @@ pub fn export_cli(args: &[String], stdin: &mut impl Read, stdout: &mut impl Writ
     directory.push(fence.to_string());
     mkdir(&directory)?;
     let result = (|| {
-        let (payload, source) = receive_frame(stdin, &directory)?;
+        let (payload, source, additional) = receive_bundle_frame(stdin, &directory)?;
         let material = payload.get("material").ok_or(INVALID)?;
         let values = mapping_values(material)?;
+        let rows = document_rows(material)?;
+        let tables = office_tables::prepare(material)?;
         let format = text(&payload, "format")?;
-        require(matches!(format, "DOCX" | "XLSX" | "PDF"))?;
-        let name = format!("request.{}", format.to_ascii_lowercase());
-        if format == "PDF" {
-            require(source.starts_with(b"%PDF-") && values.is_empty())?;
-            put(&directory.join(&name), &source)?;
-        } else {
-            let config =
-                PathBuf::from(std::env::var_os("FINANCE_EXPORT_ADAPTER_CONFIG").ok_or(INVALID)?);
-            require(config.is_absolute())?;
-            let settings: Value =
-                serde_json::from_slice(&checked(&config, 65536)?).map_err(|_| INVALID)?;
-            let approved = font_settings(&settings)?;
-            let output = render_ooxml(
-                &source,
-                &values,
-                format,
-                &document_rows(material)?,
-                Some(&approved),
-            )?;
-            let target = directory.join(&name);
-            put(&target, &output)?;
-            let converter = Path::new(text(&settings, "libreoffice")?);
-            let tmp = io(tempfile::Builder::new().prefix("finance-render-").tempdir())?;
-            let pdf = convert_pdf(&target, converter, tmp.path(), LIMIT, 90)?;
-            put(&directory.join("request.pdf"), &pdf)?;
+        let mut rendered = Vec::new();
+        let mut output_total = 0usize;
+        for (i, source) in std::iter::once(source).chain(additional).enumerate() {
+            let pin = material
+                .get("template_plan")
+                .and_then(Value::as_array)
+                .and_then(|v| v.get(i));
+            let format = if i == 0 {
+                format
+            } else {
+                text(pin.ok_or(INVALID)?, "format")?
+            };
+            require(matches!(format, "DOCX" | "XLSX" | "PDF"))?;
+            let stem = if i == 0 {
+                "request".into()
+            } else {
+                format!("template-{:02}", i + 1)
+            };
+            let name = format!("{stem}.{}", format.to_ascii_lowercase());
+            let output = if format == "PDF" {
+                require(
+                    source.starts_with(b"%PDF-")
+                        && values.is_empty()
+                        && !office_tables::active(&tables),
+                )?;
+                source
+            } else {
+                let config = PathBuf::from(
+                    std::env::var_os("FINANCE_EXPORT_ADAPTER_CONFIG").ok_or(INVALID)?,
+                );
+                require(config.is_absolute())?;
+                let settings: Value =
+                    serde_json::from_slice(&checked(&config, 65536)?).map_err(|_| INVALID)?;
+                let approved = font_settings(&settings)?;
+                let output =
+                    render_ooxml_tables(&source, &values, format, &rows, Some(&approved), &tables)?;
+                put(&directory.join(&name), &output)?;
+                let converter = Path::new(text(&settings, "libreoffice")?);
+                let tmp = io(tempfile::Builder::new().prefix("finance-render-").tempdir())?;
+                let pdf = convert_pdf(&directory.join(&name), converter, tmp.path(), LIMIT, 90)?;
+                output_total = output_total.checked_add(pdf.len()).ok_or(INVALID)?;
+                require(output_total <= 64 * 1024 * 1024)?;
+                let pdf_name = format!("{stem}.pdf");
+                put(&directory.join(&pdf_name), &pdf)?;
+                if let Some(pin) = pin {
+                    rendered.push(json!({"filename":pdf_name,"source":"template","template_id":pin["id"],"version":pin["version"],"source_sha256":pin["sha256"],"sha256":digest(&pdf),"bytes":pdf.len()}));
+                }
+                output
+            };
+            output_total = output_total.checked_add(output.len()).ok_or(INVALID)?;
+            require(output_total <= 64 * 1024 * 1024)?;
+            if format == "PDF" {
+                put(&directory.join(&name), &output)?;
+            }
+            if let Some(pin) = pin {
+                let index = if format == "PDF" {
+                    rendered.len()
+                } else {
+                    rendered.len() - 1
+                };
+                rendered.insert(index,json!({"filename":name,"source":"template","template_id":pin["id"],"version":pin["version"],"source_sha256":pin["sha256"],"sha256":digest(&output),"bytes":output.len()}));
+            }
+        }
+        if material
+            .get("template_plan")
+            .and_then(Value::as_array)
+            .is_some_and(|v| v.len() > 1)
+        {
+            let originals: Value =
+                serde_json::from_slice(&checked(&directory.join("originals-index.json"), LIMIT)?)
+                    .map_err(|_| INVALID)?;
+            for doc in list(&originals, "documents")? {
+                rendered.push(json!({"filename":doc["name"],"source":"original","document_id":doc["document_id"],"sha256":doc["sha256"],"bytes":doc["bytes"]}));
+            }
+            for (i, item) in rendered.iter_mut().enumerate() {
+                item["order"] = json!(i + 1);
+            }
+            put(&directory.join("bundle-manifest.json"),&serde_json::to_vec(&json!({"schema":"finance.bundle.manifest.v1","dossier":material["dossier"],"revision":material["revision"],"snapshot":material["snapshot"],"members":rendered})).map_err(|_|INVALID)?)?;
         }
         put(
             &directory.join("evidence-manifest.json"),
@@ -1339,6 +1605,13 @@ pub fn export_cli(args: &[String], stdin: &mut impl Read, stdout: &mut impl Writ
             .map(|e| io(e).and_then(|e| e.file_name().into_string().map_err(|_| INVALID.into())))
             .collect::<Result<Vec<_>>>()?;
         names.sort();
+        let mut total = 0u64;
+        for name in &names {
+            total = total
+                .checked_add(io(fs::symlink_metadata(directory.join(name)))?.len())
+                .ok_or(INVALID)?;
+            require(total <= LIMIT as u64)?;
+        }
         let entries = names
             .iter()
             .map(|name| Ok((name.clone(), checked(&directory.join(name), LIMIT)?)))
@@ -1873,6 +2146,46 @@ mod tests {
             assert!(receive_frame(&mut Cursor::new(bad), tmp.path()).is_err());
         }
     }
+    #[test]
+    fn bundle_frame_rejects_missing_or_altered_template() {
+        let primary = b"%PDF-1.7 primary";
+        let extra = b"%PDF-1.7 extra";
+        let (mut material, packet, original) = original_fixture();
+        let primary_id = "00000000-0000-0000-0000-000000000011";
+        let extra_id = "00000000-0000-0000-0000-000000000012";
+        material["schema"] = json!("finance.export.material.v1");
+        material["template"] = json!(primary_id);
+        material["template_digest"] = json!(digest(primary));
+        material["template_plan"] = json!([
+            {"id":primary_id,"version":1,"format":"PDF","sha256":digest(primary)},
+            {"id":extra_id,"version":2,"format":"PDF","sha256":digest(extra)}
+        ]);
+        let header=serde_json::to_vec(&json!({"material":material,"format":"PDF",
+            "template_bytes":primary.len(),"template_sha256":digest(primary),
+            "additional_templates":[{"id":extra_id,"version":2,"format":"PDF","sha256":digest(extra),"bytes":extra.len()}],
+            "originals":[packet]})).unwrap();
+        let mut prefix = b"FEX2".to_vec();
+        prefix.extend((header.len() as u32).to_be_bytes());
+        prefix.extend(header);
+        prefix.extend(primary);
+        for (body, ok) in [
+            (extra.as_slice(), true),
+            (b"wrong".as_slice(), false),
+            (b"".as_slice(), false),
+        ] {
+            let mut frame = prefix.clone();
+            frame.extend(body);
+            frame.extend(&original);
+            frame.extend(b"DONE");
+            let tmp = tempfile::tempdir().unwrap();
+            let result = receive_bundle_frame(&mut Cursor::new(frame), tmp.path());
+            assert_eq!(result.is_ok(), ok);
+            if ok {
+                assert_eq!(result.unwrap().2, vec![extra.to_vec()]);
+            }
+        }
+    }
+
     #[test]
     fn guard_and_ingest_positive_and_negative_fixtures() {
         let valid = synthetic_docx().unwrap();

@@ -10,6 +10,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2 = "=0.10.9"
 uuid.workspace = true
+zip = { version = "=2.4.2", default-features = false, features = ["deflate"] }
 sqlx.workspace = true
 finance-permissions = { path = "../permissions" }
 finance-identity = { path = "../identity" }

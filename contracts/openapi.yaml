@@ -84,6 +84,7 @@ paths:
   /v1/forms/designer-preview:
     post:
       operationId: previewFormDraft
+      x-idempotent: true
       summary: Validate proposed form fields and sample values without persistence
       x-release-gate: pilot
       requestBody:
@@ -95,13 +96,13 @@ paths:
               required: [fields, values]
               properties:
                 fields: {type: array, items: {$ref: '#/components/schemas/FormField'}}
-                values: {type: object, additionalProperties: true}
+                values: {"$ref":"#/components/schemas/DynamicFormValues"}
       responses:
         '200':
           description: Server validation result
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {"$ref":"#/components/schemas/DynamicFormDesignerPreview"}
         '400': {description: Invalid schema}
         '401': {description: Unauthenticated}
         '403': {description: Forbidden}
@@ -119,7 +120,7 @@ paths:
           description: Exact form definition
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema: {"$ref":"#/components/schemas/DynamicFormExactVersion"}
         '401': {description: Unauthenticated}
         '403': {description: Forbidden}
         '404': {description: Not found}
@@ -206,7 +207,7 @@ paths:
           description: Scoped result
           content:
             application/json:
-              schema: {"type":["object","null"],"required":["revision_id","policy_id","form_version_id","schema_hash","schema","origin","bound_on","policy_current"],"properties":{"revision_id":{"type":"string","format":"uuid"},"policy_id":{"type":"string","format":"uuid"},"form_version_id":{"type":"string","format":"uuid"},"schema_hash":{"type":"string"},"schema":{"type":"object","additionalProperties":true},"origin":{"type":"string"},"bound_on":{"type":"string"},"policy_current":{"type":"boolean"}}}
+              schema: {"type":["object","null"],"required":["revision_id","policy_id","form_version_id","schema_hash","schema","origin","bound_on","policy_current"],"properties":{"revision_id":{"type":"string","format":"uuid"},"policy_id":{"type":"string","format":"uuid"},"form_version_id":{"type":"string","format":"uuid"},"schema_hash":{"type":"string"},"schema":{"$ref":"#/components/schemas/DynamicFormSchema"},"origin":{"type":"string"},"bound_on":{"type":"string"},"policy_current":{"type":"boolean"}}}
         '400': {description: Invalid request}
         '401': {description: Unauthenticated}
         '403': {description: Forbidden}
@@ -215,6 +216,7 @@ paths:
   /v1/dossiers/{dossier_id}/revision-form/validate:
     post:
       operationId: validateRevisionForm
+      x-idempotent: true
       summary: validateRevisionForm
       x-release-gate: pilot
       parameters:
@@ -223,13 +225,13 @@ paths:
         required: true
         content:
           application/json:
-            schema: {"type":"object","required":["revision_id","schema_hash","values"],"properties":{"revision_id":{"type":"string","format":"uuid"},"schema_hash":{"type":"string"},"values":{"type":"object","additionalProperties":true}}}
+            schema: {"type":"object","required":["revision_id","schema_hash","values"],"properties":{"revision_id":{"type":"string","format":"uuid"},"schema_hash":{"type":"string"},"values":{"$ref":"#/components/schemas/DynamicFormValues"}}}
       responses:
         '200':
           description: Scoped result
           content:
             application/json:
-              schema: {"type":"object","required":["revision_id","schema_hash","preview_only","validation"],"properties":{"revision_id":{"type":"string","format":"uuid"},"schema_hash":{"type":"string"},"preview_only":{"type":"boolean"},"validation":{"type":"object","required":["valid","fields"],"properties":{"valid":{"type":"boolean"},"fields":{"type":"array","items":{"type":"object","required":["key","issue"],"properties":{"key":{"type":"string"},"issue":{"type":["string","null"]}}}}}}}}
+              schema: {"type":"object","additionalProperties":false,"properties":{"revision_id":{"type":"string","format":"uuid"},"schema_hash":{"type":"string","pattern":"^[0-9a-f]{64}$"},"preview_only":{"type":"boolean","const":true},"validation":{"$ref":"#/components/schemas/DynamicFormValidation"},"computed_tables":{"anyOf":[{"type":"object","maxProperties":256,"propertyNames":{"pattern":"^[A-Za-z][A-Za-z0-9_]{0,63}$"},"additionalProperties":{"$ref":"#/components/schemas/DynamicFormComputedTable"}},{"type":"null"}]}},"required":["revision_id","schema_hash","preview_only","validation","computed_tables"]}
         '400': {description: Invalid request}
         '401': {description: Unauthenticated}
         '403': {description: Forbidden}
@@ -242,19 +244,21 @@ paths:
       x-release-gate: pilot
       parameters:
       - {name: dossier_id, in: path, required: true, schema: {type: string, format: uuid}}
-      - {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
+      - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9._~-]+$'}}
       - {name: If-Finance-Version, in: header, required: true, schema: {type: string}}
       requestBody:
         required: true
         content:
           application/json:
-            schema: {"type":"object","required":["revision_id","schema_hash","values"],"properties":{"revision_id":{"type":"string","format":"uuid"},"schema_hash":{"type":"string"},"values":{"type":"object","additionalProperties":true}}}
+            schema: {"type":"object","required":["revision_id","schema_hash","values"],"properties":{"revision_id":{"type":"string","format":"uuid"},"schema_hash":{"type":"string"},"values":{"$ref":"#/components/schemas/DynamicFormValues"}}}
       responses:
         '200':
           description: Scoped result
+          headers:
+            Finance-Version: {required: true, schema: {type: string}}
           content:
             application/json:
-              schema: {"type":["object","null"],"required":["id","revision_id","dossier_version","schema_hash","values_hash","values_json"],"properties":{"id":{"type":"string","format":"uuid"},"revision_id":{"type":"string","format":"uuid"},"dossier_version":{"type":"integer"},"schema_hash":{"type":"string"},"values_hash":{"type":"string"},"values_json":{"type":"object","additionalProperties":true}}}
+              schema: {"type":["object","null"],"required":["id","revision_id","dossier_version","schema_hash","values_hash","values_json"],"properties":{"id":{"type":"string","format":"uuid"},"revision_id":{"type":"string","format":"uuid"},"dossier_version":{"type":"integer"},"schema_hash":{"type":"string"},"values_hash":{"type":"string"},"values_json":{"$ref":"#/components/schemas/DynamicFormValues"}}}
         '400': {description: Invalid request}
         '401': {description: Unauthenticated}
         '403': {description: Forbidden}
@@ -273,7 +277,7 @@ paths:
           description: Scoped result
           content:
             application/json:
-              schema: {"type":["object","null"],"required":["id","revision_id","dossier_version","schema_hash","values_hash","values_json"],"properties":{"id":{"type":"string","format":"uuid"},"revision_id":{"type":"string","format":"uuid"},"dossier_version":{"type":"integer"},"schema_hash":{"type":"string"},"values_hash":{"type":"string"},"values_json":{"type":"object","additionalProperties":true}}}
+              schema: {"type":["object","null"],"required":["id","revision_id","dossier_version","schema_hash","values_hash","values_json"],"properties":{"id":{"type":"string","format":"uuid"},"revision_id":{"type":"string","format":"uuid"},"dossier_version":{"type":"integer"},"schema_hash":{"type":"string"},"values_hash":{"type":"string"},"values_json":{"$ref":"#/components/schemas/DynamicFormValues"}}}
         '400': {description: Invalid request}
         '401': {description: Unauthenticated}
         '403': {description: Forbidden}
@@ -3886,6 +3890,10 @@ paths:
                   format: uuid
                 template_ids:
                   type: array
+                  minItems: 1
+                  maxItems: 32
+                  uniqueItems: true
+                  description: Ordered sealed template set, or its primary ID as a compatibility shorthand for the complete set.
                   items:
                     type: string
                     format: uuid
@@ -11975,6 +11983,16 @@ components:
       - state
       - reason
       - evidence_ids
+    DynamicFormScalar: {"oneOf":[{"type":"string","maxLength":4096},{"type":"boolean"},{"type":"object","additionalProperties":false,"properties":{"amount":{"type":"string","pattern":"^-?[0-9]{1,20}(\\.[0-9]{1,8})?$"},"currency":{"type":"string","pattern":"^[A-Z]{3}$"}},"required":["amount","currency"]}]}
+    DynamicFormRow: {"type":"object","additionalProperties":false,"properties":{"id":{"type":"string","format":"uuid"},"values":{"type":"object","maxProperties":256,"propertyNames":{"pattern":"^[A-Za-z][A-Za-z0-9_]{0,63}$"},"additionalProperties":{"$ref":"#/components/schemas/DynamicFormScalar"}}},"required":["id","values"]}
+    DynamicFormValues: {"type":"object","maxProperties":256,"propertyNames":{"pattern":"^[A-Za-z][A-Za-z0-9_]{0,63}$"},"additionalProperties":{"oneOf":[{"$ref":"#/components/schemas/DynamicFormScalar"},{"type":"array","items":{"$ref":"#/components/schemas/DynamicFormRow"},"maxItems":5000}]}}
+    DynamicFormCompiledField: {"type":"object","additionalProperties":false,"properties":{"key":{"type":"string","pattern":"^[A-Za-z][A-Za-z0-9_]{0,63}$"},"label":{"anyOf":[{"type":"string","maxLength":4096},{"type":"null"}]},"type":{"type":"string","enum":["text","decimal","money","date","boolean","enum","table"]},"required":{"type":"boolean"},"required_when_visible":{"type":"boolean"},"visible_if":{"anyOf":[{"type":"object","additionalProperties":false,"properties":{"field":{"type":"string","maxLength":64},"equals":{"$ref":"#/components/schemas/DynamicFormScalar"}},"required":["field","equals"]},{"type":"null"}]},"options":{"anyOf":[{"type":"array","items":{"type":"string","maxLength":128},"maxItems":64},{"type":"null"}]},"source_path":{"anyOf":[{"type":"string","maxLength":128},{"type":"null"}]},"layout":{"anyOf":[{"type":"object","additionalProperties":false,"properties":{"row":{"type":"integer","minimum":0,"maximum":4095},"column":{"type":"integer","minimum":0,"maximum":11},"width":{"type":"integer","minimum":1,"maximum":12}},"required":["row","column","width"]},{"type":"null"}]},"table":{"$ref":"#/components/schemas/DynamicFormTableDefinition"}},"required":["key","type","required","required_when_visible"]}
+    DynamicFormSchema: {"type":"object","additionalProperties":false,"properties":{"version":{"type":"integer","minimum":1,"maximum":9007199254740991},"fields":{"type":"array","items":{"$ref":"#/components/schemas/DynamicFormCompiledField"},"maxItems":256,"minItems":1}},"required":["version","fields"]}
+    DynamicFormTableDefinition: {"type":"object","additionalProperties":false,"properties":{"row_schema":{"$ref":"#/components/schemas/DynamicFormSchema"},"min_rows":{"type":"integer","minimum":0,"maximum":5000},"max_rows":{"type":"integer","minimum":1,"maximum":5000},"calculations":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"target":{"type":"string","maxLength":64},"expression":{"type":"object","additionalProperties":false,"properties":{"op":{"type":"string","enum":["add","subtract","multiply"]},"left":{"type":"string","maxLength":64},"right":{"type":"string","maxLength":64}},"required":["op","left","right"]}},"required":["target","expression"]},"maxItems":64},"totals":{"type":"array","items":{"type":"string","maxLength":64},"maxItems":64}},"required":["row_schema","min_rows","max_rows"]}
+    DynamicFormValidation: {"type":"object","additionalProperties":false,"properties":{"valid":{"type":"boolean"},"fields":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"key":{"type":"string","maxLength":64},"visible":{"type":"boolean"},"required":{"type":"boolean"},"issue":{"anyOf":[{"type":"string","maxLength":4096},{"type":"null"}]}},"required":["key","visible","required","issue"]},"maxItems":256},"unknown_fields":{"type":"array","items":{"type":"string","maxLength":4096},"maxItems":256}},"required":["valid","fields","unknown_fields"]}
+    DynamicFormComputedTable: {"type":"object","additionalProperties":false,"properties":{"preview_only":{"type":"boolean","const":true},"rows":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string","format":"uuid"},"calculated":{"type":"object","maxProperties":256,"propertyNames":{"pattern":"^[A-Za-z][A-Za-z0-9_]{0,63}$"},"additionalProperties":{"type":"string","maxLength":32}}},"required":["id","calculated"]},"maxItems":5000},"totals":{"type":"object","maxProperties":256,"propertyNames":{"pattern":"^[A-Za-z][A-Za-z0-9_]{0,63}$"},"additionalProperties":{"type":"string","maxLength":32}}},"required":["preview_only","rows","totals"]}
+    DynamicFormDesignerPreview: {"type":"object","additionalProperties":false,"properties":{"schema":{"$ref":"#/components/schemas/DynamicFormSchema"},"validation":{"$ref":"#/components/schemas/DynamicFormValidation"}},"required":["schema","validation"]}
+    DynamicFormExactVersion: {"type":"object","additionalProperties":false,"properties":{"row_id":{"type":"string","format":"uuid"},"id":{"type":"string","format":"uuid"},"policy_id":{"type":"string","format":"uuid"},"version":{"type":"integer","minimum":0,"maximum":9007199254740991},"name":{"type":"string","maxLength":4096},"state":{"type":"string","maxLength":4096},"schema_hash":{"type":"string","pattern":"^[0-9a-f]{64}$"},"schema":{"$ref":"#/components/schemas/DynamicFormSchema"}},"required":["row_id","id","policy_id","version","name","state","schema_hash","schema"]}
     FormField:
       type: object
       additionalProperties: false
@@ -11992,6 +12010,9 @@ components:
           - money
           - boolean
           - enum
+          - table
+        table:
+          $ref: "#/components/schemas/DynamicFormTableDefinition"
         required: *id008
         source_path:
           type: string
