@@ -13,6 +13,9 @@ const server=createServer((req,res)=>{
  if(req.method!=='GET'&&req.method!=='HEAD'){writes++;res.writeHead(405).end();return;}
  if(path==='/auth/userinfo'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({email:'ui-fixture@example.invalid',name:'UI fixture'}));return;}
  if(path==='/health/ready'){res.writeHead(200).end();return;}
+ if(path==='/v1/session/scope'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({company_name:'Nam Việt',roles:['REQUESTER','ACCOUNTANT'],can_create_dossier:true}));return;}
+ if(path==='/v1/dashboard'){res.setHeader('Content-Type','application/json');const states=['draft','processing','needs_input','reviewable','ready','exported','handed_off','accounting_review','accepted_current','returned_current','cancelled'];res.end(JSON.stringify({items:[['dossiers.total','2'],['queue.pending_cases','2'],...states.map(k=>['dossiers.'+k,k==='draft'?'2':'0'])].map(([name,value])=>({name,value,unit:'case',as_of:'2026-11-30T05:00:00Z'}))}));return;}
+ if(path==='/v1/review/queue'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({items:[]}));return;}
  if(path==='/v1/dossiers'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({items:[{id:'fixture-1',code:'SYN-example-long-identifier-001',kind:'PAYMENT',status:'DRAFT',revision:0,updated_at:'2026-11-30T03:52:29Z'},{id:'fixture-2',code:'SYN-example-long-identifier-002',kind:'PAYMENT',status:'DRAFT',revision:0,updated_at:'2026-11-30T03:55:52Z'}]}));return;}
  if(path.startsWith('/profile-api/')||path.startsWith('/v1/')||path.startsWith('/product-api/')){res.writeHead(404).end();return;}
  let f=resolve(root,'.'+path);
@@ -29,7 +32,7 @@ try{
  await page.goto('http://127.0.0.1:'+server.address().port+'/admin/ui-kit');
  await page.getByText('Nam Việt UI Kit · v5').waitFor();
  assert.equal(await page.locator('.nv-nav-label').first().evaluate(e=>getComputedStyle(e).fontSize),'14px');
- assert.equal(await page.locator('.nv-top').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(214, 50, 59)');
+ assert.equal(await page.locator('.nv-top').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(255, 255, 255)');
  const headerAligned=()=>page.locator('.nv-top').evaluate(el=>{
   const visible=[...el.querySelectorAll('.nv-collapse-btn,.nv-search-btn,.nv-theme-btn,.nv-dev,.nv-account-trigger,.nv-mobile')].filter(e=>e.getBoundingClientRect().width>0);
   const center=el.getBoundingClientRect().y+el.getBoundingClientRect().height/2;
@@ -39,7 +42,7 @@ try{
  for(const selector of ['.nv-collapse-btn','.nv-theme-btn']){
   const btn=page.locator(selector);
   const colors=()=>btn.evaluate(el=>({fg:getComputedStyle(el).color,bg:getComputedStyle(el).backgroundColor,stroke:getComputedStyle(el.querySelector('svg')).stroke}));
-  const normal=await colors();assert.equal(normal.fg,'rgb(255, 255, 255)');assert.equal(normal.stroke,normal.fg);assert.equal(normal.bg,'rgba(0, 0, 0, 0)');
+  const normal=await colors();assert.equal(normal.fg,'rgb(32, 42, 59)');assert.equal(normal.stroke,normal.fg);assert.equal(normal.bg,'rgb(255, 255, 255)');
   await btn.hover();const hover=await colors();assert.equal(hover.fg,normal.fg);assert.equal(hover.stroke,normal.stroke);assert.notEqual(hover.bg,'rgb(255, 255, 255)');assert.notEqual(hover.bg,normal.bg);
  }
 
@@ -155,6 +158,22 @@ try{
  const stripe=await list.locator('tbody tr').evaluateAll(rows=>rows.map(r=>getComputedStyle(r.firstElementChild).backgroundColor));
  assert.notEqual(stripe[0],stripe[1]);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ await page.getByRole('button',{name:'Chuyển nền sáng'}).count()&&await page.getByRole('button',{name:'Chuyển nền sáng'}).click();
+ await page.goto('http://127.0.0.1:'+server.address().port+'/');
+ await page.locator('.nv-dash-kpi').first().locator('strong').filter({hasText:'2'}).waitFor();
+ await page.locator('.nv-dash-donut').waitFor();
+ assert.equal(await page.locator('.nv-dash-kpi').count(),4);
+ assert.equal(await page.locator('.nv-dash-kpi strong').allTextContents().then(v=>v.join(',')),'2,0,2,0');
+ assert.match(await page.locator('.nv-dash-donut').getAttribute('aria-label'),/Nháp: 2/);
+ await page.getByText('Không có hồ sơ chờ kiểm soát',{exact:true}).waitFor();
+ await page.getByText('SYN-example-long-identifier-001',{exact:true}).waitFor();
+ assert.equal(await page.locator('.nv-top').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(255, 255, 255)');
+ for(const w of [1920,1440,1366,390]){
+  await page.setViewportSize({width:w,height:900});await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'dashboard overflow at '+w);
+ }
+ assert.deepEqual(errors,[]);assert.equal(writes,0);
+ console.log('PASS dashboard: scoped API fixture, 4 KPI, actual status distribution, empty queue, recent table, white header, responsive');
  console.log('PASS actual dossier list: full width, no unnecessary horizontal scroll, aligned toolbar, alternating rows');
  console.log('PASS: real Chromium; desktop/mobile, dark theme, forms, pagination, dialog, atomic Excel paste, tree, date filter, file validation, keyboard tabs, menu, sorted/filtered DataGrid, selection, pin, hide, pointer/keyboard resize, preference reload, safe viewer, mobile sidebar; no API mutations');
 }finally{await browser?.close();server.close()}

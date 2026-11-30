@@ -3,3 +3,4 @@ export * from './erp';
 export * from './layout';
 export * from './icons';
 export * from './datagrid';
+export * from './dashboard';
