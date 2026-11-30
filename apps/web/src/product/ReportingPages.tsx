@@ -1,4 +1,4 @@
-import {KpiCard,DashboardSection,DashboardLink,StatusDonut,ActivityBars,MetricBars,Badge,Icon,Toolbar,EmptyState,Loading,Alert,DataTable,NavLink,type ChartPart,type DashboardTone,type IconName} from '../ui-kit';
+import {DashboardHero,Dialog,KpiCard,DashboardSection,DashboardLink,StatusDonut,ActivityBars,MetricBars,Badge,Icon,Toolbar,EmptyState,Loading,Alert,DataTable,NavLink,type ChartPart,type DashboardTone,type IconName} from '../ui-kit';
 import {Panel,Row,TableFrame} from '../ui-kit';
 import {Button,Input,Select} from '../ui-kit';
 import {useEffect,useState} from 'react';
@@ -16,10 +16,10 @@ const dateTime=(value:string)=>new Date(value).toLocaleString('vi-VN',{timeZone:
 const numberValue=(m:S['Metric']|undefined)=>m&&/^\d+$/.test(m.value)&&Number.isSafeInteger(Number(m.value))?Number(m.value):undefined;
 const dashboardStates=['dossiers.draft','dossiers.processing','dossiers.needs_input','dossiers.reviewable','dossiers.ready','dossiers.exported','dossiers.handed_off','dossiers.accounting_review','dossiers.accepted_current','dossiers.returned_current','dossiers.cancelled'];
 export function ReportingDashboard(){
- const [scope,setScope]=useState<Scope>(),[error,setError]=useState(''),[refresh,setRefresh]=useState(0);
+ const [scope,setScope]=useState<Scope>(),[error,setError]=useState(''),[refresh,setRefresh]=useState(0),[metricModal,setMetricModal]=useState(false);
  useEffect(()=>{const c=new AbortController();setError('');sessionApi<Scope>('/v1/session/scope',{signal:c.signal}).then(r=>{if(!c.signal.aborted)setScope(r.data)}).catch(e=>{if(!c.signal.aborted)setError(message(e))});return()=>c.abort()},[refresh]);
  const requester=scope?.roles.includes('REQUESTER'),accountant=scope?.roles.includes('ACCOUNTANT');
- const metrics=usePage<S['Metric']>(scope?'/v1/dashboard?limit=100':null),recent=usePage<S['Dossier']>(requester?'/v1/dossiers?limit=50':null),queue=usePage<S['Dossier']>(accountant?'/v1/review/queue?limit=20':null);
+ const metrics=usePage<S['Metric']>(requester?'/v1/dashboard?limit=100':null),recent=usePage<S['Dossier']>(requester?'/v1/dossiers?limit=50':null),queue=usePage<S['Dossier']>(accountant?'/v1/review/queue?limit=20':null);
  const all=metrics.data?.items??[],find=(k:string)=>all.find(m=>m.name===k),count=(k:string)=>numberValue(find(k)),total=count('dossiers.total');
  const featured:{key:string;icon:IconName;tone:DashboardTone}[]=[{key:'dossiers.total',icon:'folder',tone:'brand'},{key:'dossiers.needs_input',icon:'clipboard',tone:'warning'},{key:'queue.pending_cases',icon:'hourglass',tone:'brand'},{key:'dossiers.accepted_current',icon:'check',tone:'success'}];
  const available=dashboardStates.every(k=>count(k)!==undefined);
@@ -33,7 +33,7 @@ export function ReportingDashboard(){
  const statusBadge=(status:string)=><Badge tone={status==='ACCEPTED'?'success':status==='NEEDS_INPUT'||status==='RETURNED'?'warning':status==='CANCELLED'?'danger':status==='DRAFT'?'neutral':'info'}>{stateLabels[status]??status}</Badge>;
  const listTable=(rows:S['Dossier'][],review:boolean)=> <DataTable rows={rows.slice(0,5)} rowKey={d=>d.id} columns={[{key:'code',label:'Mã hồ sơ',cell:d=><NavLink to={(review?'/review/':'/dossiers/')+d.id} onNavigate={navigate}>{d.code}</NavLink>},{key:'state',label:'Trạng thái',cell:d=>statusBadge(d.status)},{key:'date',label:'Cập nhật',cell:d=>dateTime(d.updated_at)},{key:'action',label:'Thao tác',cell:d=><Button variant="ghost" onClick={()=>navigate((review?'/review/':'/dossiers/')+d.id)}>Chi tiết</Button>}]} empty="Không có hồ sơ trong phạm vi."/>;
  return <div className="nv-dashboard">
-  <div className="nv-dash-titlebar"><div><h1>Tổng quan</h1><p>{scope?.company_name??'Đang xác định công ty'}</p></div><Toolbar><Button onClick={()=>{setRefresh(x=>x+1);metrics.reload();recent.reload();queue.reload()}}><Icon name="refresh"/>Làm mới</Button>{scope?.can_create_dossier&&<Button variant="primary" onClick={()=>navigate('/dossiers/new')}><Icon name="plus"/>Tạo hồ sơ</Button>}<Button onClick={()=>navigate('/finance/command-queue')}><Icon name="users"/>Hồ sơ được cấp quyền</Button></Toolbar></div>
+  <DashboardHero title="Tổng quan" subtitle={scope?.company_name??'Đang xác định công ty'} actions={<><Button onClick={()=>{setRefresh(x=>x+1);metrics.reload();recent.reload();queue.reload()}}><Icon name="refresh"/>Làm mới</Button>{scope?.can_create_dossier&&<Button variant="primary" onClick={()=>navigate('/dossiers/new')}><Icon name="plus"/>Tạo hồ sơ</Button>}<Button onClick={()=>navigate('/finance/command-queue')}><Icon name="users"/>Hồ sơ được cấp quyền</Button></>}/>
   {error&&<Alert tone="danger">{error}</Alert>}{metrics.error&&<Alert tone="danger">{metrics.error}</Alert>}
   <div className="nv-dash-kpis">{featured.map(f=>{const m=find(f.key);return <KpiCard key={f.key} label={labels[f.key]} value={m?.value??'—'} subtitle={m?'Cập nhật: '+dateTime(m.as_of):metrics.busy?'Đang tải…':'Chưa có dữ liệu'} icon={f.icon} tone={f.tone}/>})}</div>
   <div className="nv-dash-middle">
@@ -43,7 +43,7 @@ export function ReportingDashboard(){
   </div>
   <div className="nv-dash-bottom">
    <DashboardSection title="Hồ sơ cập nhật gần đây" icon="file" className="nv-dash-recent" action={requester?<DashboardLink onClick={()=>navigate('/dossiers')}>Xem tất cả</DashboardLink>:undefined}>{!requester?<EmptyState title="Không thuộc quyền xem hồ sơ"/>:recent.error?<Alert tone="danger">{recent.error}</Alert>:recent.busy?<Loading/>:recent.data?listTable(recentRows,false):<EmptyState title="Chưa có dữ liệu"/>}<small className="nv-dash-note">Tối đa 5 hồ sơ từ trang hiện tại.</small></DashboardSection>
-   <DashboardSection title="Chỉ tiêu hệ thống" icon="target">{metrics.busy?<Loading/>:total!==undefined?<MetricBars items={metricBars.slice(0,5)} total={total}/>:<EmptyState title="Chưa có chỉ tiêu"/>}{all.length>0&&<details><summary>Xem chi tiết toàn bộ chỉ tiêu</summary><DataTable rows={all} rowKey={m=>m.name} columns={[{key:'name',label:'Chỉ tiêu',cell:m=>labels[m.name]??m.name},{key:'value',label:'Giá trị',cell:m=>m.value,align:'right'},{key:'denom',label:'Mẫu số',cell:m=>m.denominator??'—'},{key:'unit',label:'Đơn vị',cell:m=>m.unit},{key:'date',label:'Cập nhật',cell:m=>dateTime(m.as_of)}]}/></details>}</DashboardSection>
+   <DashboardSection title="Chỉ tiêu hệ thống" icon="target" action={all.length>0?<DashboardLink onClick={()=>setMetricModal(true)}>Xem chi tiết</DashboardLink>:undefined}>{metrics.busy?<Loading/>:total!==undefined?<MetricBars items={metricBars.slice(0,5)} total={total}/>:<EmptyState title="Chưa có chỉ tiêu"/>}<Dialog open={metricModal&&all.length>0} onClose={()=>setMetricModal(false)} title="Chi tiết chỉ tiêu hệ thống" size="wide" footer={<Button onClick={()=>setMetricModal(false)}>Đóng</Button>}><DataTable rows={all} rowKey={m=>m.name} columns={[{key:'name',label:'Chỉ tiêu',cell:m=>labels[m.name]??m.name},{key:'value',label:'Giá trị',cell:m=>m.value,align:'right'},{key:'denom',label:'Mẫu số',cell:m=>m.denominator??'—'},{key:'unit',label:'Đơn vị',cell:m=>m.unit},{key:'date',label:'Cập nhật',cell:m=>dateTime(m.as_of)}]}/></Dialog></DashboardSection>
   </div>
  </div>
 }

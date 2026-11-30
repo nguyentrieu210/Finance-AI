@@ -3,6 +3,9 @@ import {Panel,Toolbar,Button,EmptyState,cx} from './primitives';
 import {Icon,type IconName} from './icons';
 export type DashboardTone='brand'|'warning'|'success'|'neutral'|'info';
 const format=(v:number)=>v.toLocaleString('vi-VN');
+export function DashboardHero({title,subtitle,actions}:{title:string;subtitle:string;actions:ReactNode}){
+ return <div className="nv-dash-titlebar nv-dash-hero"><div className="nv-dash-hero-copy"><span className="nv-dash-hero-icon"><Icon name="dashboard" size={28}/></span><div><h1>{title}</h1><p>{subtitle}</p></div></div><Toolbar>{actions}</Toolbar></div>;
+}
 export function KpiCard({label,value,subtitle,icon,tone='brand'}:{label:string;value:string;subtitle:string;icon:IconName;tone?:DashboardTone}){
  return <Panel className={cx('nv-dash-kpi','nv-dash-tone-'+tone)}><span className="nv-dash-kpi-icon"><Icon name={icon} size={25}/></span><div className="nv-dash-kpi-body"><span>{label}</span><strong>{value}</strong><small>{subtitle}</small></div></Panel>;
 }

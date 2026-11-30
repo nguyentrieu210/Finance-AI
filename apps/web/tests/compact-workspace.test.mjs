@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 const read=name=>readFileSync(new URL('../src/product/'+name,import.meta.url),'utf8');
 test('settings consolidates administration without removing existing routes',()=>{
- const s=read('Workspace.tsx'),main=s.slice(s.indexOf('const menu='),s.indexOf('const advancedMenu='));
+ const s=read('Workspace.tsx'),nav=read('navigation.ts'),main=nav.slice(nav.indexOf('const menu='),nav.indexOf('const advancedMenu='));
  assert.match(main,/\/admin\/settings/);
  assert.doesNotMatch(main,/\/admin\/forms|\/admin\/policies|\/admin\/workflows/);
  assert.match(s,/\[\.\.\.menu,\.\.\.advancedMenu\]/);
