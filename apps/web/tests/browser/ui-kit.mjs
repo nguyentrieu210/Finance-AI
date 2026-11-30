@@ -27,6 +27,17 @@ try{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port+'/admin/ui-kit');
  await page.getByText('Nam Việt UI Kit · v5').waitFor();
+ assert.equal(await page.locator('.nv-nav-label').first().evaluate(e=>getComputedStyle(e).fontSize),'14px');
+ assert.equal(await page.locator('.nv-top').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(134, 30, 50)');
+ const headerAligned=()=>page.locator('.nv-top').evaluate(el=>{
+  const visible=[...el.querySelectorAll('.nv-collapse-btn,.nv-search-btn,.nv-theme-btn,.nv-dev,.nv-account-trigger,.nv-mobile')].filter(e=>e.getBoundingClientRect().width>0);
+  const center=el.getBoundingClientRect().y+el.getBoundingClientRect().height/2;
+  return visible.every(e=>{const r=e.getBoundingClientRect();return Math.abs(r.y+r.height/2-center)<2&&r.right<=innerWidth+1});
+ });
+ assert.equal(await headerAligned(),true);
+ const fullTable=()=>page.locator('.nv-kit-datagrid .nv-table').evaluate(el=>el.querySelector('table').getBoundingClientRect().width>=el.clientWidth-2);
+ assert.equal(await fullTable(),true);
+
  const primary=page.getByRole('button',{name:'Lưu',exact:true});
  const secondary=page.getByRole('button',{name:'Hủy',exact:true}).first();
  const height=el=>el.evaluate(e=>Math.round(e.getBoundingClientRect().height));
@@ -108,6 +119,8 @@ try{
  await page.getByText('Chưa có tài liệu',{exact:true}).waitFor();
  assert.equal(await page.locator('.nv-kit-viewer iframe').count(),0);
  await page.setViewportSize({width:390,height:844});
+ assert.equal(await headerAligned(),true);
+ assert.equal(await fullTable(),true);
  assert.equal(await height(primary),40);
  const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);
  if(overflow) console.log(await page.evaluate(()=>[...document.querySelectorAll(".nv-shell *")].filter(e=>e.getBoundingClientRect().right>innerWidth+1).slice(0,18).map(e=>({tag:e.tagName,cls:e.className,width:Math.round(e.getBoundingClientRect().width),right:Math.round(e.getBoundingClientRect().right)}))));

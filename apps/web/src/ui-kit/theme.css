@@ -21,10 +21,17 @@
   --nv-control-selected:var(--nv-active); --nv-control-selected-text:var(--nv-accent);
   --nv-control-selected-border:var(--nv-accent);
   --nv-font:system-ui,sans-serif;
+  --nv-nav-font:14px; --nv-nav-heading:14px; --nv-nav-height:34px;
+  --nv-header-bg:#861e32; --nv-header-text:#fff; --nv-header-muted:#f2dce1;
+  --nv-header-control:rgb(255 255 255 / .12); --nv-header-hover:rgb(255 255 255 / .22);
+  --nv-header-line:rgb(255 255 255 / .32);
+  --nv-table-head:#e9edf4; --nv-table-head-text:#344054;
   --nv-overlay:rgb(15 23 42 / .44);
 }
 [data-theme="dark"] {
   color-scheme:dark;
+  --nv-header-bg:#451a29; --nv-header-muted:#f3cbd2;
+  --nv-table-head:#283548; --nv-table-head-text:#e5eaf1;
   --nv-bg:#10151e; --nv-surface:#19212d; --nv-subtle:#202a38;
   --nv-border:#303c4d; --nv-text:#e5eaf1; --nv-muted:#a3b1c5;
   --nv-accent:#ff8292; --nv-active:#44252f;

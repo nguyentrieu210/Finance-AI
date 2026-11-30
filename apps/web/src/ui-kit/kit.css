@@ -73,12 +73,12 @@
 @media(max-width:760px){.nv-kit-form-2,.nv-kit-form-3{grid-template-columns:minmax(0,1fr)}.nv-kit-sidebar-backdrop{display:block;position:fixed;inset:0;z-index:9;background:var(--nv-overlay);border:0}.nv-kit-menu-pop{max-width:calc(100vw - 24px)}}
 .nv-nav svg,.nv-command svg{display:block;margin:auto}
 .nv-grid-fixed{table-layout:fixed;min-width:0}
-.nv-shell .nv-grid-fixed{width:auto;min-width:100%}
+.nv-shell .nv-grid-fixed{width:100%}
 .nv-grid-fixed th{position:relative;white-space:normal}
 .nv-grid-fixed td{overflow:hidden;text-overflow:ellipsis;overflow-wrap:anywhere}
 .nv-grid-fixed .nv-grid-select{position:sticky;left:0;width:36px;min-width:36px;max-width:36px;z-index:2;text-align:center;background:var(--nv-surface)}
 .nv-grid-fixed .nv-grid-pinned{background:var(--nv-surface);z-index:1;box-shadow:1px 0 var(--nv-border)}
-.nv-grid-fixed thead :is(.nv-grid-select,.nv-grid-pinned){background:var(--nv-subtle);z-index:3}
+.nv-grid-fixed thead :is(.nv-grid-select,.nv-grid-pinned){background:var(--nv-table-head);z-index:3}
 .nv-grid-fixed tr[aria-selected=true] td{background:var(--nv-active)}
 .nv-grid-resizer{position:absolute;right:0;top:0;bottom:0;width:9px;cursor:col-resize;touch-action:none;border-right:2px solid transparent}
 .nv-grid-resizer:is(:hover,:focus-visible){border-color:var(--nv-accent);outline:none}
@@ -87,7 +87,7 @@
 .nv-kit-icon-sample{display:grid;justify-items:center;gap:4px;min-width:54px;color:var(--nv-muted);padding:4px}
 .nv-kit-icon-sample small{font-size:10px}
 /* Explicit widths keep sticky offsets exact, even in a wide viewport. */
-.nv-shell .nv-grid-fixed{min-width:0}
+
 .nv-grid-fixed th .nv-control{max-width:100%;overflow:hidden;text-overflow:ellipsis;justify-content:flex-start}
 
 .nv-kit-table-frame{min-width:0;max-width:100%;overflow:auto}
