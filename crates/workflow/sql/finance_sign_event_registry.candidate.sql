@@ -11,9 +11,9 @@ BEGIN
   SELECT pg_get_expr(conbin,conrelid) INTO STRICT old_expr FROM pg_constraint
   WHERE conrelid=to_regclass('finance.'||table_name) AND conname=constraint_name AND contype='c';
   EXECUTE format('ALTER TABLE finance.%I DROP CONSTRAINT %I',table_name,constraint_name);
-  EXECUTE format('ALTER TABLE finance.%I ADD CONSTRAINT %I CHECK ((%s) OR %I IN (%L,%L,%L,%L,%L))',
+  EXECUTE format('ALTER TABLE finance.%I ADD CONSTRAINT %I CHECK ((%s) OR %I IN (%L,%L,%L,%L,%L,%L))',
    table_name,constraint_name,old_expr,column_name,
    'SIGNING_APPROVAL_RECORDED','SIGNING_ELECTRONIC_INTENT_RECORDED','SIGNING_DIGITAL_INTENT_RECORDED',
-   'SIGNING_ARTIFACT_VERIFIED','SIGNING_RESULT_RECONCILIATION_REQUIRED');
+   'SIGNING_ARTIFACT_VERIFIED','SIGNING_RESULT_RECONCILIATION_REQUIRED','SIGNING_WORKFLOW_COMPLETED');
  END LOOP;
 END $$;

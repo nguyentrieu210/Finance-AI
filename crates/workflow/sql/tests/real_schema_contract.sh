@@ -27,5 +27,5 @@ cat crates/workflow/sql/finance_sign_storage.candidate.sql \
  crates/workflow/sql/finance_sign_inbox.candidate.sql \
  crates/workflow/sql/tests/inbox_contract_assertions.sql |
  docker exec -i "$cid" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres
-{ echo 'BEGIN;'; cat crates/workflow/sql/finance_sign_event_registry.candidate.sql crates/workflow/sql/tests/real_audit_contract_assertions.sql; echo 'ROLLBACK;'; } |
+{ echo 'BEGIN;'; cat crates/workflow/sql/finance_sign_event_registry.candidate.sql crates/workflow/sql/tests/real_audit_contract_assertions.sql crates/workflow/sql/finance_sign_completion.candidate.sql crates/workflow/sql/tests/completion_contract_assertions.sql; echo 'ROLLBACK;'; } |
  docker exec -i "$cid" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres

@@ -194,7 +194,7 @@ export default function PdfCanvasViewer({ blob, initialPage = 1, allowLayoutDraf
       <Button disabled={!pdf} onClick={() => setRotation(r => (r + 90) % 360)}>Xoay</Button>
       <Button disabled={!pdf} onClick={() => { setZoom(1); setRotation(0); }}>Mặc định</Button>
     </div>
-    {allowLayoutDraft&&<SignatureLayoutDraft surface={surface}/>}
+    {allowLayoutDraft&&pdf&&<SignatureLayoutDraft surface={surface}/>}
     {loading && <p role="status">Đang đọc cấu trúc PDF…</p>}
     {rendering && !loading && <p role="status">Đang hiển thị trang…</p>}
     {loadError && <p role="alert">{loadError}</p>}

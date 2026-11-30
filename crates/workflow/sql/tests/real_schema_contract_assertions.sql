@@ -20,15 +20,15 @@ BEGIN
  -- shared allowlists here; a separate integration approval is required.
  SELECT pg_get_expr(conbin,conrelid) INTO STRICT expr FROM pg_constraint
  WHERE conrelid='finance.audit_event'::regclass AND conname='audit_event_action_check';
- FOREACH event_name IN ARRAY ARRAY['SIGNING_APPROVAL_RECORDED','SIGNING_ELECTRONIC_INTENT_RECORDED','SIGNING_DIGITAL_INTENT_RECORDED','SIGNING_ARTIFACT_VERIFIED','SIGNING_RESULT_RECONCILIATION_REQUIRED'] LOOP
+ FOREACH event_name IN ARRAY ARRAY['SIGNING_APPROVAL_RECORDED','SIGNING_ELECTRONIC_INTENT_RECORDED','SIGNING_DIGITAL_INTENT_RECORDED','SIGNING_ARTIFACT_VERIFIED','SIGNING_RESULT_RECONCILIATION_REQUIRED','SIGNING_WORKFLOW_COMPLETED'] LOOP
   EXECUTE format('SELECT (%s) FROM (SELECT $1::text AS action) q',expr) INTO permitted USING event_name;
   IF permitted IS DISTINCT FROM false THEN RAISE EXCEPTION 'audit event registry changed: %',event_name; END IF;
  END LOOP;
  SELECT pg_get_expr(conbin,conrelid) INTO STRICT expr FROM pg_constraint
  WHERE conrelid='finance.outbox'::regclass AND conname='outbox_event_type_check';
- FOREACH event_name IN ARRAY ARRAY['SIGNING_APPROVAL_RECORDED','SIGNING_ELECTRONIC_INTENT_RECORDED','SIGNING_DIGITAL_INTENT_RECORDED','SIGNING_ARTIFACT_VERIFIED','SIGNING_RESULT_RECONCILIATION_REQUIRED'] LOOP
+ FOREACH event_name IN ARRAY ARRAY['SIGNING_APPROVAL_RECORDED','SIGNING_ELECTRONIC_INTENT_RECORDED','SIGNING_DIGITAL_INTENT_RECORDED','SIGNING_ARTIFACT_VERIFIED','SIGNING_RESULT_RECONCILIATION_REQUIRED','SIGNING_WORKFLOW_COMPLETED'] LOOP
   EXECUTE format('SELECT (%s) FROM (SELECT $1::text AS event_type) q',expr) INTO permitted USING event_name;
   IF permitted IS DISTINCT FROM false THEN RAISE EXCEPTION 'outbox event registry changed: %',event_name; END IF;
  END LOOP;
- RAISE NOTICE 'PASS real baseline: 21 tables forced RLS, no runtime grants; all five new event types blocked by current audit/outbox registries';
+ RAISE NOTICE 'PASS real baseline: 21 tables forced RLS, no runtime grants; all six proposed event types blocked by current audit/outbox registries';
 END $$;
