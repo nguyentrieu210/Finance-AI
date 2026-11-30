@@ -5,8 +5,9 @@
 :root {
   --nv-bg:#f5f6f9; --nv-surface:#fff; --nv-subtle:#f7f8fa;
   --nv-border:#dce1e9; --nv-text:#202a3b; --nv-muted:#647188;
-  --nv-accent:#b51e34; --nv-active:#fcecef;
-  --nv-brand-color:#bd2036; --nv-brand-hover:#a2192e;
+  --nv-accent:#b61117; --nv-active:#fff0f0;
+  --nv-logo-red:#eb1a23; --nv-logo-yellow:#f9ef00; --nv-logo-blue:#164499;
+  --nv-brand-color:#b61117; --nv-brand-hover:#970e14;
   --nv-on-brand:#fff;
   --nv-success:#166534; --nv-success-bg:#f0fdf4;
   --nv-warning:#92400e; --nv-warning-bg:#fffbeb;
@@ -22,16 +23,16 @@
   --nv-control-selected-border:var(--nv-accent);
   --nv-font:system-ui,sans-serif;
   --nv-nav-font:14px; --nv-nav-heading:14px; --nv-nav-height:34px;
-  --nv-header-bg:#861e32; --nv-header-text:#fff; --nv-header-muted:#f2dce1;
+  --nv-header-bg:var(--nv-brand-color); --nv-header-text:#fff; --nv-header-muted:#fff2f2;
   --nv-header-control:rgb(255 255 255 / .12); --nv-header-hover:rgb(255 255 255 / .22);
   --nv-header-line:rgb(255 255 255 / .32);
-  --nv-table-head:#e9edf4; --nv-table-head-text:#344054;
+  --nv-table-head:#fce4e5; --nv-table-head-text:#851015; --nv-table-stripe:#fff9f2;
   --nv-overlay:rgb(15 23 42 / .44);
 }
 [data-theme="dark"] {
   color-scheme:dark;
-  --nv-header-bg:#451a29; --nv-header-muted:#f3cbd2;
-  --nv-table-head:#283548; --nv-table-head-text:#e5eaf1;
+  --nv-header-bg:#651116; --nv-header-muted:#f3cbd2;
+  --nv-table-head:#402125; --nv-table-head-text:#ffe0e0; --nv-table-stripe:#202a38;
   --nv-bg:#10151e; --nv-surface:#19212d; --nv-subtle:#202a38;
   --nv-border:#303c4d; --nv-text:#e5eaf1; --nv-muted:#a3b1c5;
   --nv-accent:#ff8292; --nv-active:#44252f;
@@ -52,6 +53,9 @@
   --color-muted:var(--nv-muted);
   --color-accent:var(--nv-accent);
   --color-brand:var(--nv-brand-color);
+  --color-logo-red:var(--nv-logo-red);
+  --color-logo-yellow:var(--nv-logo-yellow);
+  --color-logo-blue:var(--nv-logo-blue);
   --color-selected:var(--nv-active);
   --color-success:var(--nv-success);
   --color-warning:var(--nv-warning);

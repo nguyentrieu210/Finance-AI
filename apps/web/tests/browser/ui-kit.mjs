@@ -13,6 +13,7 @@ const server=createServer((req,res)=>{
  if(req.method!=='GET'&&req.method!=='HEAD'){writes++;res.writeHead(405).end();return;}
  if(path==='/auth/userinfo'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({email:'ui-fixture@example.invalid',name:'UI fixture'}));return;}
  if(path==='/health/ready'){res.writeHead(200).end();return;}
+ if(path==='/v1/dossiers'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({items:[{id:'fixture-1',code:'SYN-example-long-identifier-001',kind:'PAYMENT',status:'DRAFT',revision:0,updated_at:'2026-11-30T03:52:29Z'},{id:'fixture-2',code:'SYN-example-long-identifier-002',kind:'PAYMENT',status:'DRAFT',revision:0,updated_at:'2026-11-30T03:55:52Z'}]}));return;}
  if(path.startsWith('/profile-api/')||path.startsWith('/v1/')||path.startsWith('/product-api/')){res.writeHead(404).end();return;}
  let f=resolve(root,'.'+path);
  if(!f.startsWith(root+'/')||!existsSync(f)||!statSync(f).isFile())f=resolve(root,'index.html');
@@ -28,7 +29,7 @@ try{
  await page.goto('http://127.0.0.1:'+server.address().port+'/admin/ui-kit');
  await page.getByText('Nam Việt UI Kit · v5').waitFor();
  assert.equal(await page.locator('.nv-nav-label').first().evaluate(e=>getComputedStyle(e).fontSize),'14px');
- assert.equal(await page.locator('.nv-top').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(134, 30, 50)');
+ assert.equal(await page.locator('.nv-top').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(182, 17, 23)');
  const headerAligned=()=>page.locator('.nv-top').evaluate(el=>{
   const visible=[...el.querySelectorAll('.nv-collapse-btn,.nv-search-btn,.nv-theme-btn,.nv-dev,.nv-account-trigger,.nv-mobile')].filter(e=>e.getBoundingClientRect().width>0);
   const center=el.getBoundingClientRect().y+el.getBoundingClientRect().height/2;
@@ -37,6 +38,7 @@ try{
  assert.equal(await headerAligned(),true);
  const fullTable=()=>page.locator('.nv-kit-datagrid .nv-table').evaluate(el=>el.querySelector('table').getBoundingClientRect().width>=el.clientWidth-2);
  assert.equal(await fullTable(),true);
+
 
  const primary=page.getByRole('button',{name:'Lưu',exact:true});
  const secondary=page.getByRole('button',{name:'Hủy',exact:true}).first();
@@ -130,5 +132,22 @@ try{
  await page.keyboard.press('Escape');
  assert.equal(await page.locator('#nv-workspace-sidebar').isVisible(),false);
  assert.deepEqual(errors,[]);assert.equal(writes,0);
+ await page.setViewportSize({width:1920,height:1080});
+ await page.goto('http://127.0.0.1:'+server.address().port+'/dossiers');
+ await page.getByText('SYN-example-long-identifier-001',{exact:true}).waitFor();
+ const list=page.locator('.nv-kit-datagrid');
+ for(const w of [1920,1440,1366]){
+  await page.setViewportSize({width:w,height:900});
+  await page.waitForTimeout(120);
+  const geometry=await list.locator('.nv-grid-scroll').evaluate(el=>({client:el.clientWidth,scroll:el.scrollWidth,table:el.querySelector('table').getBoundingClientRect().width}));
+  assert.ok(geometry.scroll<=geometry.client+1,JSON.stringify(geometry));
+  assert.ok(Math.abs(geometry.table-geometry.client)<=1,JSON.stringify(geometry));
+  const aligned=await list.locator('.nv-grid-toolbar').evaluate(el=>{const r=[...el.querySelectorAll('select,input,button')].map(e=>e.getBoundingClientRect());return r.every(b=>Math.abs(b.y+b.height/2-r[0].y-r[0].height/2)<=1)});
+  assert.equal(aligned,true,'filters on one row at '+w);
+ }
+ const stripe=await list.locator('tbody tr').evaluateAll(rows=>rows.map(r=>getComputedStyle(r.firstElementChild).backgroundColor));
+ assert.notEqual(stripe[0],stripe[1]);
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ console.log('PASS actual dossier list: full width, no unnecessary horizontal scroll, aligned toolbar, alternating rows');
  console.log('PASS: real Chromium; desktop/mobile, dark theme, forms, pagination, dialog, atomic Excel paste, tree, date filter, file validation, keyboard tabs, menu, sorted/filtered DataGrid, selection, pin, hide, pointer/keyboard resize, preference reload, safe viewer, mobile sidebar; no API mutations');
 }finally{await browser?.close();server.close()}

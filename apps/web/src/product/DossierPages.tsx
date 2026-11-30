@@ -26,14 +26,15 @@ export function DossierList({kind,review=false,preferenceScope}:{kind:string;rev
  useEffect(()=>{let active=true;if(preferenceScope)void crypto.subtle.digest('SHA-256',new TextEncoder().encode(preferenceScope)).then(bytes=>{if(active)setPreferenceKey(Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')+':'+(review?'review':'dossiers'))}).catch(()=>{});return()=>{active=false}},[preferenceScope,review]);
  const [status,setStatus]=useState(''),[cursor,setCursor]=useState('');
  const {page,err,busy,reload}=usePage<D>(query(review?'/v1/review/queue':'/v1/dossiers',{limit:'50',cursor,kind:review?undefined:kind,status:review?undefined:status}));
- return <Panel ><Row className="nv-filters">{!review&&<><label>Loại hồ sơ<Select value={kind} onChange={e=>navigate('/dossiers'+(e.target.value?'?kind='+e.target.value:''))}><option value="">Tất cả</option>{Object.entries(kinds).map(([k,v])=><option key={k} value={k}>{v}</option>)}</Select></label><label>Trạng thái<Select value={status} onChange={e=>{setStatus(e.target.value);setCursor('')}}><option value="">Tất cả</option>{Object.entries(statuses).map(([k,v])=><option key={k} value={k}>{v}</option>)}</Select></label></>}<Button type="submit" variant="secondary" disabled={busy} onClick={reload}>Làm mới</Button>{!review&&<Button type="submit" variant="primary" onClick={()=>navigate('/dossiers/new'+(kind?'?kind='+kind:''))}>＋ Tạo hồ sơ</Button>}</Row>
- {err&&<p role="alert">{err}</p>}{!err&&<DataGrid preferenceKey={preferenceKey} selectable rows={page?.items??[]} busy={busy} rowKey={d=>d.id} empty="Không có hồ sơ trong phạm vi bộ lọc." columns={[
- {key:'code',label:'Mã hồ sơ',cell:d=><NavLink to={(review?'/review/':'/dossiers/')+d.id} onNavigate={navigate}>{d.code}</NavLink>,sortValue:d=>d.code,searchValue:d=>d.code},
- {key:'kind',label:'Loại',cell:d=>kinds[d.kind],sortValue:d=>kinds[d.kind],searchValue:d=>kinds[d.kind]},
- {key:'status',label:'Trạng thái',cell:d=>statuses[d.status],sortValue:d=>statuses[d.status],searchValue:d=>statuses[d.status]},
- {key:'revision',label:'Phiên bản',cell:d=>d.revision,sortValue:d=>String(d.revision),align:'right'},
- {key:'updated',label:'Cập nhật',cell:d=>new Date(d.updated_at).toLocaleString('vi-VN'),sortValue:d=>d.updated_at}
- ]}/>}
+ const filters=!review?<><label>Loại hồ sơ<Select value={kind} onChange={e=>navigate('/dossiers'+(e.target.value?'?kind='+e.target.value:''))}><option value="">Tất cả</option>{Object.entries(kinds).map(([k,v])=><option key={k} value={k}>{v}</option>)}</Select></label><label>Trạng thái<Select value={status} onChange={e=>{setStatus(e.target.value);setCursor('')}}><option value="">Tất cả</option>{Object.entries(statuses).map(([k,v])=><option key={k} value={k}>{v}</option>)}</Select></label></>:undefined;
+ const actions=<><Button type="button" variant="secondary" disabled={busy} onClick={reload}>Làm mới</Button>{!review&&<Button type="button" variant="primary" onClick={()=>navigate('/dossiers/new'+(kind?'?kind='+kind:''))}>＋ Tạo hồ sơ</Button>}</>;
+ return <Panel>{err&&<p role="alert">{err}</p>}<DataGrid preferenceKey={preferenceKey} selectable rows={page?.items??[]} busy={busy} rowKey={d=>d.id} filters={filters} actions={actions} empty={err?'Không tải được danh sách hồ sơ.':'Không có hồ sơ trong phạm vi bộ lọc.'} columns={[
+ {key:'code',label:'Mã hồ sơ',width:260,cell:d=><NavLink to={(review?'/review/':'/dossiers/')+d.id} onNavigate={navigate}>{d.code}</NavLink>,sortValue:d=>d.code,searchValue:d=>d.code},
+ {key:'kind',label:'Loại',width:150,cell:d=>kinds[d.kind],sortValue:d=>kinds[d.kind],searchValue:d=>kinds[d.kind]},
+ {key:'status',label:'Trạng thái',width:150,cell:d=>statuses[d.status],sortValue:d=>statuses[d.status],searchValue:d=>statuses[d.status]},
+ {key:'revision',label:'Phiên bản',width:90,cell:d=>d.revision,sortValue:d=>String(d.revision),align:'right'},
+ {key:'updated',label:'Cập nhật',width:190,cell:d=>new Date(d.updated_at).toLocaleString('vi-VN'),sortValue:d=>d.updated_at}
+ ]}/>
  <Pagination previous={!!cursor} next={!!page?.next_cursor} busy={busy} onPrevious={()=>setCursor('')} onNext={()=>setCursor(page?.next_cursor??'')}/></Panel>;
 }
 export function DossierCreate({initial}:{initial:string}){
