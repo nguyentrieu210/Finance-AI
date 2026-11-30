@@ -17,6 +17,7 @@ const server=createServer((req,res)=>{
  if(path==='/v1/dashboard'){res.setHeader('Content-Type','application/json');const states=['draft','processing','needs_input','reviewable','ready','exported','handed_off','accounting_review','accepted_current','returned_current','cancelled'];res.end(JSON.stringify({items:[['dossiers.total','2'],['queue.pending_cases','2'],...states.map(k=>['dossiers.'+k,k==='draft'?'2':'0'])].map(([name,value])=>({name,value,unit:'case',as_of:'2026-11-30T05:00:00Z'}))}));return;}
  if(path==='/v1/review/queue'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({items:[]}));return;}
  if(path==='/v1/dossiers'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({items:[{id:'fixture-1',code:'SYN-example-long-identifier-001',kind:'PAYMENT',status:'DRAFT',revision:0,updated_at:'2026-11-30T03:52:29Z'},{id:'fixture-2',code:'SYN-example-long-identifier-002',kind:'PAYMENT',status:'DRAFT',revision:0,updated_at:'2026-11-30T03:55:52Z'}]}));return;}
+ if(path==='/product-api/dossier-types/runtime'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({items:[{id:'fixture-hs01',code:'HS01',name:'Tạm ứng nhân viên',kind:'ADVANCE',version:1,active:true,compatible:true},{id:'fixture-hs04-2',code:'HS04.2',name:'Thanh toán nhà cung cấp sau giao hàng',kind:'PAYMENT',version:2,active:true,compatible:true}]}));return;}
  if(path.startsWith('/profile-api/')||path.startsWith('/v1/')||path.startsWith('/product-api/')){res.writeHead(404).end();return;}
  let f=resolve(root,'.'+path);
  if(!f.startsWith(root+'/')||!existsSync(f)||!statSync(f).isFile())f=resolve(root,'index.html');
@@ -214,5 +215,31 @@ try{
  console.log('PASS role-scoped sidebar, URL gate, quick search, hero and modal');
  console.log('PASS dashboard: scoped API fixture, 4 KPI, actual status distribution, empty queue, recent table, white header, responsive');
  console.log('PASS actual dossier list: full width, no unnecessary horizontal scroll, aligned toolbar, alternating rows');
+ await page.setViewportSize({width:1440,height:900});
+ await page.goto('http://127.0.0.1:'+server.address().port+'/dossiers/new');
+ const wizard=page.locator('.nv-wizard');
+ await wizard.getByRole('button',{name:/HS01 – Tạm ứng nhân viên/}).waitFor();
+ assert.equal(await wizard.locator('.nv-wizard-group').count(),3);
+ assert.equal(await wizard.locator('.nv-business-choice').count(),5);
+ assert.equal(await wizard.locator('[aria-current=step]').count(),1);
+ const next=wizard.getByRole('button',{name:'Tiếp tục lập hồ sơ'});
+ assert.equal(await next.isDisabled(),true);
+ assert.equal(await wizard.getByRole('button',{name:/HS02 –/}).isDisabled(),true);
+ await wizard.getByRole('button',{name:/HS01 – Tạm ứng nhân viên/}).click();
+ assert.equal(await next.isDisabled(),false);
+ await wizard.locator('.nv-wizard-summary').getByText('M06 – Bảng kê dự trù chi phí',{exact:true}).waitFor();
+ assert.equal(await wizard.getByRole('button',{name:/HS01 –/}).getAttribute('aria-pressed'),'true');
+ await wizard.getByRole('button',{name:/HS04.2 –/}).click();
+ await wizard.locator('.nv-wizard-summary').getByText('Hóa đơn GTGT',{exact:false}).waitFor();
+ assert.equal(await wizard.getByRole('button',{name:/HS01 –/}).getAttribute('aria-pressed'),'false');
+ assert.equal(await wizard.locator('.nv-business-choice[aria-pressed=true]').count(),1);
+ assert.equal(await wizard.locator('.nv-wizard-grid').evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length),2);
+ for(const w of [1920,1440,1366,390]){
+  await page.setViewportSize({width:w,height:900});await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'wizard overflow at '+w);
+ }
+ assert.equal(await wizard.locator('.nv-wizard-grid').evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length),1);
+ assert.equal(writes,0);assert.deepEqual(errors,[]);
+ console.log('PASS dossier creation wizard: 3 groups, 5 types, unavailable options disabled, selection and preview, responsive, no writes');
  console.log('PASS: real Chromium; desktop/mobile, dark theme, forms, pagination, dialog, atomic Excel paste, tree, date filter, file validation, keyboard tabs, menu, sorted/filtered DataGrid, selection, pin, hide, pointer/keyboard resize, preference reload, safe viewer, mobile sidebar; no API mutations');
 }finally{await browser?.close();server.close()}

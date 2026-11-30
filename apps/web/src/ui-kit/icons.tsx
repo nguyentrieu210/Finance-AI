@@ -1,5 +1,11 @@
 import type {SVGProps} from 'react';
 const paths={
+ wallet:'M3 6h15v14H3zM3 6l12-3 3 3M18 10h3v6h-7v-6z',
+ receipt:'M5 3h14v18l-3-2-4 2-4-2-3 2zM8 8h8M8 12h8M8 16h5',
+ truck:'M2 5h12v13H2zM14 9h4l4 4v5h-8M5 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+ building:'M4 21V7l8-4 8 4v14M2 21h20M9 21v-5h6v5M8 10h2m4 0h2M8 13h2m4 0h2',
+ filePlus:'M5 3h9l5 5v13H5zM14 3v5h5M9 13h6m-3-3v6',
+
  folder:'M3 6h7l2 2h9v12H3z', refresh:'M20 7v5h-5M4 17v-5h5M5 8a8 8 0 0 1 14-2l1 6M4 12l1 6a8 8 0 0 0 14-2',
  hourglass:'M6 3h12M6 21h12M7 3v4l5 5-5 5v4M17 3v4l-5 5 5 5v4',
  chart:'M4 20V10M10 20V5M16 20v-8M22 20H2', donut:'M12 3v9h9A9 9 0 1 1 12 3zM15 2v7h7A9 9 0 0 0 15 2z',

@@ -175,3 +175,45 @@
 .nv-kit-dialog-wide .nv-kit-dialog-body{min-height:0;overflow:auto}
 .nv-kit-dialog-wide .nv-kit-dialog-head,.nv-kit-dialog-wide .nv-kit-dialog-foot{flex:none}
 @media(max-width:600px){.nv-dash-hero{padding:12px;gap:12px}.nv-dash-hero-icon{width:40px;height:40px}.nv-dash-hero .nv-kit-toolbar{justify-content:flex-start}}
+
+/* Reusable wizard and selection layout. */
+.nv-wizard{display:grid;gap:12px;min-width:0}
+.nv-wizard .nv-dash-hero{min-height:84px}
+.nv-wizard-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;list-style:none;padding:0;margin:0}
+.nv-wizard-steps li{display:flex;align-items:center;justify-content:center;gap:10px;min-height:46px;min-width:0;padding:8px 12px;border:1px solid var(--nv-border);border-radius:6px;background:var(--nv-surface);font-size:13px;font-weight:650;color:var(--nv-muted)}
+.nv-wizard-step-number{display:grid;place-items:center;width:27px;height:27px;flex:none;border:1px solid var(--nv-border);border-radius:50%;background:var(--nv-surface);color:var(--nv-text)}
+.nv-wizard-steps li.nv-wizard-current{background:var(--nv-brand-color);border-color:var(--nv-brand-color);color:var(--nv-on-brand)}
+.nv-wizard-current .nv-wizard-step-number{color:var(--nv-brand-color);background:var(--nv-on-brand)}
+.nv-wizard-grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(0,1fr);gap:12px;align-items:start}
+.nv-wizard-grid>.nv-panel{margin:0;min-width:0;border-radius:10px;padding:16px}
+.nv-wizard-options,.nv-wizard-summary{display:grid;gap:12px}
+.nv-wizard-summary{align-content:start}
+.nv-wizard-group h2{font-size:13px;font-weight:750;letter-spacing:.025em;text-transform:uppercase;margin:0 0 6px}
+.nv-wizard-choices{display:grid;gap:6px}
+.nv-shell .nv-business-choice{display:flex;align-items:center;gap:12px;width:100%;min-height:72px;text-align:left;padding:10px;border:1px solid var(--nv-border);border-radius:8px;background:var(--nv-surface);color:var(--nv-text)}
+.nv-shell .nv-business-choice[aria-pressed=true]{background:var(--nv-active);border-color:var(--nv-accent);box-shadow:none}
+.nv-shell .nv-business-choice:not(:disabled):hover{border-color:var(--nv-accent)}
+.nv-business-radio{width:17px;height:17px;flex:none;border:1.5px solid var(--nv-muted);border-radius:50%;display:grid;place-items:center}
+.nv-business-choice[aria-pressed=true] .nv-business-radio{border-color:var(--nv-accent)}
+.nv-business-choice[aria-pressed=true] .nv-business-radio:after{content:"";width:9px;height:9px;border-radius:50%;background:var(--nv-accent)}
+.nv-business-icon{width:42px;height:42px;display:grid;place-items:center;flex:none;color:var(--nv-accent);background:var(--nv-dash-brand-bg);border-radius:8px}
+.nv-business-copy{display:grid;gap:4px;flex:1;min-width:0;border-left:1px solid var(--nv-border);padding-left:12px}
+.nv-business-copy strong{font-size:14px;line-height:1.35;font-weight:700;overflow-wrap:anywhere}
+.nv-business-copy small{font-size:12px;line-height:1.4;color:var(--nv-muted);overflow-wrap:anywhere}
+.nv-business-choice .nv-kit-badge{flex:none}
+.nv-summary-heading{display:flex;align-items:center;gap:8px;margin:0!important;font-size:16px}
+.nv-summary-heading svg{color:var(--nv-accent)}
+.nv-summary-selection{display:grid;gap:8px;padding:12px;background:var(--nv-active);border-radius:8px}
+.nv-summary-selection>strong{font-size:16px;color:var(--nv-accent)}
+.nv-summary-selection>span:not(.nv-kit-badge){display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.nv-summary-selection>.nv-kit-badge{justify-self:start}
+.nv-wizard-summary h3{font-size:13px;margin:4px 0 0}
+.nv-summary-item{display:flex;align-items:flex-start;gap:9px;padding:9px 10px;background:var(--nv-subtle);border-radius:6px;min-width:0;font-size:12px}
+.nv-summary-item svg{flex:none;color:var(--nv-muted)}
+.nv-summary-item span{overflow-wrap:anywhere}
+.nv-summary-item small,.nv-summary-note{color:var(--nv-muted);font-size:11px}
+.nv-summary-note{border-top:1px solid var(--nv-border);padding-top:10px;line-height:1.5}
+.nv-wizard-actions{justify-content:flex-end}
+.nv-wizard-actions .nv-control{min-width:100px}
+@media(max-width:1000px){.nv-wizard-grid{grid-template-columns:minmax(0,1fr)}.nv-wizard-steps li{font-size:12px;padding:6px;gap:5px}}
+@media(max-width:600px){.nv-wizard-steps{grid-template-columns:repeat(2,minmax(0,1fr))}.nv-wizard-grid>.nv-panel{padding:10px}.nv-shell .nv-business-choice{gap:8px;flex-wrap:wrap}.nv-business-icon{width:34px;height:34px}.nv-business-copy{padding-left:8px;flex-basis:55%}.nv-business-choice .nv-kit-badge{margin-left:auto}.nv-wizard-actions{justify-content:stretch}.nv-wizard-actions .nv-control{flex:1;min-width:0}}
