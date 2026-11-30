@@ -18,6 +18,8 @@ const server=createServer((req,res)=>{
  if(path==='/v1/review/queue'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({items:[]}));return;}
  if(path==='/v1/dossiers'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({items:[{id:'fixture-1',code:'SYN-example-long-identifier-001',kind:'PAYMENT',status:'DRAFT',revision:0,updated_at:'2026-11-30T03:52:29Z'},{id:'fixture-2',code:'SYN-example-long-identifier-002',kind:'PAYMENT',status:'DRAFT',revision:0,updated_at:'2026-11-30T03:55:52Z'}]}));return;}
  if(path==='/product-api/dossier-types/runtime'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({items:[{id:'fixture-hs01',code:'HS01',name:'Tạm ứng nhân viên',kind:'ADVANCE',version:1,active:true,compatible:true},{id:'fixture-hs04-2',code:'HS04.2',name:'Thanh toán nhà cung cấp sau giao hàng',kind:'PAYMENT',version:2,active:true,compatible:true}]}));return;}
+ if(path==='/v1/dossiers/fixture-1'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({id:'fixture-1',code:'SYN-example-long-identifier-001',kind:'PAYMENT',status:'DRAFT',revision:0,version:1,updated_at:'2026-11-30T03:52:29Z'}));return;}
+ if(path==='/v1/dossiers/fixture-1/documents'||path==='/v1/dossiers/fixture-1/checklist'||path==='/v1/reservable-resources'||path==='/v1/policies'||path==='/v1/forms'||path==='/v1/workflows'||path==='/v1/templates'||path==='/v1/audit'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({items:[]}));return;}
  if(path.startsWith('/profile-api/')||path.startsWith('/v1/')||path.startsWith('/product-api/')){res.writeHead(404).end();return;}
  let f=resolve(root,'.'+path);
  if(!f.startsWith(root+'/')||!existsSync(f)||!statSync(f).isFile())f=resolve(root,'index.html');
@@ -241,5 +243,34 @@ try{
  assert.equal(await wizard.locator('.nv-wizard-grid').evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length),1);
  assert.equal(writes,0);assert.deepEqual(errors,[]);
  console.log('PASS dossier creation wizard: 3 groups, 5 types, unavailable options disabled, selection and preview, responsive, no writes');
+ fixtureRoles=['REQUESTER','POLICY_ADMIN','ORG_ADMIN','FINANCE_APPROVER','AUDITOR'];await page.setViewportSize({width:1440,height:900});
+ await page.goto('http://127.0.0.1:'+server.address().port+'/admin/settings');
+ const groupNav=page.getByRole('navigation',{name:'Nhóm cài đặt',exact:true});await groupNav.waitFor();
+ assert.equal(await groupNav.getByRole('link').count(),6);
+ await groupNav.getByRole('link',{name:'Biểu mẫu & tài liệu'}).click();
+ const subNav=page.getByRole('navigation',{name:'Chức năng cài đặt',exact:true});
+ await subNav.getByRole('link',{name:'Thiết kế bảng kê',exact:true}).click();
+ assert.match(page.url(),/\/admin\/forms\/table-preview$/);
+ assert.equal(await subNav.getByRole('link',{name:'Thiết kế bảng kê',exact:true}).getAttribute('aria-current'),'page');
+ assert.equal(await page.locator('.nv-settings-navigation').evaluate(e=>getComputedStyle(e).position),'sticky');
+ await page.goBack();await subNav.getByRole('link',{name:'Biểu mẫu',exact:true}).waitFor();
+ assert.equal(await subNav.getByRole('link',{name:'Biểu mẫu',exact:true}).getAttribute('aria-current'),'page');
+ for(const [role,expected,excluded] of [['ORG_ADMIN','Tổ chức','Biểu mẫu & tài liệu'],['FINANCE_APPROVER','Quy trình & hồ sơ','Tổ chức'],['POLICY_ADMIN','Biểu mẫu & tài liệu','Tổ chức']]){
+  fixtureRoles=[role];await page.goto('http://127.0.0.1:'+server.address().port+'/admin/settings');
+  await groupNav.getByRole('link',{name:expected,exact:true}).waitFor();
+  assert.equal(await groupNav.getByRole('link',{name:excluded,exact:true}).count(),0);
+ }
+ fixtureRoles=['REQUESTER'];await page.goto('http://127.0.0.1:'+server.address().port+'/dossiers/fixture-1');
+ await page.locator('.nv-dossier-header').waitFor();
+ const dossierNav=page.getByRole('navigation',{name:'Các phân hệ hồ sơ'});
+ assert.equal(await dossierNav.getByRole('link').count(),12);
+ await dossierNav.getByRole('link',{name:'Chứng từ',exact:true}).click();
+ await page.getByText('Thêm chứng từ mới',{exact:true}).waitFor();
+ assert.equal(await dossierNav.getByRole('link',{name:'Chứng từ',exact:true}).getAttribute('aria-current'),'page');
+ await dossierNav.getByRole('link',{name:'Danh mục',exact:true}).click();
+ await page.getByText('Không có dữ liệu trong phạm vi được cấp quyền.',{exact:true}).waitFor();
+ for(const w of [1440,390]){await page.setViewportSize({width:w,height:900});await page.waitForTimeout(100);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'route tabs overflow '+w)}
+ assert.equal(writes,0);assert.deepEqual(errors,[]);
+ console.log('PASS settings tabs, role visibility, browser back, dossier navigation and resource grid');
  console.log('PASS: real Chromium; desktop/mobile, dark theme, forms, pagination, dialog, atomic Excel paste, tree, date filter, file validation, keyboard tabs, menu, sorted/filtered DataGrid, selection, pin, hide, pointer/keyboard resize, preference reload, safe viewer, mobile sidebar; no API mutations');
 }finally{await browser?.close();server.close()}

@@ -217,3 +217,29 @@
 .nv-wizard-actions .nv-control{min-width:100px}
 @media(max-width:1000px){.nv-wizard-grid{grid-template-columns:minmax(0,1fr)}.nv-wizard-steps li{font-size:12px;padding:6px;gap:5px}}
 @media(max-width:600px){.nv-wizard-steps{grid-template-columns:repeat(2,minmax(0,1fr))}.nv-wizard-grid>.nv-panel{padding:10px}.nv-shell .nv-business-choice{gap:8px;flex-wrap:wrap}.nv-business-icon{width:34px;height:34px}.nv-business-copy{padding-left:8px;flex-basis:55%}.nv-business-choice .nv-kit-badge{margin-left:auto}.nv-wizard-actions{justify-content:stretch}.nv-wizard-actions .nv-control{flex:1;min-width:0}}
+
+/* Persistent route navigation and compact page framing. */
+.nv-sticky-navigation{position:sticky;top:0;z-index:5;min-width:0;background:var(--nv-surface);border:1px solid var(--nv-border);border-radius:var(--nv-panel-radius);margin-bottom:10px;box-shadow:0 2px 5px #172b4d09}
+.nv-route-tabs{display:flex;align-items:stretch;gap:2px;overflow-x:auto;min-width:0;max-width:100%;padding:0 6px;scrollbar-width:thin}
+.nv-route-tabs+.nv-route-tabs{border-top:1px solid var(--nv-border);background:var(--nv-subtle)}
+.nv-shell .nv-route-tab{display:inline-flex;align-items:center;gap:6px;flex:none;min-height:40px;padding:8px 12px;white-space:nowrap;font-weight:600;font-size:13px;color:var(--nv-muted);border-bottom:2px solid transparent}
+.nv-shell .nv-route-tab:hover{background:var(--nv-subtle);color:var(--nv-accent)}
+.nv-shell .nv-route-tab-active{color:var(--nv-accent);border-bottom-color:var(--nv-accent);background:var(--nv-active)}
+.nv-route-tabs+.nv-route-tabs .nv-route-tab{min-height:34px;font-size:12px}
+.nv-page-heading{display:flex;align-items:center;gap:12px;min-width:0;padding:12px 14px;margin-bottom:10px;background:var(--nv-surface);border:1px solid var(--nv-border);border-radius:var(--nv-panel-radius)}
+.nv-page-heading-icon{width:40px;height:40px;display:grid;place-items:center;flex:none;color:var(--nv-accent);background:var(--nv-active);border-radius:8px}
+.nv-page-heading-copy{flex:1;min-width:0}
+.nv-page-heading h1{font-size:19px;line-height:1.25;margin:0;font-weight:750}
+.nv-page-heading p{font-size:12px;color:var(--nv-muted);margin:3px 0 0}
+.nv-page-heading-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+@media(max-width:760px){.nv-route-tabs{padding:0 3px}.nv-shell .nv-route-tab{padding:8px;font-size:12px}.nv-page-heading{padding:10px;gap:8px}.nv-page-heading h1{font-size:17px}}
+.nv-dossier-detail{display:grid;gap:10px;min-width:0}
+.nv-dossier-detail>.nv-panel,.nv-dossier-content>.nv-panel{margin:0}
+.nv-dossier-header h2{margin:0;font-size:17px;overflow-wrap:anywhere}
+.nv-dossier-header small{font-size:11px;color:var(--nv-muted)}
+.nv-dossier-header-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px}
+.nv-dossier-content{display:grid;grid-template-columns:minmax(0,2.5fr) minmax(230px,1fr);gap:12px;align-items:start}
+.nv-dossier-side{display:grid;gap:8px}
+.nv-dossier-side>.nv-control{justify-content:flex-start}
+.nv-dossier-side .nv-fields{grid-template-columns:minmax(0,1fr)}
+@media(max-width:1050px){.nv-dossier-content{grid-template-columns:minmax(0,1fr)}}

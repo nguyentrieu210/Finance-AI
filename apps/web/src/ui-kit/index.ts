@@ -5,3 +5,4 @@ export * from './icons';
 export * from './datagrid';
 export * from './dashboard';
 export * from './wizard';
+export * from './page';
