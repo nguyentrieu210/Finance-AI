@@ -1,6 +1,5 @@
-import {RouteTabs,PageHeading,type RouteTab,type IconName} from '../ui-kit';
+import {RouteTabs,type RouteTab,type IconName} from '../ui-kit';
 import {canOpen,type SessionScope} from './navigation';
-import {resolve} from './routes';
 const settingsGroups:{label:string;icon:IconName;items:RouteTab[]}[]=[
  {label:'Tổng hợp',icon:'dashboard',items:[{to:'/admin/settings',label:'Tổng hợp cấu hình'}]},
  {label:'Tổ chức',icon:'users',items:[{to:'/admin/organization',label:'Tổ chức & phân quyền'}]},
@@ -14,50 +13,6 @@ export function SettingsNavigation({path,scope,onNavigate}:{path:string;scope:Se
  const match=groups.flatMap(g=>g.items).filter(i=>path===i.to||path.startsWith(i.to+'/')).sort((a,b)=>b.to.length-a.to.length)[0];
  const group=groups.find(g=>g.items.some(i=>i.to===match?.to))??groups[0];
  return <div className="nv-sticky-navigation nv-settings-navigation"><RouteTabs label="Nhóm cài đặt" items={groups.map(g=>({to:g.items[0].to,label:g.label,icon:g.icon}))} active={group?.items[0].to??''} onNavigate={onNavigate}/>{group&&group.items.length>1&&<RouteTabs label="Chức năng cài đặt" items={group.items} active={match?.to??''} onNavigate={onNavigate}/>}</div>;
-}
-const pageIcons:Record<string,IconName> = {
- '/dossiers':'folder',
- '/review':'clipboard',
- '/approvals':'check',
- '/risk':'risk',
- '/finance/command-queue':'folder',
- '/finance/reservations':'money',
- '/integration/reconciliation':'swap',
- '/audit':'clock',
- '/ops':'settings',
- '/admin/settings':'settings',
- '/admin/organization':'users',
- '/admin/policies':'clipboard',
- '/admin/rules':'workflow',
- '/admin/forms':'file',
- '/admin/forms/table-preview':'table',
- '/admin/templates':'file',
- '/admin/workflows':'workflow',
- '/admin/dossier-types':'folder',
- '/admin/dossier-types/activation':'check',
- '/admin/simulation':'chart',
- '/admin/references':'table',
- '/financial/preview':'money',
- '/dossiers/:id':'file',
- '/dossiers/:id/documents':'folder',
- '/dossiers/:id/viewer':'search',
- '/dossiers/:id/fields':'clipboard',
- '/dossiers/:id/matching':'swap',
- '/dossiers/:id/checklist':'check',
- '/dossiers/:id/checks':'check',
- '/dossiers/:id/waivers':'risk',
- '/dossiers/:id/exports':'file',
- '/dossiers/:id/handoffs':'swap',
- '/dossiers/:id/payment':'money',
- '/dossiers/:id/reservations':'money',
- '/review/:id':'clipboard'
-};
-export function BusinessPageHeading({path,kind}:{path:string;kind:string}){
- const route=resolve(path);if(!route||path==='/'||path==='/dossiers/new'||path==='/admin/ui-kit')return null;
- const key=route.path,entry=pageIcons[path]??pageIcons[key]??(path.startsWith('/admin/policies/')?pageIcons['/admin/policies']:path.startsWith('/admin/forms/')?pageIcons['/admin/forms']:path.startsWith('/admin/rules/')?pageIcons['/admin/rules']:undefined);
- if(!entry)return null;
- const title=path==='/dossiers'?(kind==='PAYMENT'?'Thanh toán':kind==='ADVANCE'?'Tạm ứng':kind==='SETTLEMENT'?'Quyết toán tạm ứng':route.title):route.title;
- return <PageHeading title={title} icon={entry}/>;
 }
 export function DossierNavigation({path,scope,onNavigate}:{path:string;scope:SessionScope;onNavigate:(to:string)=>void}){
  const m=path.match(/^\/dossiers\/([^/]+)(?:\/([^/]+))?$/);if(!m||m[1]==='new'||!scope.roles.includes('REQUESTER'))return null;

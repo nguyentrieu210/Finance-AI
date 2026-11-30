@@ -226,13 +226,8 @@
 .nv-shell .nv-route-tab:hover{background:var(--nv-subtle);color:var(--nv-accent)}
 .nv-shell .nv-route-tab-active{color:var(--nv-accent);border-bottom-color:var(--nv-accent);background:var(--nv-active)}
 .nv-route-tabs+.nv-route-tabs .nv-route-tab{min-height:34px;font-size:12px}
-.nv-page-heading{display:flex;align-items:center;gap:8px;min-width:0;padding:0 2px;margin-bottom:8px;min-height:30px}
-.nv-page-heading-icon{width:28px;height:28px;display:grid;place-items:center;flex:none;color:var(--nv-accent);background:var(--nv-active);border-radius:8px}
-.nv-page-heading-copy{flex:1;min-width:0}
-.nv-page-heading h1{font-size:16px;line-height:1.25;margin:0;font-weight:750}
 
-.nv-page-heading-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-@media(max-width:760px){.nv-route-tabs{padding:0 3px}.nv-shell .nv-route-tab{padding:8px;font-size:12px}.nv-page-heading{padding:0 2px;gap:6px}.nv-page-heading h1{font-size:15px}}
+@media(max-width:760px){.nv-route-tabs{padding:0 3px}.nv-shell .nv-route-tab{padding:8px;font-size:12px}}
 .nv-dossier-detail{display:grid;gap:10px;min-width:0}
 .nv-dossier-detail>.nv-panel,.nv-dossier-content>.nv-panel{margin:0}
 .nv-dossier-header h2{margin:0;font-size:17px;overflow-wrap:anywhere}

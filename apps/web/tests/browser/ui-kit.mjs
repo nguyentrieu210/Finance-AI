@@ -277,9 +277,8 @@ try{
  await page.setViewportSize({width:1440,height:900});
  for(const route of ['/audit','/ops','/dossiers','/review','/approvals','/risk','/finance/reservations','/integration/reconciliation','/admin/settings','/admin/forms','/admin/organization','/dossiers/fixture-1/documents']){
   await page.goto('http://127.0.0.1:'+server.address().port+route);
-  const heading=page.locator('.nv-page-heading');await heading.waitFor();
-  assert.equal(await heading.locator('p').count(),0,route);
-  assert.ok(await heading.evaluate(el=>el.getBoundingClientRect().height<=34),route);
+  await page.locator('.nv-content > .nv-panel,.nv-content > .nv-settings-hub,.nv-content > .nv-dossier-detail').first().waitFor();
+  assert.equal(await page.locator('.nv-page-heading').count(),0,route);
   assert.equal(await page.locator('.nv-dash-hero').count(),0,route);
  }
  await page.goto('http://127.0.0.1:'+server.address().port+'/audit');
@@ -298,6 +297,6 @@ try{
   assert.ok((await page.locator('.nv-dash-hero p').innerText()).length>20);
  }
  assert.equal(writes,0);assert.deepEqual(errors,[]);
- console.log('PASS compact page titles, only two hero descriptions, audit grid/filter/modal and responsive layout');
+ console.log('PASS no redundant page headings, only two hero descriptions, audit grid/filter/modal and responsive layout');
  console.log('PASS: real Chromium; desktop/mobile, dark theme, forms, pagination, dialog, atomic Excel paste, tree, date filter, file validation, keyboard tabs, menu, sorted/filtered DataGrid, selection, pin, hide, pointer/keyboard resize, preference reload, safe viewer, mobile sidebar; no API mutations');
 }finally{await browser?.close();server.close()}
