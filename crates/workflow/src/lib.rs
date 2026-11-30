@@ -135,3 +135,4 @@ pub mod lifecycle;
 
 pub mod repository;
 pub mod review;
+pub mod signing_obligation;
