@@ -3,9 +3,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 const read=p=>readFileSync(new URL('../src/'+p,import.meta.url),'utf8');
 test('one theme and responsive density tokens',()=>{
- const theme=read('ui-kit/theme.css'),work=read('product/workspace.css'),legacy=read('style.css');
+ const theme=read('ui-kit/theme.css'),work=read('ui-kit/workspace.css'),legacy=read('style.css');
  assert.match(theme,/@theme inline/);assert.match(theme,/--spacing:4px/);assert.match(theme,/--nv-control-height:32px/);assert.match(theme,/--nv-control-height:40px/);
- assert.match(theme,/\[data-theme="dark"\]/);assert.match(work,/@reference "\.\.\/ui-kit\/theme.css"/);assert.match(legacy,/@scope \(\.shell\)/);
+ assert.match(theme,/\[data-theme="dark"\]/);assert.match(work,/@reference "\.\/theme.css"/);assert.match(legacy,/@scope \(\.shell\)/);
  assert.doesNotMatch(read('ui-kit/controls.css'),/--nv-control-primary:#/);
 });
 test('shared primitives preserve safe native control behavior',()=>{

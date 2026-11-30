@@ -1,3 +1,4 @@
+import {Row} from '../ui-kit';
 import {Button} from '../ui-kit';
 import { useEffect, useState } from 'react';
 import type { operations } from '../generated/api';
@@ -55,7 +56,7 @@ export function SessionEvidenceViewer({ id, onClose,dossierId }: { id: string; o
     <h4>Chi tiết bằng chứng</h4>
     <Button type="button" onClick={onClose}>Đóng bằng chứng</Button>
     <p role="status">{message}</p>
-    {value && <div className='nv-row'>{dossierId&&<Button type='button' onClick={()=>setPreview('original')}>Xem tài liệu gốc</Button>}{value.locator.startsWith('derived-pdf:')&&<Button type='button' onClick={()=>setPreview('rendered')}>Xem PDF kết xuất</Button>}</div>}
+    {value && <Row >{dossierId&&<Button type='button' onClick={()=>setPreview('original')}>Xem tài liệu gốc</Button>}{value.locator.startsWith('derived-pdf:')&&<Button type='button' onClick={()=>setPreview('rendered')}>Xem PDF kết xuất</Button>}</Row>}
     {value && preview && <VerifiedPreview dossierId={dossierId} documentId={value.document_id} evidenceId={preview==='rendered'?id:undefined} renderedSha={preview==='rendered'?value.locator.split(':')[1]:undefined} page={value.page} onClose={()=>setPreview(undefined)}/>}
     {value && <dl>
       <dt>Tài liệu nguồn</dt><dd>{value.document_id}</dd>
@@ -63,7 +64,7 @@ export function SessionEvidenceViewer({ id, onClose,dossierId }: { id: string; o
       <dt>Vị trí</dt><dd>{value.locator}</dd>
       {value.locator.startsWith('derived-pdf:') && <><dt>Bản đối chiếu</dt><dd><Button type="button" onClick={()=>void downloadRendered()}>Tải PDF kết xuất</Button> (không phải tài liệu Office gốc)</dd></>}
       <dt>Nội dung OCR</dt><dd>{value.excerpt ?? 'Không có nội dung'}</dd>
-      <dt>SHA-256</dt><dd style={{ overflowWrap: 'anywhere' }}>{value.sha256}</dd>
+      <dt>SHA-256</dt><dd className="nv-kit-wrap-anywhere">{value.sha256}</dd>
     </dl>}
   </section>;
 }

@@ -5,6 +5,7 @@ const variants:Record<ButtonVariant,string>={primary:'nv-btn',secondary:'nv-btn-
 export function Button({variant='secondary',className,type='button',busy,disabled,children,...props}:ButtonHTMLAttributes<HTMLButtonElement>&{variant?:ButtonVariant;busy?:boolean;ref?:Ref<HTMLButtonElement>}){
  return <button {...props} type={type} disabled={disabled||busy} aria-busy={busy||undefined} className={cx('nv-control',variants[variant],className)}>{busy&&<span className="nv-kit-spinner" aria-hidden="true"/>}{children}</button>;
 }
+export function ChoiceButton({className,type='button',...props}:ButtonHTMLAttributes<HTMLButtonElement>){return <button {...props} type={type} className={cx('nv-choice',props['aria-pressed']===true&&'chosen',className)}/>;}
 export function Input(props:InputHTMLAttributes<HTMLInputElement>){return <input {...props} className={cx('nv-kit-input',props.className)}/>;}
 export function Select(props:SelectHTMLAttributes<HTMLSelectElement>){return <select {...props} className={cx('nv-kit-input',props.className)}/>;}
 export function Textarea(props:TextareaHTMLAttributes<HTMLTextAreaElement>){return <textarea {...props} className={cx('nv-kit-input',props.className)}/>;}
@@ -14,6 +15,10 @@ export function Field({label,hint,error,required,children}: {label:string;hint?:
 }
 export function Panel({className,...props}:HTMLAttributes<HTMLElement>){return <section {...props} className={cx('nv-card nv-panel nv-kit-panel',className)}/>;}
 export function Toolbar({className,...props}:HTMLAttributes<HTMLDivElement>){return <div {...props} className={cx('nv-kit-toolbar',className)}/>;}
+/** Shared compact action row; retains the existing ERP alignment contract. */
+export function Row({className,...props}:HTMLAttributes<HTMLDivElement>){return <div {...props} className={cx('nv-row',className)}/>;}
+/** Scroll container for specialized tables, without changing their cell semantics. */
+export function TableFrame({className,...props}:HTMLAttributes<HTMLDivElement>){return <div {...props} className={cx('nv-table nv-kit-table-frame',className)}/>;}
 export function Stack({className,...props}:HTMLAttributes<HTMLDivElement>){return <div {...props} className={cx('grid gap-2 min-w-0',className)}/>;}
 export type Tone='neutral'|'success'|'warning'|'danger'|'info';
 export function Badge({tone='neutral',children}: {tone?:Tone;children:ReactNode}){return <span className={cx('nv-kit-badge','nv-kit-tone-'+tone)}>{children}</span>;}

@@ -1,3 +1,4 @@
+import {Row} from '../ui-kit';
 import {Input,Select,Textarea} from '../ui-kit';
 import {useEffect,useRef,useState} from 'react';
 import {Button} from './Controls';
@@ -61,7 +62,7 @@ export function MembershipDialog({action,members,actorId,close,onSaved,inviteEna
     <p>Phạm vi: công ty hiện tại. Quyền theo phòng ban chưa được thực thi trong nghiệp vụ tài chính.</p><label>Lý do thay đổi<Textarea required maxLength={500} disabled={frozen||own||!person} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Ví dụ: phân công phụ trách hồ sơ"/></label>
    </>}
    {loading&&<p role="status">Đang tải quyền hiện tại…</p>}{error&&<p role="alert" className="nv-org-error">{error}</p>}{notice&&<p role="status">{notice}</p>}{uncertain&&!notice&&<p>Chưa xác nhận kết quả. Thử lại cùng yêu cầu để tránh tạo trùng.</p>}
-   <div className="nv-row"><Button disabled={busy} onClick={close}>Đóng</Button>{notice?<Button variant="primary" onClick={openRequests}>Xem chờ phê duyệt</Button>:<Button variant="primary" type="submit" disabled={!valid||busy||loading}>{busy?'Đang xử lý…':uncertain?'Thử lại':invite?'Gửi lời mời':revoke?'Thu hồi':'Lưu quyền'}</Button>}</div>
+   <Row ><Button disabled={busy} onClick={close}>Đóng</Button>{notice?<Button variant="primary" onClick={openRequests}>Xem chờ phê duyệt</Button>:<Button variant="primary" type="submit" disabled={!valid||busy||loading}>{busy?'Đang xử lý…':uncertain?'Thử lại':invite?'Gửi lời mời':revoke?'Thu hồi':'Lưu quyền'}</Button>}</Row>
   </form>
  </dialog>
 }

@@ -89,3 +89,7 @@
 /* Explicit widths keep sticky offsets exact, even in a wide viewport. */
 .nv-shell .nv-grid-fixed{min-width:0}
 .nv-grid-fixed th .nv-control{max-width:100%;overflow:hidden;text-overflow:ellipsis;justify-content:flex-start}
+
+.nv-kit-table-frame{min-width:0;max-width:100%;overflow:auto}
+.nv-shell .nv-kit-table-frame table{width:100%}
+.nv-kit-wrap-anywhere{overflow-wrap:anywhere}

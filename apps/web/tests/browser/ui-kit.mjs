@@ -26,7 +26,7 @@ try{
  const page=await browser.newPage({viewport:{width:1366,height:900},colorScheme:'light'});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port+'/admin/ui-kit');
- await page.getByText('Nam Việt UI Kit · v4').waitFor();
+ await page.getByText('Nam Việt UI Kit · v5').waitFor();
  const primary=page.getByRole('button',{name:'Lưu',exact:true});
  const secondary=page.getByRole('button',{name:'Hủy',exact:true}).first();
  const height=el=>el.evaluate(e=>Math.round(e.getBoundingClientRect().height));
@@ -98,7 +98,7 @@ try{
  assert.equal(Number(await handle.getAttribute('aria-valuenow')),old+40);
  await dg.getByRole('checkbox',{name:'Trạng thái',exact:true}).uncheck();
  assert.equal(await dg.getByRole('columnheader',{name:'Trạng thái',exact:true}).count(),0);
- await page.reload();await page.getByText('Nam Việt UI Kit · v4').waitFor();
+ await page.reload();await page.getByText('Nam Việt UI Kit · v5').waitFor();
  assert.equal(await dg.locator('thead th.nv-grid-pinned').innerText(),'Nghiệp vụ');
  assert.equal(Number(await handle.getAttribute('aria-valuenow')),old+40);
  assert.equal(await dg.getByRole('columnheader',{name:'Trạng thái',exact:true}).count(),0);

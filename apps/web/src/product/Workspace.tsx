@@ -1,6 +1,7 @@
+import {Button} from '../ui-kit';
 import {useEffect,useState,useRef,type ReactNode} from 'react';
 import {resolve,breadcrumbs} from './routes';
-import './workspace.css';
+import '../ui-kit/workspace.css';
 import {Login} from './Login';
 import {AccountMenu} from './AccountMenu';
 import {OrganizationAdmin} from './OrganizationAdmin';
@@ -24,7 +25,7 @@ import {TableDesigner} from './TableDesigner';
 import {SettingsHub} from './SettingsHub';
 import {Showcase} from '../ui-kit/Showcase';
 import {Sidebar,Header,NavLink,Icon,NavigationIcon} from '../ui-kit';
-import './components.css';
+import '../ui-kit/controls.css';
 const kinds=[['PAYMENT','Thanh toán','Thanh toán hóa đơn, hợp đồng và chi phí'],['ADVANCE','Tạm ứng','Đề nghị tạm ứng phục vụ công việc'],['SETTLEMENT','Quyết toán tạm ứng','Đối chiếu và tất toán khoản tạm ứng']];
 const menu=[['CÔNG VIỆC',[['/','Tổng quan','▦'],['/dossiers/new','Tạo hồ sơ','＋'],['/dossiers','Hồ sơ của tôi','▤'],['/review','Chờ kiểm soát','✓'],['/approvals','Chờ phê duyệt','✓']]],['TÀI CHÍNH',[['/dossiers?kind=PAYMENT','Thanh toán','₫'],['/dossiers?kind=ADVANCE','Tạm ứng','↗'],['/dossiers?kind=SETTLEMENT','Quyết toán tạm ứng','↙'],['/finance/reservations','Hạn mức & giữ chỗ','▥'],['/risk','Rủi ro & ngoại lệ','◇']]],['HỆ THỐNG',[['/admin/settings','Cài đặt','⚙']]]] as const;
 const advancedMenu=[['CÀI ĐẶT',[['/admin/ui-kit','UI Kit','▧'],['/admin/policies','Chính sách','▤'],['/admin/rules','Quy tắc','⌘'],['/admin/forms','Biểu mẫu','▧'],['/admin/forms/table-preview','Thiết kế bảng kê','▧'],['/admin/dossier-types','Loại hồ sơ','▤'],['/admin/dossier-types/activation','Kích hoạt loại hồ sơ','✓'],['/admin/simulation','Mô phỏng quy tắc','◇'],['/admin/templates','Mẫu tài liệu','▧'],['/admin/workflows','Quy trình','⌘'],['/admin/references','Dữ liệu tham chiếu','▦'],['/admin/organization','Tổ chức & phân quyền','◎'],['/audit','Nhật ký kiểm toán','◷'],['/ops','Giám sát vận hành','⚙'],['/finance/command-queue','Hồ sơ cần xử lý','▤'],['/integration/reconciliation','Đối soát tích hợp','⇄'],['/financial/preview','Tính thử tài chính','₫']]]] as const;
@@ -40,7 +41,7 @@ function CommandPalette({close}:{close:()=>void}){
  useEffect(()=>{const el=dialog.current;el?.showModal();input.current?.focus();return()=>{el?.close()}},[]);
  function pick(to:string){close();go(to)}
  return <dialog ref={dialog} className="nv-palette" aria-label="Tìm nhanh phân hệ" onCancel={e=>{e.preventDefault();close()}} onClick={e=>{if(e.target===e.currentTarget)close()}}>
- <div className="nv-palette-inner"><div className="nv-palette-search"><input ref={input} placeholder="Tìm phân hệ hoặc chức năng..." aria-label="Tìm phân hệ" role="combobox" aria-expanded="true" aria-controls="nv-command-results" aria-activedescendant={results.length?'nv-command-'+index:undefined} value={query} onChange={e=>{setQuery(e.target.value);setIndex(0)}} onKeyDown={e=>{if(e.key==='ArrowDown'){e.preventDefault();setIndex(i=>Math.min(i+1,Math.max(0,results.length-1)))}if(e.key==='ArrowUp'){e.preventDefault();setIndex(i=>Math.max(0,i-1))}if(e.key==='Enter'&&results[index]){e.preventDefault();pick(results[index].to)}}}/><button type="button" className="nv-btn-icon" onClick={close} aria-label="Đóng tìm nhanh"><kbd>Esc</kbd></button></div>
+ <div className="nv-palette-inner"><div className="nv-palette-search"><input ref={input} placeholder="Tìm phân hệ hoặc chức năng..." aria-label="Tìm phân hệ" role="combobox" aria-expanded="true" aria-controls="nv-command-results" aria-activedescendant={results.length?'nv-command-'+index:undefined} value={query} onChange={e=>{setQuery(e.target.value);setIndex(0)}} onKeyDown={e=>{if(e.key==='ArrowDown'){e.preventDefault();setIndex(i=>Math.min(i+1,Math.max(0,results.length-1)))}if(e.key==='ArrowUp'){e.preventDefault();setIndex(i=>Math.max(0,i-1))}if(e.key==='Enter'&&results[index]){e.preventDefault();pick(results[index].to)}}}/><Button type="button" variant="icon" onClick={close} aria-label="Đóng tìm nhanh"><kbd>Esc</kbd></Button></div>
  <div id="nv-command-results" className="nv-command-results" role="listbox">{results.length?results.map((c,i)=><div id={'nv-command-'+i} key={c.to} role="option" aria-selected={i===index} className={'nv-command '+(i===index?'active':'')} onMouseEnter={()=>setIndex(i)} onClick={()=>pick(c.to)}><span aria-hidden="true"><NavigationIcon symbol={c.icon}/></span><strong>{c.name}</strong><small>{c.group}</small></div>):<div className="nv-no-results">Không tìm thấy phân hệ.</div>}</div><div className="nv-palette-hint">↑ ↓ Di chuyển · Enter mở · Esc đóng</div></div></dialog>
 }
 

@@ -1,3 +1,4 @@
+import {Panel,Row,TableFrame} from '../ui-kit';
 import {Input} from '../ui-kit';
 import {useEffect,useRef,useState} from 'react';
 import {Button} from './Controls';
@@ -30,13 +31,13 @@ export function DossierTypeActivation(){
    if(!signal.aborted){setMessage('Đã kích hoạt '+item.code+' v'+item.version);await load(signal)}
   })
  }
- return <section className="nv-card nv-panel space-y-2">
-  <div className="nv-row"><Button disabled={busy} onClick={()=>void call(load)}>Tải lại danh mục</Button></div>
+ return <Panel className="space-y-2">
+  <Row ><Button disabled={busy} onClick={()=>void call(load)}>Tải lại danh mục</Button></Row>
   {error&&<p role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
-  <div className="nv-table"><table><thead><tr><th>Mã</th><th>Tên nghiệp vụ</th><th>Phiên bản</th><th>Trạng thái</th><th/></tr></thead><tbody>{items.map(i=><tr key={i.id}><td>{i.code}</td><td>{i.name}</td><td>{i.version}</td><td>{!i.compatible?'Chưa tương thích':i.active?'Đã kích hoạt':'Chờ xác nhận'}</td><td><Button disabled={busy} onClick={()=>{setSelected(i);setConfirmed(false)}}>Xem cấu hình</Button></td></tr>)}{!items.length&&<tr><td colSpan={5}>Không có loại hồ sơ thuộc phạm vi kiểm duyệt.</td></tr>}</tbody></table></div>
+  <TableFrame ><table><thead><tr><th>Mã</th><th>Tên nghiệp vụ</th><th>Phiên bản</th><th>Trạng thái</th><th/></tr></thead><tbody>{items.map(i=><tr key={i.id}><td>{i.code}</td><td>{i.name}</td><td>{i.version}</td><td>{!i.compatible?'Chưa tương thích':i.active?'Đã kích hoạt':'Chờ xác nhận'}</td><td><Button disabled={busy} onClick={()=>{setSelected(i);setConfirmed(false)}}>Xem cấu hình</Button></td></tr>)}{!items.length&&<tr><td colSpan={5}>Không có loại hồ sơ thuộc phạm vi kiểm duyệt.</td></tr>}</tbody></table></TableFrame>
   {selected&&<div className="space-y-2"><strong>{selected.code} · {selected.name} · v{selected.version}</strong><p>{selected.configuration.description}</p>
-   <div className="nv-table"><table><tbody>{[['Chính sách',selected.configuration.policy_id],['Biểu mẫu',selected.configuration.form_version_id],['Workflow',selected.configuration.workflow_version_id],['Bộ mẫu theo thứ tự',selected.configuration.template_version_ids.join(' · ')],['Quy tắc chứng từ bổ sung',String(selected.configuration.document_rules.length)],['Cấp phê duyệt bổ sung',String(selected.configuration.approval_stages.length)]].map(([key,value])=><tr key={key}><th>{key}</th><td className="break-all">{value??'Chưa chọn'}</td></tr>)}</tbody></table></div>
+   <TableFrame ><table><tbody>{[['Chính sách',selected.configuration.policy_id],['Biểu mẫu',selected.configuration.form_version_id],['Workflow',selected.configuration.workflow_version_id],['Bộ mẫu theo thứ tự',selected.configuration.template_version_ids.join(' · ')],['Quy tắc chứng từ bổ sung',String(selected.configuration.document_rules.length)],['Cấp phê duyệt bổ sung',String(selected.configuration.approval_stages.length)]].map(([key,value])=><tr key={key}><th>{key}</th><td className="break-all">{value??'Chưa chọn'}</td></tr>)}</tbody></table></TableFrame>
    {!selected.compatible?<p role="status">Không thể kích hoạt. Cần chính sách đang hiệu lực, đúng các phiên bản Core đang thực thi.</p>:selected.active?<p>Phiên bản đã kích hoạt.</p>:<><label><Input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)}/> Tôi đã đối chiếu đúng phiên bản cấu hình với chính sách đã duyệt.</label><Button variant="primary" disabled={!confirmed||busy} onClick={activate}>Kích hoạt loại hồ sơ</Button></>}
   </div>}
- </section>
+ </Panel>
 }

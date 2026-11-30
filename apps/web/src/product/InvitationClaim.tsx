@@ -1,3 +1,4 @@
+import {Panel} from '../ui-kit';
 import {useEffect,useState} from 'react';
 import {Button} from './Controls';
 
@@ -16,7 +17,7 @@ export function InvitationClaim(){
    .catch(()=>{if(active)setState('error')});
   return()=>{active=false};
  },[attempt]);
- return <section className="nv-card nv-panel nv-org" aria-live="polite">
+ return <Panel className="nv-org" aria-live="polite">
   <h1>Tham gia tổ chức</h1>
   {state==='loading'?<p role="status">Đang xác minh lời mời…</p>:null}
   {state==='pending'?<><p>Yêu cầu tham gia đã được gửi đến quản trị viên. Tài khoản chỉ được cấp quyền sau khi được phê duyệt.</p><p>Bạn có thể đóng trang này; trạng thái sẽ được cập nhật trong tổ chức sau khi duyệt.</p></>:null}
@@ -24,5 +25,5 @@ export function InvitationClaim(){
   {state==='expired'?<p role="alert">Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để tiếp tục nhận lời mời.</p>:null}
   {state==='error'?<p role="alert">Chưa thể xử lý lời mời do dịch vụ không phản hồi. Hãy thử lại sau.</p>:null}
   {(state==='missing'||state==='expired'||state==='error')&&<Button variant="primary" onClick={()=>setAttempt(v=>v+1)}>Thử lại</Button>}
- </section>;
+ </Panel>;
 }

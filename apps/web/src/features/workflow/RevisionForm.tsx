@@ -1,3 +1,4 @@
+import {Button,Select,Input,TableFrame} from '../../ui-kit';
 import { useEffect, useRef, useState } from 'react';
 
 type Field = {key:string;label?:string;type:'text'|'decimal'|'money'|'date'|'boolean'|'enum'|'table';table?:{row_schema:{fields:Field[]};min_rows:number;max_rows:number;calculations?:{target:string}[];totals?:string[]};required:boolean;required_when_visible:boolean;visible_if?:{field:string;equals:unknown}|null;options?:string[]|null;source_path?:string;layout?:{row:number;column:number;width:number}};
@@ -90,7 +91,7 @@ export function RevisionForm({dossierId,token,session,version,onSaved,readOnly=f
  const visible=pin?visibleFields(pin.schema.fields,values):new Set<string>();
  return <details open={session||undefined} className="space-y-2">
   <summary>Biểu mẫu cố định theo revision</summary>
-  <button type="button" disabled={busy||uncertain} onClick={load}>Tải biểu mẫu</button>
+  <Button type="button" disabled={busy||uncertain} onClick={load}>Tải biểu mẫu</Button>
   {pin&&<>
    <p>Schema v{pin.schema.version} · {pin.origin} · {pin.bound_on}</p>
    <p><code>{pin.schema_hash}</code></p>
@@ -103,18 +104,18 @@ export function RevisionForm({dossierId,token,session,version,onSaved,readOnly=f
      if(f.type==='table')return <div key={f.key} className="space-y-1 md:col-span-2"><strong>{label}</strong><RepeatableRows field={f} value={value} computed={report?.computed_tables?.[f.key]} onChange={v=>change(f.key,v)}/>{issue&&<p role="alert">{issue}</p>}</div>;
      return <div key={f.key} className="space-y-1">
       <label>{label}
-       {f.type==='boolean'?<select value={value===true?'true':value===false?'false':''} onChange={e=>change(f.key,e.target.value===''?undefined:e.target.value==='true')}><option value="">Chọn</option><option value="true">Có</option><option value="false">Không</option></select>:
-        f.type==='enum'?<select value={typeof value==='string'?value:''} onChange={e=>change(f.key,e.target.value||undefined)}><option value="">Chọn</option>{(f.options??[]).map(o=><option key={o} value={o}>{o}</option>)}</select>:
-        f.type==='money'?<span className="flex gap-1"><input aria-label={label+' số tiền'} inputMode="decimal" value={money.amount??''} onChange={e=>change(f.key,{amount:e.target.value,currency:money.currency??'VND'})}/><input aria-label={label+' tiền tệ'} maxLength={3} value={money.currency??'VND'} onChange={e=>change(f.key,{amount:money.amount??'',currency:e.target.value.toUpperCase()})}/></span>:
-        <input type={f.type==='date'?'date':'text'} inputMode={f.type==='decimal'?'decimal':'text'} maxLength={4096} value={typeof value==='string'?value:''} onChange={e=>change(f.key,e.target.value||undefined)}/>}
+       {f.type==='boolean'?<Select value={value===true?'true':value===false?'false':''} onChange={e=>change(f.key,e.target.value===''?undefined:e.target.value==='true')}><option value="">Chọn</option><option value="true">Có</option><option value="false">Không</option></Select>:
+        f.type==='enum'?<Select value={typeof value==='string'?value:''} onChange={e=>change(f.key,e.target.value||undefined)}><option value="">Chọn</option>{(f.options??[]).map(o=><option key={o} value={o}>{o}</option>)}</Select>:
+        f.type==='money'?<span className="flex gap-1"><Input aria-label={label+' số tiền'} inputMode="decimal" value={money.amount??''} onChange={e=>change(f.key,{amount:e.target.value,currency:money.currency??'VND'})}/><Input aria-label={label+' tiền tệ'} maxLength={3} value={money.currency??'VND'} onChange={e=>change(f.key,{amount:money.amount??'',currency:e.target.value.toUpperCase()})}/></span>:
+        <Input type={f.type==='date'?'date':'text'} inputMode={f.type==='decimal'?'decimal':'text'} maxLength={4096} value={typeof value==='string'?value:''} onChange={e=>change(f.key,e.target.value||undefined)}/>}
       </label>
       {issue&&<p role="alert">{issue}</p>}
      </div>;
     })}
    </fieldset>
-   <button type="button" disabled={readOnly||busy||uncertain||!pin.policy_current} onClick={validate}>Kiểm tra giá trị theo schema gốc</button>
+   <Button type="button" disabled={readOnly||busy||uncertain||!pin.policy_current} onClick={validate}>Kiểm tra giá trị theo schema gốc</Button>
    {saved&&<p>Biên nhận lưu v{saved.dossier_version} · <code>{saved.values_hash}</code></p>}
-   <button type="button" disabled={readOnly||busy||!pin.policy_current||(!report?.validation.valid&&!uncertain)||saved?.dossier_version===version+1} onClick={save}>{uncertain?'Thử lại đúng lệnh lưu':'Lưu dữ liệu khai báo'}</button>
+   <Button type="button" disabled={readOnly||busy||!pin.policy_current||(!report?.validation.valid&&!uncertain)||saved?.dossier_version===version+1} onClick={save}>{uncertain?'Thử lại đúng lệnh lưu':'Lưu dữ liệu khai báo'}</Button>
    {uncertain&&<p>Chưa rõ kết quả lưu; thử lại cùng idempotency key hoặc tải lại hồ sơ từ danh sách.</p>}
   </>}
   <p role="status">{message}</p>
@@ -134,12 +135,12 @@ function RepeatableRows({field,value,onChange,computed}:{field:Field;value:unkno
   for(const k of Object.keys(values))if(!allowed.has(k))delete values[k];
   onChange(rows.map(r=>r.id===row.id?{...r,values}:r));
  }
- return <div className="nv-table"><table><thead><tr><th>STT</th>{columns.map(c=><th key={c.key}>{c.label??c.key}{c.required||c.required_when_visible?' *':''}</th>)}{targets.map(k=><th key={k}>{k} (tính)</th>)}<th/></tr></thead><tbody>{rows.map((row,i)=>{
+ return <TableFrame ><table><thead><tr><th>STT</th>{columns.map(c=><th key={c.key}>{c.label??c.key}{c.required||c.required_when_visible?' *':''}</th>)}{targets.map(k=><th key={k}>{k} (tính)</th>)}<th/></tr></thead><tbody>{rows.map((row,i)=>{
   const visible=visibleFields(columns,row.values);
   return <tr key={row.id}><td>{i+1}</td>{columns.map(c=>{
    const v=row.values[c.key];const label=(c.label??c.key)+' dòng '+(i+1);
    const money=v&&typeof v==='object'?v as {amount?:string;currency?:string}:{};
-   return <td key={c.key}>{!visible.has(c.key)?'—':c.type==='boolean'?<select aria-label={label} value={v===true?'true':v===false?'false':''} onChange={e=>setCell(row,c.key,e.target.value===''?undefined:e.target.value==='true')}><option value="">Chọn</option><option value="true">Có</option><option value="false">Không</option></select>:c.type==='enum'?<select aria-label={label} value={typeof v==='string'?v:''} onChange={e=>setCell(row,c.key,e.target.value||undefined)}><option value="">Chọn</option>{(c.options??[]).map(o=><option key={o}>{o}</option>)}</select>:c.type==='money'?<span className="flex gap-1"><input aria-label={label+' số tiền'} inputMode="decimal" value={money.amount??''} onChange={e=>setCell(row,c.key,{amount:e.target.value,currency:money.currency??'VND'})}/><input aria-label={label+' tiền tệ'} maxLength={3} value={money.currency??'VND'} onChange={e=>setCell(row,c.key,{amount:money.amount??'',currency:e.target.value.toUpperCase()})}/></span>:c.type==='table'?<span role="alert">Không hỗ trợ bảng lồng.</span>:<input aria-label={label} type={c.type==='date'?'date':'text'} inputMode={c.type==='decimal'?'decimal':'text'} value={typeof v==='string'?v:''} maxLength={4096} onChange={e=>setCell(row,c.key,e.target.value||undefined)}/>}</td>
-  })}{targets.map(k=><td key={k}>{computed?.rows.find(r=>r.id===row.id)?.calculated[k]??'—'}</td>)}<td><button type="button" onClick={()=>onChange(rows.filter(r=>r.id!==row.id))}>Xóa</button></td></tr>
- })}</tbody></table><button type="button" disabled={rows.length>=spec.max_rows} onClick={()=>onChange([...rows,{id:crypto.randomUUID(),values:{}}])}>＋ Thêm dòng</button><small> Tối thiểu {spec.min_rows}, tối đa {spec.max_rows} dòng.</small>{computed&&Object.entries(computed.totals).map(([k,v])=><p key={k}>Tổng {k}: {v} (tính từ dữ liệu khai báo)</p>)}</div>;
+   return <td key={c.key}>{!visible.has(c.key)?'—':c.type==='boolean'?<Select aria-label={label} value={v===true?'true':v===false?'false':''} onChange={e=>setCell(row,c.key,e.target.value===''?undefined:e.target.value==='true')}><option value="">Chọn</option><option value="true">Có</option><option value="false">Không</option></Select>:c.type==='enum'?<Select aria-label={label} value={typeof v==='string'?v:''} onChange={e=>setCell(row,c.key,e.target.value||undefined)}><option value="">Chọn</option>{(c.options??[]).map(o=><option key={o}>{o}</option>)}</Select>:c.type==='money'?<span className="flex gap-1"><Input aria-label={label+' số tiền'} inputMode="decimal" value={money.amount??''} onChange={e=>setCell(row,c.key,{amount:e.target.value,currency:money.currency??'VND'})}/><Input aria-label={label+' tiền tệ'} maxLength={3} value={money.currency??'VND'} onChange={e=>setCell(row,c.key,{amount:money.amount??'',currency:e.target.value.toUpperCase()})}/></span>:c.type==='table'?<span role="alert">Không hỗ trợ bảng lồng.</span>:<Input aria-label={label} type={c.type==='date'?'date':'text'} inputMode={c.type==='decimal'?'decimal':'text'} value={typeof v==='string'?v:''} maxLength={4096} onChange={e=>setCell(row,c.key,e.target.value||undefined)}/>}</td>
+  })}{targets.map(k=><td key={k}>{computed?.rows.find(r=>r.id===row.id)?.calculated[k]??'—'}</td>)}<td><Button type="button" onClick={()=>onChange(rows.filter(r=>r.id!==row.id))}>Xóa</Button></td></tr>
+ })}</tbody></table><Button type="button" disabled={rows.length>=spec.max_rows} onClick={()=>onChange([...rows,{id:crypto.randomUUID(),values:{}}])}>＋ Thêm dòng</Button><small> Tối thiểu {spec.min_rows}, tối đa {spec.max_rows} dòng.</small>{computed&&Object.entries(computed.totals).map(([k,v])=><p key={k}>Tổng {k}: {v} (tính từ dữ liệu khai báo)</p>)}</TableFrame>;
 }
