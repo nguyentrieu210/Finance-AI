@@ -1,4 +1,5 @@
 import {unzipSync} from 'fflate';
+import {readLegacyWord} from './legacy-word-reader';
 import {prepareOcrImage,readOcrPages,canvasBlob,MAX_SCAN_PAGES,type OcrPage,type OcrProgress} from './document-intake-ocr';
 import {INTAKE_MAX_BYTES,INTAKE_MIMES,recognizeIntake,type IntakeAnalysis,type SourceLine} from './document-intake';
 const MAX_XML=1024*1024,MAX_TOTAL_XML=5*MAX_XML,MAX_ENTRIES=500,MAX_LINES=3000,MAX_TEXT=180000;
@@ -106,7 +107,7 @@ async function readPdf(bytes:Uint8Array,signal?:AbortSignal):Promise<{lines:Sour
 }
 export async function analyzeDocument(input:File,onProgress?:OcrProgress,signal?:AbortSignal):Promise<IntakeAnalysis>{
  const extension=input.name.split('.').pop()?.toLowerCase()??'',mime=INTAKE_MIMES[extension];
- if(!mime||!input.size||input.size>INTAKE_MAX_BYTES)throw Error('Chọn PDF, JPG/PNG, DOCX hoặc XLSX tối đa 10 MiB.');
+ if(!mime||!input.size||input.size>INTAKE_MAX_BYTES)throw Error('Chọn PDF, JPG/PNG, DOC, DOCX hoặc XLSX tối đa 10 MiB.');
  if(input.type&&input.type!=='application/octet-stream'&&input.type!==mime)throw Error('Định dạng và phần mở rộng tệp không khớp.');
  const file=input.type===mime?input:new File([input],input.name,{type:mime,lastModified:input.lastModified});
  const bytes=new Uint8Array(await file.arrayBuffer());
@@ -128,6 +129,6 @@ export async function analyzeDocument(input:File,onProgress?:OcrProgress,signal?
   const lines=bounded([...parsed.lines,...ocrLines]),result=recognizeIntake(lines);
   return {state:lines.length?'read':'needs_ocr',method:parsed.pages.length?(parsed.lines.length?'mixed':'ocr'):'text',file,sha256:hash,...result,issues:[...issues,...result.issues,...(!lines.length?['Không tìm thấy nội dung đủ rõ. Cần đối chiếu thủ công.']:[])]};
  }
- const parsed=readOffice(bytes,extension),result=recognizeIntake(parsed.lines);
+ const parsed=extension==='doc'?readLegacyWord(bytes):readOffice(bytes,extension),result=recognizeIntake(bounded(parsed.lines));
  return {state:parsed.lines.length?'read':'needs_ocr',method:'text',file,sha256:hash,...result,issues:[...parsed.issues,...result.issues,...(!parsed.lines.length?['Không tìm thấy lớp văn bản. Cần đối chiếu thủ công.']:[])]};
 }

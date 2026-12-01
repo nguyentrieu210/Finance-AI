@@ -43,3 +43,22 @@ test('local OCR confidence is advisory and low-confidence monetary fields are no
  assert.equal(name.ocrConfidence,92);assert.equal(name.extractor,'tesseract.js 7.0.0');assert.deepEqual(name.ocrBox,{x0:10,y0:20,x1:100,y1:40});
  assert(result.issues.some(i=>i.includes('OCR')));
 });
+
+test('Word 97 binary main story preserves Vietnamese and source positions',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const {readLegacyWord}=await import('../src/product/legacy-word-reader.ts');
+ const b=new Uint8Array(readFileSync(new URL('./fixtures/synthetic-word97.doc',import.meta.url)));
+ const result=recognizeIntake(readLegacyWord(b).lines);
+ assert.deepEqual(result.matches,['NV-II.1']);
+ assert.equal(candidateValues(result.candidates).requester,'Người kiểm thử');
+ assert.equal(candidateValues(result.candidates).requested,'1500000');
+ assert.equal(candidateValues(result.candidates).currency,'VND');
+ assert.match(result.candidates.find(c=>c.key==='requested').location,/Word \.doc · ký tự/);
+ assert.throws(()=>readLegacyWord(b.subarray(0,1024)));
+ assert.throws(()=>readLegacyWord(new TextEncoder().encode('<html>fake Word</html>')));
+ // A FAT self-loop must fail closed, not hang or read arbitrary data.
+ const malformed=b.slice(),h=new DataView(malformed.buffer);
+ const sector=2**h.getUint16(30,true),dir=h.getUint32(48,true),fat=h.getUint32(76,true);
+ h.setUint32((fat+1)*sector+dir*4,dir,true);
+ assert.throws(()=>readLegacyWord(malformed));
+});

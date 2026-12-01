@@ -2,8 +2,9 @@ import {intakeCases,type IntakeKind} from './draft-intake.ts';
 import {fields} from './draft-intake-document.ts';
 
 export const INTAKE_MAX_BYTES=10*1024*1024;
-export const INTAKE_ACCEPT='.pdf,.jpg,.jpeg,.png,.docx,.xlsx';
-export const INTAKE_MIMES:Record<string,string>={pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'};
+export const INTAKE_ACCEPT='.pdf,.jpg,.jpeg,.png,.doc,.docx,.xlsx';
+export const INTAKE_MIMES:Record<string,string>={pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',doc:'application/msword',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'};
+export const legacyWordSource=(file:File)=>file.type==='application/msword'||/\.doc$/i.test(file.name);
 export type SourceLine={text:string;location:string;ocrConfidence?:number;ocrBox?:{x0:number;y0:number;x1:number;y1:number};extractor?:string};
 export type IntakeCandidate={key:string;label:string;raw:string;value:string;location:string;quote:string;ocrConfidence?:number;ocrBox?:SourceLine['ocrBox'];extractor?:string};
 export type IntakeAnalysis={state:'read'|'needs_ocr';method?:'text'|'ocr'|'mixed';file:File;sha256:string;matches:string[];kinds:IntakeKind[];documentKinds:string[];candidates:IntakeCandidate[];issues:string[]};

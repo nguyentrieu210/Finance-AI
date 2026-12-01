@@ -16,7 +16,7 @@ const browser=await chromium.launch({headless:true,...(process.env.FINANCE_WORKS
 const company='00000000-0000-0000-0000-00000000000a',id='00000000-0000-0000-0000-0000000000ab';
 const d={id,company_id:company,kind:'PAYMENT',status:'DRAFT',code:'SYNTHETIC-001',revision:1,version:1,updated_at:new Date().toISOString()};
 const docs=[],files=new Map(),requests=[],errors=[],createAttempts=[],createBodies=[],createReceipts=new Map(),dossiers=new Map();
-const nextId='00000000-0000-0000-0000-0000000000ac';
+const nextId='00000000-0000-0000-0000-0000000000ac',legacyId='00000000-0000-0000-0000-0000000000ad';
 const context=await browser.newContext({viewport:{width:1366,height:900}});
 try{
  await context.route('**/*',async route=>{
@@ -33,10 +33,10 @@ try{
   if(p==='/v1/session/scope')return json({actor_id:'00000000-0000-0000-0000-000000000001',company_id:company,company_name:'Synthetic Company',can_create_dossier:true,roles:['REQUESTER']});
   if(p==='/product-api/dossier-types/runtime')return json({items:[]});
   if(p==='/v1/dossiers'&&m==='POST'){
-   const key=req.headers()['idempotency-key'];assert.equal(body().kind,'PAYMENT');assert(key);
+   const key=req.headers()['idempotency-key'];assert(['PAYMENT','ADVANCE'].includes(body().kind));assert(key);
    createAttempts.push(key);createBodies.push(req.postData());
    let receipt=createReceipts.get(key);
-   if(!receipt){receipt=createReceipts.size?{...d,id:nextId,code:'SYNTHETIC-002',version:1}:d;createReceipts.set(key,receipt);dossiers.set(receipt.id,receipt);requests.push('create')}
+   if(!receipt){receipt=createReceipts.size===2?{...d,id:legacyId,kind:'ADVANCE',code:'SYNTHETIC-003',version:1}:createReceipts.size?{...d,id:nextId,code:'SYNTHETIC-002',version:1}:d;assert.equal(receipt.kind,body().kind);createReceipts.set(key,receipt);dossiers.set(receipt.id,receipt);requests.push('create')}
    // The first request commits, then its response is lost. Replays must not create another record.
    if(createAttempts.length===1)return json({message:'Synthetic temporary failure'},503);
    return json(receipt,201);
@@ -80,6 +80,8 @@ try{
   const r=await analyzeDocument(new File([Uint8Array.from(bytes)],name,{type:mime}));
   return {state:r.state,sha:r.sha256,matches:r.matches,kinds:r.kinds,candidates:r.candidates,issues:r.issues};
  },{name,mime,bytes:Array.from(bytes)});
+ const legacy=await readFile(new URL('../fixtures/synthetic-word97.doc',import.meta.url));
+ const legacyResult=await read('synthetic.doc','application/msword',legacy);assert.equal(legacyResult.state,'read');assert.deepEqual(legacyResult.matches,['NV-II.1']);assert.equal(legacyResult.candidates.find(c=>c.key==='requested').value,'1500000');assert.equal(legacyResult.sha,createHash('sha256').update(legacy).digest('hex'));
  const w=await read('synthetic.docx','application/vnd.openxmlformats-officedocument.wordprocessingml.document',docx);
  assert.deepEqual(w.matches,['NV-II.1']);assert.equal(w.candidates.find(c=>c.key==='requested').value,'1500000');assert.match(w.candidates.find(c=>c.key==='requested').location,/Word/);
  const x=await read('synthetic.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',xlsx);
@@ -143,6 +145,36 @@ try{
  await expect(ocr.getByText('OCR đã xử lý',{exact:true})).toBeVisible();
  assert.equal(requests.at(-1),'ocr');
  assert.equal(createReceipts.size,2);
+ // Real legacy Word intake must not register unsupported MIME or pretend that
+ // a converted file is the exact original. User confirms the replacement.
+ const confirmLeave=dialog=>dialog.accept();page.on('dialog',confirmLeave);
+ await page.getByRole('navigation',{name:'Điều hướng',exact:true}).getByRole('link',{name:'Tạo hồ sơ',exact:true}).click();
+ await page.waitForURL('**/dossiers/new');page.off('dialog',confirmLeave);
+ await expect(panel).toBeVisible();
+ await expect(picker).toHaveAttribute('accept',/\.doc,/);
+ await picker.setInputFiles({name:'source-word97.doc',mimeType:'application/msword',buffer:legacy});
+ await expect(panel.getByText('Đã đọc lớp văn bản',{exact:true})).toBeVisible();
+ await expect(panel.getByLabel('Xác nhận nghiệp vụ từ tài liệu')).toHaveValue('NV-II.1');
+ await expect(panel.getByText(/Máy chủ lưu chứng từ chưa nhận định dạng này/)).toBeVisible();
+ assert.equal(createReceipts.size,2);
+ await panel.getByRole('button',{name:'Xác nhận và tạo hồ sơ',exact:true}).click();
+ await page.waitForURL('**/dossiers/'+legacyId+'?reference=*');
+ await expect(page.getByLabel('Người đề nghị')).toHaveValue('Người kiểm thử');
+ await expect(page.getByLabel('Số tiền đề nghị')).toHaveValue('1500000');
+ await expect(page.getByLabel('Nội dung / lý do')).toHaveValue('Chi phí công tác');
+ await page.getByRole('button',{name:'Lưu và tiếp tục',exact:true}).click();
+ await expect(original).toBeVisible();
+ await expect(original.getByText('Chưa tải vào hồ sơ',{exact:true})).toBeVisible();
+ await expect(original.getByRole('button',{name:'Xác nhận loại và tải tệp gốc'})).toHaveCount(0);
+ await original.getByLabel('Loại chứng từ từ tài liệu').selectOption('ADVANCE_REQUEST');
+ const converted=await readFile(new URL('../fixtures/synthetic-word97-converted.docx',import.meta.url));
+ page.once('dialog',dialog=>dialog.accept());
+ await original.getByLabel('Đính kèm bản Word đã chuyển đổi').setInputFiles({name:'converted-word97.docx',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',buffer:converted});
+ await expect.poll(()=>docs.find(doc=>doc.file_name==='converted-word97.docx')?.state).toBe('CLEAN');
+ assert.equal(docs.find(doc=>doc.file_name==='converted-word97.docx').sha256,createHash('sha256').update(converted).digest('hex'));
+ assert(!docs.some(doc=>doc.mime==='application/msword'||doc.file_name==='source-word97.doc'));
+ await expect(original.getByText('Chưa tải vào hồ sơ',{exact:true})).toBeVisible();
+ assert.equal(createReceipts.size,3);
  assert.deepEqual(errors,[]);
- console.log('PASS local document intake: DOCX, XLSX, PDF text; image needs OCR; source references; no pre-confirmation writes; exact lost-response retry; editable prefill; original byte/hash preservation; existing checklist/review gate; scanned image manual selection and synthetic authenticated OCR request');
+ console.log('PASS local document intake: DOCX, XLSX, PDF text; image needs OCR; source references; no pre-confirmation writes; exact lost-response retry; editable prefill; original byte/hash preservation; existing checklist/review gate; scanned image manual selection and synthetic authenticated OCR request; real DOC import and separate confirmed DOCX attachment');
 }finally{await context.close();await browser.close();if(server.listening)await new Promise(r=>server.close(r))}

@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {Alert,Badge,Button,FileUpload,Icon,Row,Select,Checkbox} from '../ui-kit';
 import {intakeCases,intakeGroup,intakeLabel} from './draft-intake';
-import {INTAKE_ACCEPT,INTAKE_MAX_BYTES,candidateValues,type IntakeAnalysis,type ConfirmedIntake} from './document-intake';
+import {INTAKE_ACCEPT,INTAKE_MAX_BYTES,legacyWordSource,candidateValues,type IntakeAnalysis,type ConfirmedIntake} from './document-intake';
 import {analyzeDocument} from './document-intake-reader';
 import {useUnsavedChanges} from './useUnsavedChanges';
 
@@ -39,7 +39,7 @@ export function DocumentIntakePanel({disabled,uncertain,onConfirm,onStatus}:{dis
  }
  return <section className="nv-intake-assistant" aria-label="Trợ lý lập hồ sơ từ tài liệu">
   <Row className="nv-intake-assistant-head"><Icon name="filePlus" size={20}/><strong>Finance AI · Lập hồ sơ từ tài liệu</strong><Badge tone="info">OCR tại máy · quy tắc</Badge></Row>
-  <p className="nv-intake-assistant-note">Chọn ảnh, PDF, Excel hoặc Word. Trợ lý đọc văn bản hoặc OCR tiếng Việt/Anh ngay trong trình duyệt; chưa gửi tài liệu ra ngoài hoặc tạo hồ sơ.</p>
+  <p className="nv-intake-assistant-note">Chọn ảnh, PDF, Excel XLSX hoặc Word DOC/DOCX. Trợ lý đọc văn bản hoặc OCR tiếng Việt/Anh ngay trong trình duyệt; chưa gửi tài liệu ra ngoài hoặc tạo hồ sơ.</p>
   <FileUpload label="Tải tài liệu để nhận diện" accept={INTAKE_ACCEPT} maxBytes={INTAKE_MAX_BYTES} disabled={disabled||reading} onFiles={files=>void read(files)}/>
   {reading&&<Row className="flex-wrap"><p role="status"><Icon name="hourglass"/> {readProgress}</p><Button disabled={disabled} onClick={()=>{generation.current++;controller.current?.abort();controller.current=undefined;setReading(false);setError('Đã dừng đọc tài liệu. Chọn lại tệp để tiếp tục.')}}>Dừng đọc</Button></Row>}
   {error&&<Alert tone="danger">{error}</Alert>}
@@ -54,6 +54,7 @@ export function DocumentIntakePanel({disabled,uncertain,onConfirm,onStatus}:{dis
     {analysis.candidates.map(c=><div className="nv-intake-candidate" key={c.key}><Checkbox disabled={disabled} checked={included.includes(c.key)} onChange={e=>setIncluded(old=>e.target.checked?[...old,c.key]:old.filter(k=>k!==c.key))} label={<span><strong>{c.label}</strong> · {c.value}</span>}/><small className="nv-intake-source" title={c.quote}>{c.location} · {c.raw}</small></div>)}
    </div>}
    <p className="nv-intake-assistant-note">{missing?missing+' trường thiết yếu chưa có dữ liệu đề xuất; bổ sung ở bước 2.':'Đã có đề xuất cho 4 trường thiết yếu; vẫn cần đối chiếu trước khi lưu.'}</p>
+   {legacyWordSource(analysis.file)&&<Alert tone="info">Đọc trực tiếp Word .doc được hỗ trợ ở bước 1. Máy chủ lưu chứng từ chưa nhận định dạng này; khi bổ sung căn cứ ở bước 3, hãy đính kèm bản PDF hoặc DOCX đã chuyển đổi và đối chiếu với tệp gốc.</Alert>}
    {analysis.issues.map((issue,i)=><Alert key={i} tone="warning">{issue}</Alert>)}
    {analysis.documentKinds.length>0&&<small>Đã nhận diện loại tài liệu đề xuất; xác nhận loại chứng từ ở bước 3.</small>}
    <Row className="justify-between flex-wrap">
