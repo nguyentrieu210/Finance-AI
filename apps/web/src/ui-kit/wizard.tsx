@@ -1,4 +1,4 @@
-import {useEffect,useLayoutEffect,useId,useRef,useState,type ReactNode,type TransitionEvent,type CSSProperties} from 'react';
+import {useEffect,useLayoutEffect,useId,useRef,useState,type ReactNode,type TransitionEvent,type CSSProperties,type PointerEvent as ReactPointerEvent} from 'react';
 import {Button,ChoiceButton,Panel,Toolbar,Badge,cx} from './primitives';
 import {Icon,type IconName} from './icons';
 export function Stepper({steps,current}:{steps:readonly string[];current:number}){
@@ -71,6 +71,32 @@ export function SummaryItem({children,icon='file'}:{children:ReactNode;icon?:Ico
 export function WizardColumns({children,progress,transitionKey,ready=true}:{children:ReactNode;progress:ReactNode;transitionKey?:string;ready?:boolean}){
  const columns=useRef<HTMLDivElement>(null),lastNaturalHeight=useRef(0),previousKey=useRef(transitionKey),holding=useRef(false),held=useRef(0),notBefore=useRef(0),readyRef=useRef(ready),timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
  const [heldHeight,setHeldHeight]=useState(0);
+ // Store only a layout preference, never dossier fields or identity.
+ const defaultRail=34,clampRail=(value:number)=>Math.max(27,Math.min(46,value));
+ const [railWidth,setRailWidth]=useState(()=>{try{const value=localStorage.getItem('nv.dossier.workbench.rail');return value!==null&&Number.isFinite(Number(value))?clampRail(Number(value)):defaultRail}catch{return defaultRail}});
+ const [dragging,setDragging]=useState(false),dragPointer=useRef<number|null>(null),railId=useId();
+ useEffect(()=>{if(!dragging){try{localStorage.setItem('nv.dossier.workbench.rail',String(railWidth))}catch{}}},[railWidth,dragging]);
+ const resizeRail=(e:ReactPointerEvent<HTMLDivElement>)=>{
+  const rect=columns.current?.getBoundingClientRect();if(!rect?.width)return;
+  setRailWidth(clampRail(Math.round((rect.right-e.clientX)/rect.width*1000)/10));
+ };
+ const stopDrag=(e:ReactPointerEvent<HTMLDivElement>)=>{if(dragPointer.current!==e.pointerId)return;dragPointer.current=null;setDragging(false);if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId)};
+ // Desktop workbench height follows the actual top of the workspace, not a guessed header size.
+ const [workbenchHeight,setWorkbenchHeight]=useState<number>();
+ useLayoutEffect(()=>{
+  const el=columns.current;if(!el)return;
+  const media=window.matchMedia('(min-width:881px)');let frame=0;
+  const measure=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{
+   if(!media.matches){setWorkbenchHeight(undefined);return}
+   const top=el.getBoundingClientRect().top+window.scrollY;
+   const height=Math.max(240,Math.floor(window.innerHeight-top-8));
+   setWorkbenchHeight(old=>old===height?old:height);
+  })};
+  const observer=new ResizeObserver(measure);const main=el.closest('.nv-main');
+  const header=main?.querySelector('.nv-top');if(header)observer.observe(header);
+  window.addEventListener('resize',measure);media.addEventListener('change',measure);measure();
+  return()=>{cancelAnimationFrame(frame);observer.disconnect();window.removeEventListener('resize',measure);media.removeEventListener('change',measure)};
+ },[]);
  const changed=previousKey.current!==transitionKey;
  // Apply before descendant layout effects can measure an intermediate short panel.
  const reservedHeight=changed?Math.max(lastNaturalHeight.current,heldHeight):heldHeight;
@@ -101,7 +127,11 @@ export function WizardColumns({children,progress,transitionKey,ready=true}:{chil
    timer.current=setTimeout(release,WIZARD_SETTLE_MS);
   }else release();
  },[transitionKey,ready,reservedHeight]);
- return <div ref={columns} className="nv-dossier-columns" style={reservedHeight>0?{minHeight:reservedHeight}:undefined}><div className="nv-dossier-primary">{children}</div><aside className="nv-dossier-progress" aria-label="Tiến độ hồ sơ">{progress}</aside></div>;
+ return <div ref={columns} className={cx('nv-dossier-columns','nv-dossier-workbench',dragging&&'nv-workbench-resizing')} style={{...(!workbenchHeight&&reservedHeight>0?{minHeight:reservedHeight}:{}),...(workbenchHeight?{'--nv-workbench-height':workbenchHeight+'px'}:{}),'--nv-workbench-rail':railWidth+'%'} as CSSProperties}>
+  <div className="nv-dossier-primary">{children}</div>
+  <div className="nv-workbench-divider" role="separator" tabIndex={0} aria-label="Điều chỉnh độ rộng cột tiến độ" aria-orientation="vertical" aria-controls={railId} aria-valuemin={27} aria-valuemax={46} aria-valuenow={Math.round(railWidth)} aria-valuetext={`Cột tiến độ ${Math.round(railWidth)}%`} title="Kéo để đổi kích thước · Nhấp đúp để đặt lại" onPointerDown={e=>{if(e.button!==0)return;e.preventDefault();e.currentTarget.focus({preventScroll:true});e.currentTarget.setPointerCapture(e.pointerId);dragPointer.current=e.pointerId;setDragging(true)}} onPointerMove={e=>{if(dragPointer.current===e.pointerId)resizeRail(e)}} onPointerUp={stopDrag} onPointerCancel={stopDrag} onLostPointerCapture={e=>{if(dragPointer.current===e.pointerId){dragPointer.current=null;setDragging(false)}}} onDoubleClick={()=>setRailWidth(defaultRail)} onKeyDown={e=>{let next:number|undefined;if(e.key==='ArrowLeft')next=railWidth+2;else if(e.key==='ArrowRight')next=railWidth-2;else if(e.key==='Home')next=27;else if(e.key==='End')next=46;else if(e.key==='Enter'||e.key==='Escape')next=defaultRail;if(next!==undefined){e.preventDefault();setRailWidth(clampRail(next))}}}><span aria-hidden="true"/></div>
+  <aside id={railId} className="nv-dossier-progress" aria-label="Tiến độ hồ sơ"><div className="nv-workbench-progress-tools"><Button variant="ghost" className="nv-workbench-reset" aria-label="Đặt lại độ rộng Workbench" title="Đặt lại tỷ lệ 66/34" onClick={()=>setRailWidth(defaultRail)}><Icon name="sidebar" size={16}/><span>Đặt lại</span></Button></div>{progress}</aside>
+ </div>;
 }
 /** Controlled, reusable stepper rail. Completion is supplied by the caller, not inferred from position. */
 export type ProgressStep={label:string;detail:string;complete:boolean;available:boolean};
@@ -121,9 +151,9 @@ export function ProgressStepper({steps,current,onSelect}:{steps:readonly Progres
    element.dataset.indicatorReady='true';
   };
   position();const observer=new ResizeObserver(position);observer.observe(element);
-  for(const node of element.querySelectorAll('li'))observer.observe(node);
+  for(const node of element.querySelectorAll('li, .nv-dossier-progress-link'))observer.observe(node);
   return()=>observer.disconnect();
- },[current,steps.length]);
+ },[current,steps]);
  return <>
   <div className="nv-progress-meter" role="progressbar" aria-label="Số bước hồ sơ đã hoàn tất" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={completed} aria-valuetext={`${completed} / ${steps.length} bước hoàn tất`}>
    <div className="nv-progress-meter-label"><span>Hoàn tất</span><strong>{completed}/{steps.length} bước</strong></div>

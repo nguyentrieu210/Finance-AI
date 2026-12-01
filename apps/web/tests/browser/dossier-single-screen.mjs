@@ -92,7 +92,7 @@ try{
   await expect(progress().locator('.nv-dossier-progress-steps')).toHaveAttribute('data-indicator-ready','true');
   await expect(page.locator('.nv-nv-summary:visible')).toHaveCount(0);
   await expect(progress().getByRole('button',{name:'Mở bước '+n+': '+labels[n-1],exact:true})).toHaveAttribute('aria-current','step');
-  if(page.viewportSize().width>=1000){const [main,rail]=await Promise.all([page.locator('.nv-dossier-primary').boundingBox(),progress().boundingBox()]);assert(main&&rail&&rail.x>=main.x+main.width+4,'progress must remain to the right of the central column');}
+  if(page.viewportSize().width>=1000){const [main,rail]=await Promise.all([page.locator('.nv-dossier-primary').boundingBox(),progress().boundingBox()]);assert(main&&rail&&rail.x>=main.x+main.width+4,'progress must remain to the right of the central column');assert(rail.width>=272&&rail.width/(main.width+rail.width)>=0.31,'progress rail should occupy approximately one third of the working area');const split=await page.locator('.nv-workbench-divider').boundingBox();assert(split&&Math.abs(main.height-rail.height)<2&&Math.abs(split.height-main.height)<2,'Full-height workbench should align all three panes');assert(Math.abs(main.y+main.height-(page.viewportSize().height-8))<4,'Workbench must reach the bottom of the viewport');}
 
   await expect(page.locator('.nv-accordion-toggle[aria-expanded="true"]:visible')).toHaveCount(1);
   await expect(stage(n).getByRole('button',{name:'Bước '+n+': '+labels[n-1],exact:true})).toHaveAttribute('aria-expanded','true');
@@ -188,7 +188,7 @@ try{
   return {width:panel.clientWidth,grid:panel.querySelector('.nv-intake-grid').getBoundingClientRect().height,requester:rect('requester'),department:rect('department'),date:rect('document_date'),purpose:rect('purpose'),amount:rect('requested'),currency:rect('currency'),method:rect('method'),supplementOpen:panel.querySelector('.nv-intake-disclosure').open};
  });
  assert.equal(compactGeometry.supplementOpen,false,'Optional information must be collapsed by default');
- if(compactGeometry.width>=720){
+ if(compactGeometry.width>=660){
   assert(Math.abs(compactGeometry.requester.y-compactGeometry.department.y)<2&&Math.abs(compactGeometry.requester.y-compactGeometry.date.y)<2,'Name, department and date must share one compact desktop row');
   assert(Math.abs(compactGeometry.amount.y-compactGeometry.currency.y)<2&&Math.abs(compactGeometry.amount.y-compactGeometry.method.y)<2,'Amount, currency and method must share one row');
   assert(compactGeometry.currency.width<compactGeometry.amount.width,'Short currency field should not consume half the form');
@@ -203,6 +203,19 @@ try{
  await page.getByLabel('Hình thức thanh toán').selectOption('Chuyển khoản');
  await page.getByLabel('Số tài khoản').fill('00123');
  const purposeNode=await page.getByLabel('Nội dung / lý do').elementHandle(),accountNode=await page.getByLabel('Số tài khoản').elementHandle();
+ const splitter=page.getByRole('separator',{name:'Điều chỉnh độ rộng cột tiến độ'});
+ await expect(splitter).toBeVisible();await expect(splitter).toHaveAttribute('aria-valuenow','34');
+ const initialRail=(await progress().boundingBox()).width;
+ const handle=await splitter.boundingBox();assert(handle);
+ await page.mouse.move(handle.x+handle.width/2,handle.y+Math.min(30,handle.height/2));
+ await page.mouse.down();await page.mouse.move(handle.x-75,handle.y+Math.min(30,handle.height/2),{steps:8});await page.mouse.up();
+ await expect.poll(async()=>(await progress().boundingBox()).width).toBeGreaterThan(initialRail+30);
+ assert(await purposeNode.evaluate(node=>node.isConnected&&node.value==='Chi phí thử nghiệm'),'dragging workbench must not remount or clear fields');
+ assert.equal(createAttempts.length,2,'resize must not issue a create request');
+ await splitter.focus();await page.keyboard.press('End');await expect(splitter).toHaveAttribute('aria-valuenow','46');
+ await page.getByRole('button',{name:'Đặt lại độ rộng Workbench'}).click();await expect(splitter).toHaveAttribute('aria-valuenow','34');
+ await expect.poll(async()=>Math.abs((await progress().boundingBox()).width-initialRail)).toBeLessThan(2);
+
  const beforeBack=await transitionSnapshot();let backNotice='';
  page.once('dialog',async dialog=>{backNotice=dialog.message();await dialog.dismiss()});
  await page.goBack();await page.waitForURL(originalUrl);
@@ -273,9 +286,10 @@ try{
  await expect(page.getByText('synthetic.pdf',{exact:true})).toBeVisible();
  await page.setViewportSize({width:390,height:844});
  await expect(progress()).toBeVisible();
+ await expect(page.locator('.nv-workbench-divider')).toBeHidden();
  const [mobileMain,mobileProgress]=await Promise.all([page.locator('.nv-dossier-primary').boundingBox(),progress().boundingBox()]);assert(mobileMain&&mobileProgress&&mobileProgress.y+mobileProgress.height<=mobileMain.y,'mobile progress must stack above the form');
- assert(await progress().locator('button').evaluateAll(nodes=>nodes.every(node=>node.getBoundingClientRect().height>=40)),'mobile progress controls must retain touch targets');
- assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2),'mobile page overflows');
+ assert(await progress().locator('button:visible').evaluateAll(nodes=>nodes.every(node=>node.getBoundingClientRect().height>=40)),'mobile progress controls must retain touch targets');
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2),{message:'mobile layout must settle without horizontal overflow'}).toBe(true);
  await expect(page.getByLabel('Đính kèm Đề nghị thanh toán của NCC',{exact:true})).toHaveCSS('opacity','0');
  assert(await page.locator('.nv-nv-checklist tbody tr').evaluateAll(rows=>rows.every(row=>{
   const box=row.getBoundingClientRect();
