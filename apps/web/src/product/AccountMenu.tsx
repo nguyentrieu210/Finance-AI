@@ -5,7 +5,7 @@ type Props={email:string;name?:string};
 export function AccountMenu({email,name}:Props){
  const [open,setOpen]=useState(false),[avatar,setAvatar]=useState<string|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const menu=useRef<HTMLDivElement>(null),input=useRef<HTMLInputElement>(null),profile=useRef<HTMLDialogElement>(null);const [profileOpen,setProfileOpen]=useState(false);
- const [details,setDetails]=useState<{name:string;email:string}|null>(null);const [profileFailed,setProfileFailed]=useState(false);const [action,setAction]=useState<'profile'|'password'|null>(null);const actionDialog=useRef<HTMLDialogElement>(null);
+ const [details,setDetails]=useState<{name:string;email:string;account_action_mode?:"external"}|null>(null);const [profileFailed,setProfileFailed]=useState(false);const [action,setAction]=useState<'profile'|'password'|null>(null);const actionDialog=useRef<HTMLDialogElement>(null);
  const refresh=()=>fetch('/profile-api/me',{cache:'no-store'}).then(async r=>{if(!r.ok)throw Error('profile');setDetails(await r.json());setProfileFailed(false)}).catch(()=>setProfileFailed(true));
  useEffect(()=>{void refresh()},[email]);
  const display=details?.name?.trim()||(name&&!name.includes('@')&&name!==email.split('@')[0]?name.trim():'')||(details?'Chưa cập nhật họ tên':profileFailed?'Không tải được họ tên':'Đang tải họ tên…');const actualEmail=details?.email||email;
@@ -21,7 +21,7 @@ export function AccountMenu({email,name}:Props){
  }
  useEffect(()=>{const d=profile.current;if(profileOpen&&d&&!d.open)d.showModal();return()=>{if(d?.open)d.close()}},[profileOpen]);
  useEffect(()=>{const d=actionDialog.current;if(action&&d&&!d.open)d.showModal();return()=>{if(d?.open)d.close()}},[action]);
- function beginAction(kind:'profile'|'password'){setOpen(false);setProfileOpen(false);setAction(kind)}
+ function beginAction(kind:'profile'|'password'){setOpen(false);setProfileOpen(false);if(details?.account_action_mode==='external'){window.location.assign(kind==='password'?'/profile-api/actions/password':'/profile-api/actions/profile');return}setAction(kind)}
  function actionLoaded(e:React.SyntheticEvent<HTMLIFrameElement>){try{const w=e.currentTarget.contentWindow;if(w?.location.origin===window.location.origin&&w.location.pathname==='/profile-api/actions/complete'&&w.document.body?.dataset.nvActionReturn==='1'){setAction(null);void refresh();window.dispatchEvent(new Event('focus'))}}catch{}}
  function picture(cls:string){return <span className={cls}>{avatar?<img src={avatar} alt="" onError={e=>{const failed=e.currentTarget.src;setAvatar(current=>{if(current!==failed)return current;URL.revokeObjectURL(failed);return null})}}/>:initials}</span>}
  return <div className="nv-account-menu" ref={menu}>

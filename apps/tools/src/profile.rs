@@ -24,6 +24,40 @@ pub struct Config {
     root: PathBuf,
     client: reqwest::Client,
     decode: Arc<tokio::sync::Semaphore>,
+    kanidm: Option<KanidmProfile>,
+}
+#[derive(Clone)]
+struct KanidmProfile {
+    origin: String,
+    userinfo: String,
+}
+impl KanidmProfile {
+    fn from_issuer(issuer: &str, client: &str) -> Checked<Self> {
+        let url = reqwest::Url::parse(issuer).map_err(|_| "invalid Kanidm issuer")?;
+        if url.scheme() != "https"
+            || url.host_str().is_none()
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+            || client.is_empty()
+            || url.path() != format!("/oauth2/openid/{client}")
+        {
+            return Err("invalid Kanidm issuer");
+        }
+        Ok(Self {
+            origin: url.origin().ascii_serialization(),
+            userinfo: format!("{issuer}/userinfo"),
+        })
+    }
+    fn action_url(&self, action: &str) -> Checked<String> {
+        let path = match action {
+            "UPDATE_PROFILE" => "/ui/profile",
+            "UPDATE_PASSWORD" => "/ui/update_credentials",
+            _ => return Err("unknown account action"),
+        };
+        Ok(format!("{}{path}", self.origin))
+    }
 }
 impl Config {
     pub fn new(root: PathBuf) -> Checked<Self> {
@@ -52,6 +86,7 @@ impl Config {
             root,
             client,
             decode: Arc::new(tokio::sync::Semaphore::new(4)),
+            kanidm: None,
         })
     }
     fn request(&self, url: &str, cookies: &str) -> reqwest::RequestBuilder {
@@ -105,11 +140,16 @@ impl Config {
         let mut bearer = b"Bearer ".to_vec();
         bearer.extend_from_slice(token.as_bytes());
         let bearer = HeaderValue::from_bytes(&bearer).map_err(|_| "invalid token header")?;
-        let r = self
-            .request(
+        let request = if let Some(provider) = &self.kanidm {
+            // Never forward the application session cookie or proxy host to the external IdP.
+            self.client.get(&provider.userinfo)
+        } else {
+            self.request(
                 "http://127.0.0.1:18080/realms/namviet/protocol/openid-connect/userinfo",
                 "",
             )
+        };
+        let r = request
             .header(header::AUTHORIZATION, bearer)
             .header(header::ACCEPT, "application/json")
             .send()
@@ -134,9 +174,16 @@ impl Config {
                 .trim()
                 .into();
         }
-        Ok(json!({"name":name,"email":d["email"].as_str().unwrap_or("")}))
+        let mut profile = json!({"name":name,"email":d["email"].as_str().unwrap_or("")});
+        if self.kanidm.is_some() {
+            profile["account_action_mode"] = json!("external");
+        }
+        Ok(profile)
     }
     async fn action(&self, cookie: &str, action: &str) -> Checked<(String, Vec<HeaderValue>)> {
+        if let Some(provider) = &self.kanidm {
+            return Ok((provider.action_url(action)?, vec![]));
+        }
         let r = self
             .request(
                 "http://127.0.0.1:18191/auth/start?rd=%2Fprofile-api%2Factions%2Fcomplete",
@@ -426,11 +473,18 @@ pub fn router(s: Config) -> Router {
     Router::new().fallback(handle).with_state(s)
 }
 pub async fn serve() -> Checked<()> {
-    let s = Config::new(
+    let mut s = Config::new(
         std::env::var_os("NV_PROFILE_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| "/var/lib/namviet-profile".into()),
     )?;
+    if let Some(issuer) = std::env::var_os("NV_KANIDM_ISSUER") {
+        let issuer = issuer
+            .into_string()
+            .map_err(|_| "invalid issuer encoding")?;
+        let client = std::env::var("NV_KANIDM_CLIENT_ID").map_err(|_| "Kanidm client required")?;
+        s.kanidm = Some(KanidmProfile::from_issuer(&issuer, &client)?);
+    }
     let listener = tokio::net::TcpListener::bind("127.0.0.1:18192")
         .await
         .map_err(|_| "profile bind")?;
@@ -596,6 +650,35 @@ mod tests {
             ("prompt", "none"),
         ]);
         u.into()
+    }
+    #[test]
+    fn kanidm_account_management_is_fixed_to_trusted_origin() {
+        let provider = KanidmProfile::from_issuer(
+            "https://identity.invalid/oauth2/openid/finance-web",
+            "finance-web",
+        )
+        .unwrap();
+        assert_eq!(
+            provider.userinfo,
+            "https://identity.invalid/oauth2/openid/finance-web/userinfo"
+        );
+        assert_eq!(
+            provider.action_url("UPDATE_PROFILE").unwrap(),
+            "https://identity.invalid/ui/profile"
+        );
+        assert_eq!(
+            provider.action_url("UPDATE_PASSWORD").unwrap(),
+            "https://identity.invalid/ui/update_credentials"
+        );
+        assert!(provider.action_url("unknown").is_err());
+        for invalid in [
+            "http://identity.invalid/oauth2/openid/finance-web",
+            "https://identity.invalid/oauth2/openid/other",
+            "https://identity.invalid/oauth2/openid/finance-web?redirect=evil",
+            "https://user@identity.invalid/oauth2/openid/finance-web",
+        ] {
+            assert!(KanidmProfile::from_issuer(invalid, "finance-web").is_err());
+        }
     }
     #[test]
     fn pkce_origin_endpoint_and_parameter_guards() {
