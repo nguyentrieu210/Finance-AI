@@ -34,3 +34,15 @@ export function BusinessChoice({title,description,icon,selected,disabled,unavail
 }
 export function SummaryHeading({children}:{children:ReactNode}){return <h2 className="nv-summary-heading"><Icon name="file" size={19}/>{children}</h2>}
 export function SummaryItem({children,icon='file'}:{children:ReactNode;icon?:IconName}){return <div className="nv-summary-item"><Icon name={icon} size={17}/><span>{children}</span></div>}
+
+/** Keep the same progress region beside every wizard step. */
+export function WizardColumns({children,progress}:{children:ReactNode;progress:ReactNode}){
+ return <div className="nv-dossier-columns"><div className="nv-dossier-primary">{children}</div><aside className="nv-dossier-progress" aria-label="Tiến độ hồ sơ">{progress}</aside></div>;
+}
+export function BusinessCategory({title,icon,expanded,disabled,onToggle,children}:{title:string;icon:IconName;expanded:boolean;disabled:boolean;onToggle:()=>void;children:ReactNode}){
+ const id=useId(),heading='business-category-'+id,body=heading+'-body';
+ return <section className={cx('nv-business-category',expanded&&'nv-business-category-open')}>
+ <h3><button id={heading} type="button" className="nv-business-category-toggle" aria-label={title} aria-expanded={expanded} aria-controls={body} disabled={disabled} onClick={onToggle}><Icon name={icon}/><strong>{title}</strong><Icon name="arrowRight" className={expanded?'rotate-90':undefined}/></button></h3>
+ <div id={body} role="region" aria-labelledby={heading} hidden={!expanded} className="nv-business-category-body">{children}</div>
+ </section>;
+}

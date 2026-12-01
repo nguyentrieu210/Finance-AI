@@ -8,7 +8,9 @@ import {chromium,expect} from '@playwright/test';
 const dist=resolve('dist'),server=createServer(async(req,res)=>{
  try{const pathname=new URL(req.url,'http://localhost').pathname,p=extname(pathname)?resolve(dist,'.'+pathname):resolve(dist,'index.html');if(!p.startsWith(dist))throw Error('path');const b=await readFile(p);res.setHeader('Content-Type',({'.js':'text/javascript','.css':'text/css','.html':'text/html','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp'}[extname(p)]??'application/octet-stream'));res.end(b)}catch{res.writeHead(404);res.end()}
 });
-await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
+const targetOrigin=process.env.FINANCE_TEST_ORIGIN;
+if(targetOrigin)assert.match(targetOrigin,/^http:\/\/127\.0\.0\.1:\d+$/,'UI probes may only target a loopback dev server');
+if(!targetOrigin)await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin=targetOrigin??'http://127.0.0.1:'+server.address().port;
 const browser=await chromium.launch({headless:true,...(process.env.FINANCE_WORKSPACE_CHROMIUM?{executablePath:process.env.FINANCE_WORKSPACE_CHROMIUM}:{})});
 const company='00000000-0000-0000-0000-00000000000a',id='00000000-0000-0000-0000-0000000000ab';
 const d={id,company_id:company,kind:'PAYMENT',status:'DRAFT',code:'SYNTHETIC-001',revision:1,version:1,updated_at:new Date().toISOString()};
@@ -53,7 +55,14 @@ try{
  await page.goto(origin+'/dossiers/new');
  const labels=['Chọn nghiệp vụ','Nhập thông tin','Tải chứng từ','Kiểm tra & hoàn tất'];
  const stage=(n)=>page.locator('.nv-accordion-step[data-wizard-step="'+n+'"]');
+ const progress=()=>page.getByRole('complementary',{name:'Tiến độ hồ sơ',exact:true});
  const step=async(n)=>{
+  await expect(progress()).toBeVisible();await expect(progress()).toHaveCount(1);
+  await expect(page.getByRole('heading',{name:'Tiến độ hồ sơ',exact:true})).toHaveCount(1);
+  await expect(page.locator('.nv-nv-summary:visible')).toHaveCount(0);
+  await expect(progress().getByRole('button',{name:'Mở bước '+n+': '+labels[n-1],exact:true})).toHaveAttribute('aria-current','step');
+  if(page.viewportSize().width>=1000){const [main,rail]=await Promise.all([page.locator('.nv-dossier-primary').boundingBox(),progress().boundingBox()]);assert(main&&rail&&rail.x>=main.x+main.width+4,'progress must remain to the right of the central column');}
+
   await expect(page.locator('.nv-accordion-toggle[aria-expanded="true"]:visible')).toHaveCount(1);
   await expect(stage(n).getByRole('button',{name:'Bước '+n+': '+labels[n-1],exact:true})).toHaveAttribute('aria-expanded','true');
   await expect(page.locator('.nv-accordion-content:visible')).toHaveCount(1);
@@ -62,8 +71,23 @@ try{
  };
  await step(1);
  await expect(page.getByRole('button',{name:'Tiếp tục lập hồ sơ'})).toBeDisabled();
+ await expect(page.locator('.nv-business-category-toggle')).toHaveText(['Tạm ứng','Quyết toán','Thanh toán']);
+ await expect(page.locator('.nv-business-category-toggle[aria-expanded="true"]')).toHaveCount(0);
+ for(const title of ['Tạm ứng','Quyết toán']){
+  await page.getByRole('button',{name:title,exact:true}).click();
+  await expect(page.getByRole('region',{name:title,exact:true})).toBeVisible();
+  await expect(page.locator('.nv-business-category-toggle[aria-expanded="true"]')).toHaveCount(1);
+  assert.equal(createAttempts.length,0,'opening a top-level category must not create a dossier');
+ }
+ await page.getByRole('button',{name:'Thanh toán',exact:true}).focus();await page.keyboard.press('Enter');
+ await expect(page.getByRole('region',{name:'Thanh toán',exact:true})).toBeVisible();
+ assert.equal(createAttempts.length,0);
+ await expect(progress().locator('[data-progress-step="1"]')).toHaveAttribute('data-complete','false');
+ await expect(progress().getByRole('button',{name:'Mở bước 2: Nhập thông tin',exact:true})).toBeDisabled();
  await page.getByRole('region',{name:'Thanh toán nhà cung cấp trong nước',exact:true}).getByRole('button',{name:/^Thanh toán trước khi giao hàng /}).click();
- await expect(page.getByText('Hồ sơ đã chọn',{exact:true})).toBeVisible();
+ await expect(progress().getByText('Trong nước – Thanh toán trước khi giao hàng',{exact:true})).toBeVisible();
+ await expect(progress().getByText('Chưa xác nhận kết quả tạo',{exact:true})).toBeVisible();
+ await expect(page.locator('.nv-business-category-toggle:enabled')).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Thử lại',exact:true})).toBeInViewport();
  await expect(page.getByRole('button',{name:'Bước 2: Nhập thông tin',exact:true})).toHaveCount(0);
  await page.screenshot({path:'wizard-step-1.png',fullPage:true});
@@ -99,12 +123,12 @@ try{
  await expect(stage(2).locator('.nv-accordion-summary')).toContainText('12000 VND');
  await expect(stage(3).locator('.nv-accordion-toggle')).toBeFocused();
  await expect(page.getByText('Danh sách chứng từ kèm theo',{exact:true})).toBeVisible();
- await expect(page.getByText('✓ 0 / 5 mục bắt buộc đã bổ sung',{exact:true})).toBeVisible();
+ await expect(progress().getByRole('navigation').getByText('0 / 5 mục bắt buộc đã bổ sung',{exact:true})).toBeVisible();
  await expect(page.getByRole('row',{name:'Đề nghị thanh toán của NCC',exact:true}).getByText('Thiếu – cần bổ sung',{exact:true})).toBeVisible();
  await expect(page.getByRole('row',{name:'Tài liệu giải trình bổ sung',exact:true}).getByText('Chưa bổ sung (tùy chọn)',{exact:true})).toBeVisible();
  await page.getByLabel('Đính kèm Đề nghị thanh toán của NCC',{exact:true}).setInputFiles({name:'synthetic.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\nsynthetic test\n%%EOF')});
  await expect(page.getByText('synthetic.pdf',{exact:true})).toBeVisible({timeout:20000});
- await expect(page.getByText('✓ 1 / 5 mục bắt buộc đã bổ sung',{exact:true})).toBeVisible();
+ await expect(progress().getByRole('navigation').getByText('1 / 5 mục bắt buộc đã bổ sung',{exact:true})).toBeVisible();
  await page.screenshot({path:'wizard-step-3.png',fullPage:true});
  await page.getByRole('button',{name:'Tiếp tục kiểm tra'}).click();
  await step(4);
@@ -112,7 +136,9 @@ try{
  await expect(page.locator('.nv-review-fields dd').getByText('Chi phí thử nghiệm',{exact:true})).toBeVisible();
  await expect(page.getByText(/Hồ sơ đã lưu để tiếp tục chuẩn bị/)).toBeVisible();
  await expect(page.getByRole('button',{name:'Gửi duyệt',exact:true})).toHaveCount(0);
- await expect(page.getByText('Còn 4 mục cần hoàn thiện.',{exact:true})).toBeVisible();
+ await expect(progress().getByText('Còn 4 mục cần hoàn thiện',{exact:true})).toBeVisible();
+ await expect(progress().locator('[data-progress-step="3"]')).toHaveAttribute('data-complete','false');
+ await expect(progress().locator('[data-progress-step="4"]')).toHaveAttribute('data-complete','false');
  await page.screenshot({path:'wizard-step-4.png',fullPage:true});
  await page.getByRole('button',{name:'Quay lại',exact:true}).click();
  await step(3);
@@ -129,6 +155,9 @@ try{
  await step(3);
  await expect(page.getByText('synthetic.pdf',{exact:true})).toBeVisible();
  await page.setViewportSize({width:390,height:844});
+ await expect(progress()).toBeVisible();
+ const [mobileMain,mobileProgress]=await Promise.all([page.locator('.nv-dossier-primary').boundingBox(),progress().boundingBox()]);assert(mobileMain&&mobileProgress&&mobileProgress.y+mobileProgress.height<=mobileMain.y,'mobile progress must stack above the form');
+ assert(await progress().locator('button').evaluateAll(nodes=>nodes.every(node=>node.getBoundingClientRect().height>=40)),'mobile progress controls must retain touch targets');
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2),'mobile page overflows');
  await expect(page.getByLabel('Đính kèm Đề nghị thanh toán của NCC',{exact:true})).toHaveCSS('opacity','0');
  assert(await page.locator('.nv-nv-checklist tbody tr').evaluateAll(rows=>rows.every(row=>{
@@ -137,5 +166,5 @@ try{
  })),'mobile document controls overflow their card');
  await page.screenshot({path:'wizard-mobile.png',fullPage:true});
  assert.deepEqual(errors,[]);
- console.log('PASS: Chromium synthetic accordion: sequential reveal, one expanded step, collapsed summaries, keyboard return, failed-create retry, preserved unsaved/saved data and attachments, no duplicate dossier, mobile no viewport overflow');
-}finally{await context.close();await browser.close();await new Promise(r=>server.close(r))}
+ console.log('PASS: Chromium synthetic three-category flow and persistent progress columns: sequential reveal, one expanded step, collapsed summaries, keyboard return, failed-create retry, preserved unsaved/saved data and attachments, no duplicate dossier, mobile no viewport overflow');
+}finally{await context.close();await browser.close();if(server.listening)await new Promise(r=>server.close(r))}

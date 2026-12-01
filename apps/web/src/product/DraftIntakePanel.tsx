@@ -41,14 +41,16 @@ export function DraftIntakePanel({dossier,reference,onReference,onMode,onNext,di
   return data;
  }
  function applyValues(data:DraftData){setValues(data.values);setRows(data.rows);setCase(data.case_code);setEditCase(false);onReference(data.case_code)}
- async function load(){
-  if(inFlight.current||pending.current||dirty&&!window.confirm('Tải lại sẽ thay thông tin chưa lưu bằng bản đã lưu. Bạn có muốn tải lại?'))return;
+ async function load(interactive=true){
+  if(inFlight.current||pending.current||dirty&&(!interactive||!window.confirm('Tải lại sẽ thay thông tin chưa lưu bằng bản đã lưu. Bạn có muốn tải lại?')))return;
   inFlight.current=true;setBusy(true);setError('');setNotice('');setLoaded(false);setSavedDoc(undefined);
   const c=new AbortController();abort.current=c;
   try{
    const pin=await sessionApi<unknown>(base+'/revision-form',{signal:c.signal});
+   if(c.signal.aborted||abort.current!==c)return;
    if(pin.data!==null){setOfficial(true);setLoaded(true);onMode('official');return}
    setOfficial(false);onMode('draft');const list=await docs(c.signal);
+   if(c.signal.aborted||abort.current!==c)return;
    const candidates=list.filter(d=>d.kind===intakeDocumentKind&&d.revision===dossier.revision&&String(d.state)!=='SUPERSEDED'&&intakeFileVersion(d.file_name)?.revision===dossier.revision).sort((a,b)=>intakeFileVersion(b.file_name)!.version-intakeFileVersion(a.file_name)!.version);
    const latest=candidates[0];
    setPreviousSaved(candidates.find(d=>d.id!==latest?.id&&['CLEAN','EXTRACTED'].includes(d.state)));setFailedDoc(undefined);
@@ -59,25 +61,26 @@ export function DraftIntakePanel({dossier,reference,onReference,onMode,onNext,di
     setLoaded(true);return;
    }
    if(latest&&['CLEAN','EXTRACTED'].includes(latest.state)){
-    const data=await readSaved(latest,c.signal);if(c.signal.aborted)return;
+    const data=await readSaved(latest,c.signal);if(c.signal.aborted||abort.current!==c)return;
     applyValues(data);setSavedDoc(latest);setDirty(false);lastAttempt.current=undefined;setNotice('Đã lưu thông tin.');
    }
    setLoaded(true);
-  }catch(e){if(!c.signal.aborted){setError(message(e));onMode('error')}}
-  finally{inFlight.current=false;if(!c.signal.aborted)setBusy(false)}
+  }catch(e){if(!c.signal.aborted&&abort.current===c){setError(message(e));onMode('error')}}
+  finally{if(abort.current===c){abort.current=undefined;inFlight.current=false;if(!c.signal.aborted)setBusy(false)}}
  }
  async function restorePrevious(){
   if(!previousSaved||inFlight.current||pending.current||dirty&&!window.confirm('Dùng bản lưu trước sẽ thay nội dung đang nhập. Bạn có muốn tiếp tục?'))return;
   inFlight.current=true;setBusy(true);setError('');const c=new AbortController();abort.current=c;
   try{
-   const data=await readSaved(previousSaved,c.signal);if(c.signal.aborted)return;
+   const data=await readSaved(previousSaved,c.signal);if(c.signal.aborted||abort.current!==c)return;
    applyValues(data);setSavedDoc(undefined);setPendingDoc(undefined);setFailedDoc(undefined);setPreviousSaved(undefined);lastAttempt.current=undefined;setLoaded(true);setDirty(true);onMode('draft');
    setNotice('Đã đưa bản lưu trước vào biểu mẫu. Kiểm tra và bấm Lưu để tạo lần lưu mới.');
-  }catch(e){if(!c.signal.aborted)setError(message(e))}
-  finally{inFlight.current=false;if(!c.signal.aborted)setBusy(false)}
+  }catch(e){if(!c.signal.aborted&&abort.current===c)setError(message(e))}
+  finally{if(abort.current===c){abort.current=undefined;inFlight.current=false;if(!c.signal.aborted)setBusy(false)}}
  }
- useEffect(()=>{void load();return()=>abort.current?.abort()},[dossier.id,dossier.revision]);
- useEffect(()=>{if(!pendingDoc||pendingDoc.state==='PENDING_UPLOAD'||busy||pending.current)return;const timer=window.setTimeout(()=>void load(),3000);return()=>clearTimeout(timer)},[pendingDoc,busy]);
+ // Release only the cancelled read; StrictMode/Fast Refresh must be able to start its replacement.
+ useEffect(()=>{void load(false);return()=>{const c=abort.current;if(c){c.abort();if(abort.current===c){abort.current=undefined;inFlight.current=false;setBusy(false)}}}},[dossier.id,dossier.revision]);
+ useEffect(()=>{if(!pendingDoc||pendingDoc.state==='PENDING_UPLOAD'||busy||pending.current)return;const timer=window.setTimeout(()=>void load(false),3000);return()=>clearTimeout(timer)},[pendingDoc,busy]);
  useEffect(()=>{onBusy?.(busy||!!pending.current);return()=>onBusy?.(false)},[busy,onBusy]);
  useEffect(()=>{onData?.({values,rows})},[values,rows,onData]);
  useEffect(()=>{onSavedState?.(loaded&&!!savedDoc&&!dirty&&!pendingDoc&&!pending.current&&!failedDoc&&!error)},[loaded,savedDoc,dirty,pendingDoc,failedDoc,error,onSavedState]);
@@ -102,11 +105,13 @@ export function DraftIntakePanel({dossier,reference,onReference,onMode,onNext,di
   inFlight.current=true;setBusy(true);setError('');let resume=false;const c=new AbortController();abort.current=c;
   try{
    const fresh=await sessionApi<D>(base,{signal:c.signal});
+   if(c.signal.aborted||abort.current!==c)return;
    if(!fresh.version||fresh.data.status!=='DRAFT'||fresh.data.revision!==p.data.revision||fresh.data.kind!==p.data.kind)throw Error('Hồ sơ đã đổi trạng thái hoặc phiên bản. Thông tin lần lưu vẫn được giữ để kiểm tra.');
    const list=await docs(c.signal),document=list.find(d=>d.id===p.intent?.document_id);
+   if(c.signal.aborted||abort.current!==c)return;
    if(!document||document.kind!==intakeDocumentKind||document.revision!==p.data.revision||document.sha256!==p.sha||document.file_name!==intakeFilename(p.data.revision,p.data.version))throw Error('Chứng từ của lần lưu đã thay đổi. Chưa thể tự động tiếp tục.');
    if(['CLEAN','EXTRACTED'].includes(document.state)){
-    const data=await readSaved(document,c.signal);if(c.signal.aborted)return;
+    const data=await readSaved(document,c.signal);if(c.signal.aborted||abort.current!==c)return;
     applyValues(data);pending.current=undefined;lastAttempt.current=undefined;setPendingDoc(undefined);setSavedDoc(document);setFailedDoc(undefined);setDirty(false);setRecovery(false);setLoaded(true);setNotice('Đã xác nhận thông tin được lưu.');onNext(data.case_code);
    }else if(['QUARANTINED','PROCESSING'].includes(document.state)){
     pending.current=undefined;lastAttempt.current=p.data;setPendingDoc(document);setSavedDoc(undefined);setDirty(false);setRecovery(false);setNotice('Thông tin đã được tiếp nhận và đang kiểm tra an toàn.');onNext(p.data.case_code);
@@ -116,9 +121,9 @@ export function DraftIntakePanel({dossier,reference,onReference,onMode,onNext,di
     pending.current=undefined;lastAttempt.current=p.data;setPendingDoc(undefined);setSavedDoc(undefined);setFailedDoc(document);setPreviousSaved(list.filter(d=>d.id!==document.id&&d.kind===intakeDocumentKind&&d.revision===p.data.revision&&['CLEAN','EXTRACTED'].includes(d.state)&&intakeFileVersion(d.file_name)?.revision===p.data.revision).sort((a,b)=>intakeFileVersion(b.file_name)!.version-intakeFileVersion(a.file_name)!.version)[0]);setDirty(true);setRecovery(false);
     setError('Lần lưu chưa đạt kiểm tra. Thông tin vẫn được giữ; kiểm tra nội dung rồi lưu lại.');
    }else throw Error('Lần lưu này không còn ở trạng thái có thể tiếp tục. Thông tin đang nhập vẫn được giữ.');
-  }catch(e){if(!c.signal.aborted)setError(message(e))}
-  finally{inFlight.current=false;if(!c.signal.aborted)setBusy(false)}
-  if(resume)void save();
+  }catch(e){if(!c.signal.aborted&&abort.current===c)setError(message(e))}
+  finally{if(abort.current===c){abort.current=undefined;inFlight.current=false;if(!c.signal.aborted)setBusy(false)}}
+  if(resume&&!c.signal.aborted)void save();
  }
  async function save(){
   if(inFlight.current||disabled||!loaded||pendingDoc||dossier.status!=='DRAFT'||import.meta.env.VITE_DEV_READONLY==='true')return;

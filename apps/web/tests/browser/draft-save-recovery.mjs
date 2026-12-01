@@ -10,8 +10,10 @@ import {makeIntakeWorkbook,intakeMime,intakeFilename,intakeDocumentKind} from '.
 const dist=resolve('dist'),server=createServer(async(req,res)=>{
  try{const u=new URL(req.url,'http://localhost'),p=extname(u.pathname)?resolve(dist,'.'+u.pathname):resolve(dist,'index.html');if(!p.startsWith(dist))throw Error('path');res.setHeader('Content-Type',({'.js':'text/javascript','.css':'text/css','.html':'text/html','.png':'image/png','.ico':'image/x-icon'}[extname(p)]??'application/octet-stream'));res.end(await readFile(p))}catch{res.writeHead(404);res.end()}
 });
-await new Promise(r=>server.listen(0,'127.0.0.1',r));
-const origin='http://127.0.0.1:'+server.address().port;
+const targetOrigin=process.env.FINANCE_TEST_ORIGIN;
+if(targetOrigin)assert.match(targetOrigin,/^http:\/\/127\.0\.0\.1:\d+$/,'UI probes may only target a loopback dev server');
+if(!targetOrigin)await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const origin=targetOrigin??'http://127.0.0.1:'+server.address().port;
 const browser=await chromium.launch({headless:true,...(process.env.FINANCE_WORKSPACE_CHROMIUM?{executablePath:process.env.FINANCE_WORKSPACE_CHROMIUM}:{})});
 const id='00000000-0000-0000-0000-0000000000ab',company='00000000-0000-0000-0000-00000000000a',reference='NV-I.1.1.A';
 const hash=b=>createHash('sha256').update(b).digest('hex');
@@ -117,4 +119,4 @@ async function scenario(mode){
  }finally{await context.close()}
 }
 try{for(const mode of ['expired','conflict','unknown','failed','corrupt'])await scenario(mode)}
-finally{await browser.close();await new Promise(r=>server.close(r))}
+finally{await browser.close();if(server.listening)await new Promise(r=>server.close(r))}

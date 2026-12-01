@@ -12,6 +12,7 @@ type Values=Record<string,unknown>;
 type SaveBody={revision_id:string;schema_hash:string;values:Values};
 type SaveAttempt={key:string;version:number;body:SaveBody};
 type Saved={id:string;revision_id:string;dossier_version:number;schema_hash:string;values_hash:string;values_json:Values};
+type FormRequest={controller:AbortController;kind:'read'|'mutation'};
 
 function visibleFields(fields:Field[],values:Values):Set<string>{
  const visible=new Set<string>();
@@ -30,7 +31,7 @@ export function RevisionForm({dossierId,token,session,version,onSaved,onState,co
  const [report,setReport]=useState<Report|null>(null);
  const [busy,setBusy]=useState(false);
  const [message,setMessage]=useState('');
- const request=useRef<AbortController|null>(null);
+ const request=useRef<FormRequest|null>(null);
  const pending=useRef<SaveAttempt|null>(null);
  const [loadedVersion,setLoadedVersion]=useState(version);
  const reloadAttempt=useRef<number|undefined>(undefined);
@@ -42,27 +43,34 @@ export function RevisionForm({dossierId,token,session,version,onSaved,onState,co
  const path=(session?'/v1/dossiers/':'/__diagnostics/dossiers/')+encodeURIComponent(dossierId)+'/revision-form';
  const authHeaders:Record<string,string>=session?{}:token?{Authorization:'Bearer '+token}:{};
  const credentials:RequestCredentials=session?'same-origin':'omit';
- useEffect(()=>{if(session)load();return()=>request.current?.abort()},[]);
- async function run<T>(url:string,receive:(data:T)=>void|Promise<void>,body?:unknown,extra:Record<string,string>={}){
-  if(request.current&&!request.current.signal.aborted||busy||(!session&&!token))return;
-  const c=new AbortController();request.current?.abort();request.current=c;setBusy(true);setMessage('');
+ // Fast Refresh replays effects with busy state preserved; leave validation/save requests running.
+ useEffect(()=>{if(session)load();return()=>{const current=request.current;if(current?.kind==='read')current.controller.abort()}},[]);
+ async function run<T>(url:string,receive:(data:T,signal:AbortSignal)=>void|Promise<void>,body?:unknown,extra:Record<string,string>={}){
+  const current=request.current;
+  const resumeRead=body===undefined&&current?.kind==='read'&&current.controller.signal.aborted;
+  if((current&&!resumeRead)||(busy&&!resumeRead)||(!session&&!token))return;
+  const c=new AbortController(),operation:FormRequest={controller:c,kind:body===undefined?'read':'mutation'};
+  request.current=operation;setBusy(true);setMessage('');
   try{
    const res=await fetch(url,{method:body?'POST':'GET',headers:{...authHeaders,...(body?{'Content-Type':'application/json'}:{}),...extra},
     body:body?JSON.stringify(body):undefined,credentials,cache:'no-store',redirect:'error',signal:c.signal});
+   if(c.signal.aborted||request.current!==operation)return;
    if(!res.ok){if(extra['Idempotency-Key']&&res.status<500&&res.status!==429){pending.current=null;setUncertain(false);setReport(null)}throw new Error(res.status===409?'Hồ sơ hoặc quy định đã thay đổi. Thông tin bạn nhập vẫn được giữ; tải lại sau khi kiểm tra thay đổi.':new ApiError(res.status).message);}
-   const data=await res.json() as T;if(!c.signal.aborted)await receive(data);
-  }catch(e){if(!c.signal.aborted)setMessage(e instanceof Error?e.message:'Không tải được biểu mẫu.');}
-  finally{if(request.current===c)request.current=null;if(!c.signal.aborted)setBusy(false);}
+   const data=await res.json() as T;if(!c.signal.aborted&&request.current===operation)await receive(data,c.signal);
+  }catch(e){if(!c.signal.aborted&&request.current===operation)setMessage(e instanceof Error?e.message:'Không tải được biểu mẫu.');}
+  // Keep an aborted read identifiable until effect replay replaces it; stale completions never unlock a newer request.
+  finally{if(request.current===operation&&!c.signal.aborted){request.current=null;setBusy(false);}}
  }
- function load(){
-  if(busy||uncertain||dirty&&!window.confirm('Tải lại sẽ thay các thông tin chưa lưu bằng bản đã lưu. Bạn có muốn tải lại?'))return;
-  void run<Pin|null>(path,async data=>{
+ function load(manual=false){
+  const resumeRead=request.current?.kind==='read'&&request.current.controller.signal.aborted;
+  if((busy&&!resumeRead)||uncertain||(dirty&&!resumeRead&&(!manual||!window.confirm('Tải lại sẽ thay các thông tin chưa lưu bằng bản đã lưu. Bạn có muốn tải lại?'))))return;
+  void run<Pin|null>(path,async (data,signal)=>{
    if(data&&!Array.isArray(data.schema.fields))throw new Error('Schema không hợp lệ.');
    if(data){
-    const response=await fetch(path+'/values/'+encodeURIComponent(data.revision_id),{headers:authHeaders,credentials,cache:'no-store',redirect:'error',signal:request.current?.signal});
+    const response=await fetch(path+'/values/'+encodeURIComponent(data.revision_id),{headers:authHeaders,credentials,cache:'no-store',redirect:'error',signal});
     if(!response.ok)throw new Error('Không tải được giá trị đã lưu.');
     const prior=await response.json() as Saved|null;
-    if(request.current?.signal.aborted)return;
+    if(signal.aborted)return;
     if(prior&&(prior.revision_id!==data.revision_id||prior.schema_hash!==data.schema_hash||prior.dossier_version>version))throw new Error('Hồ sơ đã thay đổi. Tải lại chi tiết để cập nhật.');
     setSaved(prior);setValues(prior?.values_json??{});
    }
@@ -109,12 +117,12 @@ export function RevisionForm({dossierId,token,session,version,onSaved,onState,co
   if(uncertain){save();return;}
   if(versionChanged)return;
   const body:SaveBody={revision_id:pin.revision_id,schema_hash:pin.schema_hash,values:structuredClone(values)};
-  void run<Report>(path+'/validate',async checked=>{
+  void run<Report>(path+'/validate',async (checked,signal)=>{
    if(checked.revision_id!==pin.revision_id||checked.schema_hash!==pin.schema_hash||checked.preview_only!==true)throw new Error('Kết quả kiểm tra không thuộc phiên bản hồ sơ đang mở.');
    setReport(checked);
    if(!checked.validation.valid){setMessage('Chưa lưu: hãy sửa các thông tin được đánh dấu.');return;}
    const p:SaveAttempt={key:crypto.randomUUID(),version,body};pending.current=p;setUncertain(true);
-   const response=await fetch(path+'/values',{method:'POST',headers:{...authHeaders,'Content-Type':'application/json','Idempotency-Key':p.key,'If-Finance-Version':'"v1:dossier:'+dossierId+':'+p.version+'"'},body:JSON.stringify(p.body),credentials,cache:'no-store',redirect:'error',signal:request.current?.signal});
+   const response=await fetch(path+'/values',{method:'POST',headers:{...authHeaders,'Content-Type':'application/json','Idempotency-Key':p.key,'If-Finance-Version':'"v1:dossier:'+dossierId+':'+p.version+'"'},body:JSON.stringify(p.body),credentials,cache:'no-store',redirect:'error',signal});
    if(!response.ok){
     if(response.status<500&&response.status!==429){pending.current=null;setUncertain(false);setReport(null);}
     throw new Error(response.status===409?'Hồ sơ vừa được cập nhật ở nơi khác. Thông tin bạn nhập vẫn được giữ; cập nhật hồ sơ trước khi lưu.':new ApiError(response.status).message);
@@ -128,7 +136,7 @@ export function RevisionForm({dossierId,token,session,version,onSaved,onState,co
  const compactSave=pin&&(!saved||dirty||uncertain)?<Button type="button" variant="primary" busy={busy} disabled={readOnly||busy||externalDisabled||!pin.policy_current||versionChanged&&!uncertain} onClick={saveAndContinue}>{uncertain?'Thử lại lưu thông tin':onSaved?'Lưu và tiếp tục':'Lưu thông tin'}</Button>:null;
  const visible=pin?visibleFields(pin.schema.fields,values):new Set<string>();
  const content=<div className="space-y-2">
-  {(!compact||!pin||versionChanged)&&<Button type="button" disabled={busy||uncertain||externalDisabled} onClick={load}>Tải biểu mẫu</Button>}
+  {(!compact||!pin||versionChanged)&&<Button type="button" disabled={busy||uncertain||externalDisabled} onClick={()=>load(true)}>Tải biểu mẫu</Button>}
   {versionChanged&&<p role="alert">Hồ sơ vừa được cập nhật. Thông tin đang nhập vẫn được giữ; tải lại biểu mẫu để đối chiếu trước khi lưu.</p>}
   {pin&&<>
    {!compact&&<><p>Schema v{pin.schema.version} · {pin.origin} · {pin.bound_on}</p><p><code>{pin.schema_hash}</code></p></>}

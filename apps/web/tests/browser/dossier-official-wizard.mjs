@@ -7,8 +7,10 @@ import {chromium,expect} from '@playwright/test';
 const dist=resolve('dist'),server=createServer(async(req,res)=>{
  try{const u=new URL(req.url,'http://localhost'),p=extname(u.pathname)?resolve(dist,'.'+u.pathname):resolve(dist,'index.html');if(!p.startsWith(dist))throw Error('path');res.setHeader('Content-Type',({'.js':'text/javascript','.css':'text/css','.html':'text/html','.png':'image/png','.ico':'image/x-icon'}[extname(p)]??'application/octet-stream'));res.end(await readFile(p))}catch{res.writeHead(404);res.end()}
 });
-await new Promise(r=>server.listen(0,'127.0.0.1',r));
-const origin='http://127.0.0.1:'+server.address().port;
+const targetOrigin=process.env.FINANCE_TEST_ORIGIN;
+if(targetOrigin)assert.match(targetOrigin,/^http:\/\/127\.0\.0\.1:\d+$/,'UI probes may only target a loopback dev server');
+if(!targetOrigin)await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const origin=targetOrigin??'http://127.0.0.1:'+server.address().port;
 const browser=await chromium.launch({headless:true,...(process.env.FINANCE_WORKSPACE_CHROMIUM?{executablePath:process.env.FINANCE_WORKSPACE_CHROMIUM}:{})});
 const id='00000000-0000-0000-0000-0000000000ab',company='00000000-0000-0000-0000-00000000000a',revision='00000000-0000-0000-0000-0000000000cd';
 const d={id,company_id:company,kind:'PAYMENT',status:'DRAFT',code:'OFFICIAL-SYNTHETIC',revision:1,version:3,updated_at:new Date().toISOString()};
@@ -44,6 +46,7 @@ try{
   return route.continue();
  });
  const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(12000);
+ const progress=()=>page.getByRole('complementary',{name:'Tiến độ hồ sơ',exact:true});
  const stage=n=>page.locator('.nv-accordion-step[data-wizard-step="'+n+'"]');
  const next=()=>stage(2).getByRole('button',{name:'Tiếp tục',exact:true});
  await page.goto(origin+'/dossiers/'+id);
@@ -61,7 +64,8 @@ try{
  valid=true;
  await page.getByRole('button',{name:'Lưu và tiếp tục',exact:true}).click();
  await expect(stage(3).locator('.nv-accordion-toggle')).toHaveAttribute('aria-expanded','true');
- await expect(page.getByText('✓ 0 / 1 mục bắt buộc đã bổ sung',{exact:true})).toBeVisible();
+ await expect(progress().getByRole('navigation').getByText('0 / 1 mục bắt buộc đã bổ sung',{exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Tiến độ hồ sơ',exact:true})).toHaveCount(1);
  await expect(page.getByRole('row',{name:'Chứng từ riêng',exact:true})).toContainText('Thiếu – cần bổ sung');
  await expect(page.getByLabel('Đính kèm Chứng từ riêng',{exact:true})).toBeEnabled();
  await expect(page.getByRole('row',{name:'Không cần giấy này',exact:true})).toContainText('Không áp dụng');
@@ -93,14 +97,28 @@ try{
  stale=true;await page.getByRole('button',{name:'Cập nhật',exact:true}).click();
  await expect(page.getByText('Danh mục chứng từ chưa đúng phiên bản hồ sơ.',{exact:true})).toBeVisible();
  await expect(proceed()).toBeDisabled();
+ await expect(progress().locator('[data-progress-step="3"]')).toHaveAttribute('data-complete','false');
+ await expect(progress().getByRole('button',{name:'Mở bước 4: Kiểm tra & hoàn tất',exact:true})).toBeDisabled();
  stale=false;outcome='PASS';await page.getByRole('button',{name:'Cập nhật',exact:true}).click();
  await expect(proceed()).toBeEnabled();await proceed().click();
  await expect(page.getByRole('button',{name:'Kiểm tra hồ sơ',exact:true})).toBeEnabled();
+ await expect(progress().locator('[data-progress-step="3"]')).toHaveAttribute('data-complete','true');
+ await stage(2).locator('.nv-accordion-toggle').click();
+ await page.getByLabel('Nội dung chính thức').fill('Thông tin điều kiện chưa lưu');
+ await expect(progress().locator('[data-progress-step="2"]')).toHaveAttribute('data-complete','false');
+ await expect(progress().locator('[data-progress-step="3"]')).toHaveAttribute('data-complete','false');
+ await expect(progress().getByRole('button',{name:'Mở bước 3: Tải chứng từ',exact:true})).toBeDisabled();
+ await expect(progress().getByText('Lưu thông tin để xác định danh mục chứng từ hiện hành.',{exact:true})).toBeVisible();
+ page.once('dialog',dialog=>dialog.accept());await page.reload();
+ await expect(page.getByLabel('Nội dung chính thức')).toHaveValue('Sửa lần nữa');
  d.status='READY';d.version++;
  await page.goto(origin+'/dossiers/'+id+'?step=review');
  await expect(stage(4).locator('.nv-accordion-toggle')).toHaveAttribute('aria-expanded','true');
  await expect(page.getByRole('button',{name:'Tạo gói hồ sơ',exact:true})).toBeEnabled();
  await expect(stage(2).locator('.nv-accordion-toggle')).toBeDisabled();
+ await expect(progress().locator('.nv-dossier-progress-facts').getByText('Sẵn sàng',{exact:true})).toBeVisible();
+ await expect(progress().locator('[data-progress-step="4"]')).toHaveAttribute('data-complete','false');
+ await expect(progress().getByRole('button',{name:'Mở bước 2: Nhập thông tin',exact:true})).toBeDisabled();
  assert.equal(saves,2);assert.deepEqual(errors,[]);
  console.log('PASS official wizard: saved values, dirty gating, versioned save, custom categories, non-applicable, stale response, fail-closed preflight');
-}finally{await context.close();await browser.close();await new Promise(r=>server.close(r))}
+}finally{await context.close();await browser.close();if(server.listening)await new Promise(r=>server.close(r))}
