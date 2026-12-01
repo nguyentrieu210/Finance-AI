@@ -57,7 +57,17 @@ SELECT version||'|'||description||'|'||success||'|'||encode(checksum,'hex')
  FROM public._sqlx_migrations ORDER BY version;
 SELECT schemaname||'.'||tablename||'|'||tableowner FROM pg_tables WHERE schemaname='finance' ORDER BY tablename;
 SELECT p.oid::regprocedure::text||'|'||pg_get_userbyid(p.proowner)||'|'||p.prosecdef||'|'||COALESCE(p.proacl::text,'') FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='finance' ORDER BY p.oid::regprocedure::text;
-SELECT c.relname||'|'||c.relrowsecurity||'|'||c.relforcerowsecurity||'|'||COALESCE(c.relacl::text,'') FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='finance' AND c.relkind IN ('r','p') ORDER BY c.relname;
+-- pg_restore may represent an explicit default owner ACL as NULL. Compare the
+-- complete grantor/grantee/privilege/grant-option tuples, not storage syntax.
+-- An explicitly empty ACL remains empty; only NULL means PostgreSQL defaults.
+SELECT c.relname||'|'||c.relrowsecurity||'|'||c.relforcerowsecurity||'|'||
+ COALESCE((
+   SELECT jsonb_agg(jsonb_build_array(a.grantor,a.grantee,a.privilege_type,a.is_grantable)
+          ORDER BY a.grantor,a.grantee,a.privilege_type,a.is_grantable)
+   FROM aclexplode(CASE WHEN cardinality(c.relacl)=0 THEN NULL::aclitem[] ELSE COALESCE(c.relacl,acldefault('r',c.relowner)) END) a
+ )::text,'[]')
+ FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+ WHERE n.nspname='finance' AND c.relkind IN ('r','p') ORDER BY c.relname;
 SELECT tablename||'|'||policyname||'|'||permissive||'|'||roles::text||'|'||cmd FROM pg_policies WHERE schemaname='finance' ORDER BY tablename,policyname;
 SQL
 }

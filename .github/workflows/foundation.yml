@@ -129,7 +129,10 @@ jobs:
         run: |
           set -euo pipefail
           docker build --tag finance-minio-workspace-probe:local tests/s3
-          docker build --tag finance-engine-probe:local tests/documents
+          # Use the runner's signed Ubuntu archive mirror with the build network.
+          mirror=$(awk '$1=="URIs:" {for(i=2;i<=NF;i++) if ($i ~ /^http:\/\/([a-z0-9-]+\.)*archive\.ubuntu\.com\/ubuntu\/?$/) {print $i; exit}}' /etc/apt/sources.list.d/ubuntu.sources 2>/dev/null || true)
+          mirror="${mirror:-http://archive.ubuntu.com/ubuntu}"
+          docker build --network=host --build-arg "UBUNTU_MIRROR=${mirror%/}" --tag finance-engine-probe:local tests/documents
           FINANCE_PROBE_BUILD_ROOT="$PWD/target/debug" bash scripts/test_document_runtime_local.sh
       - name: Save Rust debug cache
         if: ${{ !cancelled() && steps.rust-build.outcome == 'success' && steps.rust-cache.outputs.cache-hit != 'true' }}
@@ -186,6 +189,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Provision the distro font fixture if missing
+        run: |
+          set -euo pipefail
+          if ! test -s /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends fonts-dejavu-core
+          fi
       - name: Real image quality and deskew synthetic probe
         run: bash scripts/test_ocr_quality.sh
   office-export:

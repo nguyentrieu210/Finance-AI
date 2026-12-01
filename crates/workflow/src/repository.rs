@@ -610,27 +610,6 @@ pub async fn designer_defaults(
     Ok(result)
 }
 
-#[cfg(test)]
-mod designer_tests {
-    use super::*;
-    #[test]
-    fn baseline_is_complete_and_cannot_remove_core_guards() {
-        let mut edges = designer_baseline();
-        assert_eq!(edges.len(), 11);
-        assert!(compile_definition(&edges, 1).is_ok());
-        let ready = edges.iter_mut().find(|e| e.command == "READY").unwrap();
-        ready.guard_refs.retain(|g| g != "reserved");
-        assert!(compile_definition(&edges, 1).is_err());
-        let mut edges = designer_baseline();
-        edges
-            .iter_mut()
-            .find(|e| e.command == "PROCESS")
-            .unwrap()
-            .to = "ACCEPTED".into();
-        assert!(compile_definition(&edges, 1).is_err());
-    }
-}
-
 /// Exact stored definition for the current visible workflow.
 pub async fn definition(
     pool: &sqlx::PgPool,
@@ -651,4 +630,25 @@ pub async fn definition(
     recheck_authenticated(&mut tx, Some(proof)).await?;
     tx.commit().await?;
     Ok(result)
+}
+
+#[cfg(test)]
+mod designer_tests {
+    use super::*;
+    #[test]
+    fn baseline_is_complete_and_cannot_remove_core_guards() {
+        let mut edges = designer_baseline();
+        assert_eq!(edges.len(), 11);
+        assert!(compile_definition(&edges, 1).is_ok());
+        let ready = edges.iter_mut().find(|e| e.command == "READY").unwrap();
+        ready.guard_refs.retain(|g| g != "reserved");
+        assert!(compile_definition(&edges, 1).is_err());
+        let mut edges = designer_baseline();
+        edges
+            .iter_mut()
+            .find(|e| e.command == "PROCESS")
+            .unwrap()
+            .to = "ACCEPTED".into();
+        assert!(compile_definition(&edges, 1).is_err());
+    }
 }
