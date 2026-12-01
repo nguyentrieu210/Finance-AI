@@ -84,6 +84,8 @@ try{
  const step=async(n)=>{
   await expect(progress()).toBeVisible();await expect(progress()).toHaveCount(1);
   await expect(page.getByRole('heading',{name:'Tiến độ hồ sơ',exact:true})).toHaveCount(1);
+  await expect.poll(async()=>{const confirmed=await progress().locator('[data-progress-step][data-complete=true]').count();return (await progress().getByRole('progressbar',{name:'Số bước hồ sơ đã hoàn tất'}).getAttribute('aria-valuenow'))===String(confirmed)}).toBe(true);
+  await expect(progress().locator('.nv-dossier-progress-steps')).toHaveAttribute('data-indicator-ready','true');
   await expect(page.locator('.nv-nv-summary:visible')).toHaveCount(0);
   await expect(progress().getByRole('button',{name:'Mở bước '+n+': '+labels[n-1],exact:true})).toHaveAttribute('aria-current','step');
   if(page.viewportSize().width>=1000){const [main,rail]=await Promise.all([page.locator('.nv-dossier-primary').boundingBox(),progress().boundingBox()]);assert(main&&rail&&rail.x>=main.x+main.width+4,'progress must remain to the right of the central column');}
@@ -102,6 +104,7 @@ try{
   });
   await expect.poll(()=>page.locator('.nv-dossier-columns').evaluate(node=>node.style.minHeight),{message:'temporary height reservation must be released before measuring the final viewport'}).toBe('');
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  await expect.poll(()=>progress().locator('.nv-dossier-progress-steps').evaluate(rail=>{const active=rail.querySelector('[aria-current=step]');if(!active)return false;const r=rail.getBoundingClientRect(),a=active.getBoundingClientRect(),pseudo=getComputedStyle(rail,'::before');const m=new DOMMatrixReadOnly(pseudo.transform==='none'?undefined:pseudo.transform);return Math.abs(m.m41-(a.left-r.left-rail.clientLeft))<2&&Math.abs(m.m42-(a.top-r.top-rail.clientTop))<2&&Math.abs(parseFloat(pseudo.width)-a.width)<2&&Math.abs(parseFloat(pseudo.height)-a.height)<2;}),{message:'gliding indicator must settle on the actual current step'}).toBe(true);
  };
  const transitionSnapshot=()=>page.evaluate(()=>{
   const columns=document.querySelector('.nv-dossier-columns'),probe=window.__financeWizardProbe;

@@ -1,9 +1,11 @@
-import {useEffect,useLayoutEffect,useId,useRef,useState,type ReactNode,type TransitionEvent} from 'react';
-import {ChoiceButton,Panel,Toolbar,Badge,cx} from './primitives';
+import {useEffect,useLayoutEffect,useId,useRef,useState,type ReactNode,type TransitionEvent,type CSSProperties} from 'react';
+import {Button,ChoiceButton,Panel,Toolbar,Badge,cx} from './primitives';
 import {Icon,type IconName} from './icons';
 export function Stepper({steps,current}:{steps:readonly string[];current:number}){
  return <ol className="nv-wizard-steps" aria-label="Các bước lập hồ sơ">{steps.map((s,i)=><li key={s} aria-current={i===current?'step':undefined} className={cx(i===current&&'nv-wizard-current',i<current&&'nv-wizard-done')}><span className="nv-wizard-step-number">{i<current?<Icon name="check"/>:i+1}</span><span>{s}</span></li>)}</ol>;
 }
+// Shared motion timings: one short, non-blocking transition with a bounded fallback.
+const WIZARD_MOTION_MS=280, WIZARD_SETTLE_MS=WIZARD_MOTION_MS+70;
 type MotionPhase='closed'|'opening'|'open'|'closing';
 function useReducedMotion(){
  const [reduced,setReduced]=useState(()=>typeof window!=='undefined'&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -21,7 +23,7 @@ function useAccordionMotion(open:boolean,reduced:boolean,animateOnMount:boolean)
   if(reduced||(first&&!animateOnMount)){setExpanded(open);setPhase(open?'open':'closed');return}
   if(!open&&first){setExpanded(false);setPhase('closed');return}
   setPhase(open?'opening':'closing');
-  const settleLater=()=>{timer.current=setTimeout(()=>setPhase(open?'open':'closed'),240)};
+  const settleLater=()=>{timer.current=setTimeout(()=>setPhase(open?'open':'closed'),WIZARD_SETTLE_MS)};
   if(open){
    // Commit the collapsed grid before starting an entering panel's first frame.
    ref.current?.getBoundingClientRect();
@@ -94,12 +96,48 @@ export function WizardColumns({children,progress,transitionKey,ready=true}:{chil
    previousKey.current=transitionKey;
    const height=Math.max(lastNaturalHeight.current,held.current,reservedHeight);
    holding.current=height>0;held.current=height;setHeldHeight(height);
-   notBefore.current=performance.now()+260;
+   notBefore.current=performance.now()+WIZARD_SETTLE_MS;
    if(timer.current)clearTimeout(timer.current);
-   timer.current=setTimeout(release,260);
+   timer.current=setTimeout(release,WIZARD_SETTLE_MS);
   }else release();
  },[transitionKey,ready,reservedHeight]);
  return <div ref={columns} className="nv-dossier-columns" style={reservedHeight>0?{minHeight:reservedHeight}:undefined}><div className="nv-dossier-primary">{children}</div><aside className="nv-dossier-progress" aria-label="Tiến độ hồ sơ">{progress}</aside></div>;
+}
+/** Controlled, reusable stepper rail. Completion is supplied by the caller, not inferred from position. */
+export type ProgressStep={label:string;detail:string;complete:boolean;available:boolean};
+export function ProgressStepper({steps,current,onSelect}:{steps:readonly ProgressStep[];current:number;onSelect?:(index:number)=>void}){
+ const rail=useRef<HTMLOListElement>(null);
+ const completed=steps.filter(step=>step.complete).length;
+ useLayoutEffect(()=>{
+  const element=rail.current;if(!element)return;
+  const position=()=>{
+   const active=element.querySelector<HTMLElement>('[aria-current="step"]');
+   if(!active){element.removeAttribute('data-indicator-ready');return}
+   const outer=element.getBoundingClientRect(),target=active.getBoundingClientRect();
+   element.style.setProperty('--nv-stepper-x',`${target.left-outer.left-element.clientLeft}px`);
+   element.style.setProperty('--nv-stepper-y',`${target.top-outer.top-element.clientTop}px`);
+   element.style.setProperty('--nv-stepper-w',`${target.width}px`);
+   element.style.setProperty('--nv-stepper-h',`${target.height}px`);
+   element.dataset.indicatorReady='true';
+  };
+  position();const observer=new ResizeObserver(position);observer.observe(element);
+  for(const node of element.querySelectorAll('li'))observer.observe(node);
+  return()=>observer.disconnect();
+ },[current,steps.length]);
+ return <>
+  <div className="nv-progress-meter" role="progressbar" aria-label="Số bước hồ sơ đã hoàn tất" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={completed} aria-valuetext={`${completed} / ${steps.length} bước hoàn tất`}>
+   <div className="nv-progress-meter-label"><span>Hoàn tất</span><strong>{completed}/{steps.length} bước</strong></div>
+   <div className="nv-progress-meter-track" aria-hidden="true" style={{'--nv-stepper-progress':steps.length?completed/steps.length:0} as CSSProperties}><span/></div>
+  </div>
+  <nav aria-label="Tiến độ các bước"><ol ref={rail} className="nv-dossier-progress-steps">
+   {steps.map((step,index)=><li key={step.label} data-progress-step={index+1} data-complete={step.complete} data-available={step.available}>
+    <Button variant="ghost" type="button" className="nv-dossier-progress-link" aria-label={'Mở bước '+(index+1)+': '+step.label} aria-current={current===index?'step':undefined} disabled={!step.available||current===index||!onSelect} onClick={()=>onSelect?.(index)}>
+     <span className="nv-dossier-progress-number" aria-hidden="true"><span key={step.complete?'complete':'number'} className="nv-stepper-mark">{step.complete?<Icon name="check" size={16}/>:index+1}</span></span>
+     <span><strong>{step.label}</strong><small>{step.detail}</small></span>
+    </Button>
+   </li>)}
+  </ol></nav>
+ </>;
 }
 export function BusinessCategory({title,icon,expanded,disabled,onToggle,children}:{title:string;icon:IconName;expanded:boolean;disabled:boolean;onToggle:()=>void;children:ReactNode}){
  const id=useId(),heading='business-category-'+id,body=heading+'-body';

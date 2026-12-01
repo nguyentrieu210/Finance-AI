@@ -58,6 +58,8 @@ Sử dụng hệ thành phần chung, thang khoảng cách 4px, khoảng đệm 
 
 Khu vực Tiến độ hồ sơ bên phải có tiêu đề rõ, thứ tự đọc và trạng thái focus phù hợp; không chỉ dùng màu để thể hiện phần đã hoàn tất hoặc đang bị chặn. Trên màn hình rộng, khu vực này nằm cạnh nội dung giữa và vẫn đọc được khi thao tác; không che biểu mẫu hoặc nút hành động. Trên màn hình nhỏ, tiến độ chuyển thành phần tóm tắt trong cùng luồng nội dung, có thể mở để xem chi tiết mà không ép ba cột, không gây tràn ngang và không che bàn phím hay nút tiếp tục. Mở nhóm bằng bàn phím phải có hành vi tương đương bấm chuột và trạng thái mở hoặc đóng được nhận biết rõ.
 
+Chuyển bước dùng hiệu ứng thu/mở theo chiều cao nội tại, nội dung hiện dần và dịch nhẹ, vòng số đổi trạng thái; chỉ báo bước hiện tại trượt trong vùng tiến độ. Thanh tiến độ tính theo các bước thực sự hoàn tất do trạng thái hồ sơ xác nhận, không theo vị trí đang xem. Hiệu ứng không tải lại trang, không tự cuộn, không thay nút Chọn lại, không gắn lại ô nhập và không bỏ qua điều kiện nghiệp vụ. Người chọn giảm chuyển động nhận giao diện tức thời. Tận dụng token và thành phần chung, không sao chép block trả phí.
+
 ## Ranh giới nghiệp vụ
 
 Giữ cổng xác thực máy chủ cho toàn bộ trang nghiệp vụ và tài nguyên riêng tư. Không tự kích hoạt chính sách, tự duyệt hồ sơ, tạo chứng từ giả, thay mẫu gốc, chuyển tiền hoặc đổi hợp đồng API/DB để làm giao diện có vẻ hoàn tất. DEV đang dùng dữ liệu chung cần thể hiện đúng môi trường. Thay đổi giao diện trên DEV được cập nhật trực tiếp trong phiên phát triển, không yêu cầu build và phát hành lại giao diện mỗi lần chỉnh bố cục; chế độ này vẫn giữ cổng xác thực và phạm vi quyền như yêu cầu chung. Mọi tuyên bố đã lưu, kiểm tra hoặc triển khai phải phù hợp với biên nhận và phiên bản thực tế.

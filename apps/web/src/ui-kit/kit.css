@@ -286,7 +286,7 @@
 .nv-shell:has(.nv-wizard){overflow-anchor:none}
 .nv-wizard:has(.nv-accordion-step){gap:8px;overflow-anchor:none}
 .nv-accordion-step{min-width:0;background:var(--nv-surface);border:1px solid var(--nv-border);border-radius:8px}
-.nv-accordion-presence,.nv-accordion-content{display:grid;grid-template-rows:0fr;min-width:0;transition:grid-template-rows 200ms ease;overflow-anchor:none}
+.nv-accordion-presence,.nv-accordion-content{display:grid;grid-template-rows:0fr;min-width:0;transition:grid-template-rows 280ms cubic-bezier(.22,.8,.25,1);overflow-anchor:none}
 .nv-accordion-presence[data-expanded=true],.nv-accordion-content[data-expanded=true]{grid-template-rows:1fr}
 .nv-accordion-presence[hidden]{display:none!important}
 .nv-accordion-presence-inner,.nv-accordion-content-inner{min-height:0;overflow:hidden}
@@ -408,3 +408,49 @@
  .nv-dossier-progress-note{padding-top:4px}
 }
 @media(max-width:640px){.nv-dossier-columns .nv-nv-fields{grid-template-columns:minmax(0,1fr)}.nv-business-category-toggle{min-height:44px;padding:8px}.nv-dossier-progress-link strong{font-size:11px}.nv-dossier-progress-link small{font-size:10px}}
+
+/* Finance motion stepper — controlled by confirmed dossier state, with an in-place spring-like reveal.
+   Visual reference: React Bits Stepper; independently implemented using the existing UI Kit. */
+.nv-wizard:has(.nv-accordion-step){gap:10px;--nv-wizard-ease:cubic-bezier(.2,.76,.25,1)}
+.nv-accordion-step{border-radius:10px;transition:border-color 180ms ease,box-shadow 220ms ease;background:var(--nv-surface)}
+.nv-accordion-head{border-radius:9px;transition:background-color 220ms ease,color 220ms ease}
+.nv-accordion-toggle{min-height:54px;gap:10px;padding:10px 14px;border-radius:9px}
+.nv-accordion-toggle[aria-disabled=false]:not(:disabled):hover{background:var(--nv-subtle)}
+.nv-accordion-active{border-color:var(--nv-accent);box-shadow:0 2px 12px color-mix(in srgb,var(--nv-brand-color) 8%,transparent)}
+.nv-accordion-active>.nv-accordion-head{border-radius:9px 9px 0 0;background:var(--nv-active);color:var(--nv-text)}
+.nv-accordion-active>.nv-accordion-head .nv-accordion-toggle{border-radius:9px 9px 0 0;color:var(--nv-text)}
+.nv-accordion-active .nv-accordion-copy>strong{color:var(--nv-accent)}
+.nv-accordion-active .nv-accordion-action{color:var(--nv-accent)}
+.nv-accordion-number,.nv-dossier-progress-number{transition:background-color 200ms ease,border-color 200ms ease,color 200ms ease,box-shadow 250ms ease,transform 260ms cubic-bezier(.2,.82,.25,1.15)}
+.nv-accordion-number{width:30px;height:30px}
+.nv-accordion-active .nv-accordion-number{color:var(--nv-on-brand);background:var(--nv-brand-color);border-color:var(--nv-brand-color);box-shadow:0 0 0 4px var(--nv-active);transform:scale(1.035)}
+.nv-accordion-complete:not(.nv-accordion-active) .nv-accordion-number{background:var(--nv-success-bg);color:var(--nv-success);border-color:color-mix(in srgb,var(--nv-success) 34%,var(--nv-border))}
+.nv-accordion-content>.nv-accordion-content-inner{opacity:0;transform:translateY(-5px);transition:opacity 220ms ease,transform 280ms cubic-bezier(.22,.8,.25,1)}
+.nv-accordion-content[data-expanded=true]>.nv-accordion-content-inner{opacity:1;transform:translateY(0)}
+.nv-accordion-body{padding:14px}
+.nv-accordion-actions{border-radius:0 0 9px 9px}
+.nv-dossier-progress{border-radius:10px;padding:14px;gap:12px}
+.nv-progress-meter{display:grid;gap:6px;padding:2px 0 0}
+.nv-progress-meter-label{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:11px;color:var(--nv-muted)}
+.nv-progress-meter-label strong{color:var(--nv-text);font-weight:650;font-variant-numeric:tabular-nums}
+.nv-progress-meter-track{height:5px;overflow:hidden;border-radius:99px;background:var(--nv-border)}
+.nv-progress-meter-track>span{display:block;width:100%;height:100%;border-radius:inherit;background:var(--nv-brand-color);transform-origin:left center;transform:scaleX(var(--nv-stepper-progress,0));transition:transform 300ms cubic-bezier(.22,.8,.25,1)}
+.nv-dossier-progress-steps{position:relative;isolation:isolate;gap:3px;padding:7px 0 0;border-top:0}
+.nv-dossier-progress-steps::before{content:"";position:absolute;pointer-events:none;z-index:0;left:0;top:0;width:var(--nv-stepper-w,0px);height:var(--nv-stepper-h,0px);transform:translate3d(var(--nv-stepper-x,0px),var(--nv-stepper-y,0px),0);border:1px solid color-mix(in srgb,var(--nv-accent) 24%,var(--nv-border));box-sizing:border-box;border-radius:8px;background:var(--nv-active);opacity:0;transition:transform 300ms cubic-bezier(.2,.8,.25,1),height 280ms ease,width 280ms ease,opacity 180ms ease}
+.nv-dossier-progress-steps[data-indicator-ready=true]::before{opacity:1}
+.nv-dossier-progress-steps>li{position:relative;z-index:1;min-width:0}
+.nv-dossier-progress-steps>li:not(:last-child)::after{content:"";position:absolute;z-index:0;pointer-events:none;width:1px;left:17px;top:39px;bottom:-12px;background:var(--nv-border);transition:background-color 250ms ease}
+.nv-dossier-progress-steps>li[data-complete=true]:not(:last-child)::after{background:var(--nv-success)}
+.nv-shell .nv-control.nv-dossier-progress-link{position:relative;z-index:1;min-height:50px;padding:8px 5px;border-radius:8px;gap:9px;transition:background-color 160ms ease,color 180ms ease}
+.nv-shell .nv-dossier-progress-link[aria-current=step]{background:transparent;border-color:transparent}
+.nv-dossier-progress-link[aria-current=step] strong{color:var(--nv-accent)}
+.nv-dossier-progress-number{position:relative;z-index:1;width:26px;height:26px}
+.nv-dossier-progress-steps>li[data-complete=true] .nv-dossier-progress-number{color:var(--nv-success);background:var(--nv-success-bg);border-color:color-mix(in srgb,var(--nv-success) 36%,var(--nv-border))}
+.nv-dossier-progress-link[aria-current=step] .nv-dossier-progress-number{background:var(--nv-brand-color);border-color:var(--nv-brand-color);color:var(--nv-on-brand);transform:scale(1.035);box-shadow:0 0 0 3px var(--nv-active)}
+.nv-stepper-mark{display:grid;place-items:center}
+.nv-dossier-progress-steps>li[data-complete=true] .nv-stepper-mark{animation:nv-stepper-confirm 240ms cubic-bezier(.2,.8,.25,1) both}
+@keyframes nv-stepper-confirm{from{transform:scale(.72);opacity:.35}to{transform:scale(1);opacity:1}}
+@media(max-width:1100px){.nv-dossier-progress{padding:10px}}
+@media(max-width:880px){.nv-dossier-progress{padding:10px}.nv-dossier-progress-steps>li:not(:last-child)::after{display:none}.nv-shell .nv-control.nv-dossier-progress-link{min-height:54px;padding:6px 4px;gap:4px}.nv-dossier-progress-link[aria-current=step] .nv-dossier-progress-number{box-shadow:none}}
+@media(max-width:640px){.nv-accordion-toggle{padding:8px;gap:7px;min-height:48px}.nv-accordion-body{padding:8px}.nv-accordion-number{width:26px;height:26px}.nv-dossier-progress-number{width:24px;height:24px}}
+@media(prefers-reduced-motion:reduce){.nv-accordion-step,.nv-accordion-head,.nv-accordion-number,.nv-accordion-presence,.nv-accordion-content,.nv-accordion-content>.nv-accordion-content-inner,.nv-progress-meter-track>span,.nv-dossier-progress-steps::before,.nv-dossier-progress-steps>li::after,.nv-shell .nv-control.nv-dossier-progress-link,.nv-dossier-progress-number,.nv-stepper-mark{transition:none!important;animation:none!important}}
