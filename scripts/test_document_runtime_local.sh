@@ -56,4 +56,5 @@ set -euo pipefail
 root="$FINANCE_PROBE_BUILD_ROOT"
 docker run --rm --network host --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --memory 768m --cpus 1 --pids-limit 64 --tmpfs /tmp:rw,nosuid,nodev,size=128m,mode=1777 --tmpfs /artifacts:rw,nosuid,nodev,size=128m,uid=65534,gid=65534,mode=0700 -v "$root/finance-worker:/probe/worker:ro" -v "$root/finance-export-adapter:/probe/export:ro" -e FINANCE_WORKER_DATABASE_URL -e FINANCE_WORKER_TENANT_ID -e FINANCE_WORKER_COMPANY_ID -e FINANCE_WORKER_ID -e FINANCE_S3_ENABLED -e FINANCE_S3_ENDPOINT -e FINANCE_S3_REGION -e FINANCE_S3_ACCESS_KEY -e FINANCE_S3_SECRET_KEY -e FINANCE_S3_STAGING_BUCKET -e FINANCE_S3_QUARANTINE_BUCKET -e FINANCE_CLAMD_ADDRESS -e FINANCE_CLAMD_ENGINE_SHA256 -e FINANCE_EXPORT_ADAPTER=/probe/export -e FINANCE_EXPORT_ARTIFACT_ROOT=/artifacts -e FINANCE_OCR_TESSERACT=/usr/bin/tesseract -e FINANCE_OCR_TESSDATA_DIR=/usr/share/tesseract-ocr/5/tessdata finance-engine-probe:local /probe/worker --once
 WORKER
+export FINANCE_LEGACY_DOC_ENABLED=1 # Isolated document integration probe only.
 node apps/web/tests/browser/document-runtime.mjs

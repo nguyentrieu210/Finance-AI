@@ -130,7 +130,7 @@ impl<'a> Container<'a> {
                 return None;
             }
             let data = self.sector(id)?;
-            let remaining = size.map_or(self.sector, |n| n.checked_sub(bytes.len()).unwrap_or(0));
+            let remaining = size.map_or(self.sector, |n| n.saturating_sub(bytes.len()));
             bytes.extend_from_slice(&data[..remaining.min(self.sector)]);
             id = *self.fat.get(id as usize)?;
             count += 1;
@@ -371,7 +371,7 @@ mod tests {
         assert!(!is_passive_word(&MAGIC));
         assert!(!is_passive_word(b"PK\x03\x04"));
         assert!(!is_passive_word(include_bytes!(
-            "synthetic-word97-converted.docx"
+            "../../../apps/web/tests/fixtures/synthetic-word97-converted.docx"
         )));
     }
 
