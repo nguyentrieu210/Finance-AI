@@ -21,12 +21,14 @@ fn signing_keys(raw: &[u8]) -> Result<Vec<u8>, Box<dyn Error>> {
         .ok_or("invalid JWKS")?
         .iter()
         .filter(|k| {
-            k["kty"] == "RSA"
-                && k["alg"] == "RS256"
-                && k["use"] == "sig"
-                && ["n", "e"]
-                    .iter()
-                    .all(|f| k[*f].as_str().is_some_and(|s| !s.is_empty()))
+            let present = |field: &str| k[field].as_str().is_some_and(|s| !s.is_empty());
+            let rsa = k["kty"] == "RSA" && k["alg"] == "RS256" && present("n") && present("e");
+            let ec = k["kty"] == "EC"
+                && k["alg"] == "ES256"
+                && k["crv"] == "P-256"
+                && present("x")
+                && present("y");
+            (rsa || ec) && k["use"] == "sig"
         })
         .collect();
     if keys.is_empty() {
@@ -65,7 +67,22 @@ fn atomic_write(target: &Path, data: &[u8]) -> Result<(), Box<dyn Error>> {
     }
     result
 }
+fn jwks_url() -> Result<String, Box<dyn Error>> {
+    let value = std::env::var("FINANCE_OIDC_JWKS_URL").unwrap_or_else(|_| URL.to_owned());
+    let parsed = reqwest::Url::parse(&value)?;
+    if parsed.scheme() != "https"
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return Err("invalid trusted JWKS URL".into());
+    }
+    Ok(value)
+}
 fn run() -> Result<(), Box<dyn Error>> {
+    let url = jwks_url()?;
     let response = Command::new("/usr/bin/curl")
         .args([
             "--fail",
@@ -79,7 +96,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             "*",
             "--resolve",
             "namviet.gpcds.site:443:127.0.0.1",
-            URL,
+            &url,
         ])
         .output()?;
     if !response.status.success() {
@@ -106,6 +123,13 @@ mod tests {
         let v: Value = serde_json::from_slice(&signing_keys(src).unwrap()).unwrap();
         assert_eq!(v["keys"].as_array().unwrap().len(), 1);
         assert_eq!(v["keys"][0]["kid"], "ok");
+    }
+    #[test]
+    fn filters_kanidm_ec_signing_keys() {
+        let source = br#"{"keys":[{"kty":"EC","alg":"ES256","crv":"P-256","use":"sig","kid":"ok","x":"x","y":"y"},{"kty":"EC","alg":"ES256","crv":"P-384","kid":"wrong-curve","x":"x","y":"y"},{"kty":"EC","alg":"ES256","crv":"P-256","use":"enc","kid":"enc","x":"x","y":"y"}]}"#;
+        let value: Value = serde_json::from_slice(&signing_keys(source).unwrap()).unwrap();
+        assert_eq!(value["keys"].as_array().unwrap().len(), 1);
+        assert_eq!(value["keys"][0]["kid"], "ok");
     }
     #[test]
     fn fail_closed() {

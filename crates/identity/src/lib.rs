@@ -46,6 +46,9 @@ struct Jwk {
     key_ops: Option<Vec<String>>,
     n: Option<String>,
     e: Option<String>,
+    crv: Option<String>,
+    x: Option<String>,
+    y: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -79,7 +82,7 @@ struct Claims {
 pub struct Verifier {
     issuer: String,
     audience: String,
-    keys: HashMap<String, DecodingKey>,
+    keys: HashMap<String, (Algorithm, DecodingKey)>,
     loaded_at: u64,
     valid_until: u64,
 }
@@ -140,7 +143,8 @@ fn bounded_text(s: &str, max: usize) -> bool {
 }
 impl Verifier {
     /// Snapshot replacement is all-or-nothing. Removed keys no longer validate in the new snapshot.
-    /// Restrict to RS256 signing keys and RFC 9068 at+jwt access tokens in this prototype.
+    /// Accept trusted RS256 RSA or ES256 P-256 signing keys and RFC 9068 at+jwt access tokens.
+    /// Each kid is pinned to the algorithm declared by its trusted key material.
     pub fn from_trusted_snapshot(
         issuer: &str,
         audience: &str,
@@ -166,8 +170,6 @@ impl Verifier {
         let mut keys = HashMap::new();
         for key in parsed.keys {
             if !safe_id(&key.kid)
-                || key.kty != "RSA"
-                || key.alg.as_deref().is_some_and(|v| v != "RS256")
                 || key.usage.as_deref().is_some_and(|v| v != "sig")
                 || key
                     .key_ops
@@ -176,24 +178,44 @@ impl Verifier {
             {
                 return Err(IdentityError::InvalidKeys);
             }
-            let n = key.n.ok_or(IdentityError::InvalidKeys)?;
-            let e = key.e.ok_or(IdentityError::InvalidKeys)?;
-            let nb = URL_SAFE_NO_PAD
-                .decode(&n)
-                .map_err(|_| IdentityError::InvalidKeys)?;
-            let eb = URL_SAFE_NO_PAD
-                .decode(&e)
-                .map_err(|_| IdentityError::InvalidKeys)?;
-            if !(256..=512).contains(&nb.len())
-                || nb[0] & 0x80 == 0
-                || nb.last().is_none_or(|v| v & 1 == 0)
-                || eb.as_slice() != [1, 0, 1]
-            {
-                return Err(IdentityError::InvalidKeys);
-            }
-            let dk =
-                DecodingKey::from_rsa_components(&n, &e).map_err(|_| IdentityError::InvalidKeys)?;
-            if keys.insert(key.kid, dk).is_some() {
+            let (algorithm, dk) = match (key.kty.as_str(), key.alg.as_deref()) {
+                ("RSA", None | Some("RS256")) => {
+                    let n = key.n.ok_or(IdentityError::InvalidKeys)?;
+                    let e = key.e.ok_or(IdentityError::InvalidKeys)?;
+                    let nb = URL_SAFE_NO_PAD
+                        .decode(&n)
+                        .map_err(|_| IdentityError::InvalidKeys)?;
+                    let eb = URL_SAFE_NO_PAD
+                        .decode(&e)
+                        .map_err(|_| IdentityError::InvalidKeys)?;
+                    if !(256..=512).contains(&nb.len())
+                        || nb[0] & 0x80 == 0
+                        || nb.last().is_none_or(|v| v & 1 == 0)
+                        || eb.as_slice() != [1, 0, 1]
+                    {
+                        return Err(IdentityError::InvalidKeys);
+                    }
+                    (Algorithm::RS256, DecodingKey::from_rsa_components(&n, &e))
+                }
+                ("EC", Some("ES256")) if key.crv.as_deref() == Some("P-256") => {
+                    let x = key.x.ok_or(IdentityError::InvalidKeys)?;
+                    let y = key.y.ok_or(IdentityError::InvalidKeys)?;
+                    for coord in [&x, &y] {
+                        if URL_SAFE_NO_PAD
+                            .decode(coord)
+                            .map_err(|_| IdentityError::InvalidKeys)?
+                            .len()
+                            != 32
+                        {
+                            return Err(IdentityError::InvalidKeys);
+                        }
+                    }
+                    (Algorithm::ES256, DecodingKey::from_ec_components(&x, &y))
+                }
+                _ => return Err(IdentityError::InvalidKeys),
+            };
+            let dk = dk.map_err(|_| IdentityError::InvalidKeys)?;
+            if keys.insert(key.kid, (algorithm, dk)).is_some() {
                 return Err(IdentityError::InvalidKeys);
             }
         }
@@ -232,14 +254,22 @@ impl Verifier {
                 .map_err(|_| IdentityError::InvalidToken)?,
         )
         .map_err(|_| IdentityError::InvalidToken)?;
-        if header.alg != "RS256" || header.typ != "at+jwt" || !safe_id(&header.kid) {
+        if header.typ != "at+jwt" || !safe_id(&header.kid) {
             return Err(IdentityError::InvalidToken);
         }
-        let key = self
+        let (algorithm, key) = self
             .keys
             .get(&header.kid)
             .ok_or(IdentityError::InvalidToken)?;
-        let mut validation = Validation::new(Algorithm::RS256);
+        let expected_algorithm = match algorithm {
+            Algorithm::RS256 => "RS256",
+            Algorithm::ES256 => "ES256",
+            _ => return Err(IdentityError::InvalidToken),
+        };
+        if header.alg != expected_algorithm {
+            return Err(IdentityError::InvalidToken);
+        }
+        let mut validation = Validation::new(*algorithm);
         validation.set_issuer(&[&self.issuer]);
         validation.set_audience(&[&self.audience]);
         validation.set_required_spec_claims(&["exp", "iss", "sub", "aud"]);

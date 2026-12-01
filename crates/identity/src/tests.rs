@@ -362,3 +362,53 @@ fn verified_profile_uses_only_signed_verified_claims() {
     c["iss"] = json!("https://wrong.invalid");
     assert!(v.verify_at(&token("key1", &c, "at+jwt"), 150).is_err());
 }
+
+// Synthetic P-256 fixture only; never a deployed identity provider key.
+#[test]
+fn kanidm_es256_access_token_and_algorithm_binding() {
+    let private = URL_SAFE_NO_PAD.decode("MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgHxnLJxXmraqTla2rUjEDO0OgYNVFF27e1vvc72c-tpChRANCAASHeE7n75N17OhTD-5BzayAjk6YmoXNI-g2xrdbt3wlkZn4UhQMAbusZzkmdLcwxQbolyox63B-MBlW_rTlt2l5").unwrap();
+    let public = json!({"kty":"EC","kid":"kanidm-test","alg":"ES256","use":"sig",
+        "crv":"P-256","x":"h3hO5--TdezoUw_uQc2sgI5OmJqFzSPoNsa3W7d8JZE","y":"mfhSFAwBu6xnOSZ0tzDFBuiXKjHrcH4wGVb-tOW3aXk"});
+    let issuer = "https://identity.synthetic.invalid/oauth2/openid/finance-web";
+    let snapshot = json!({"keys":[public.clone()]}).to_string();
+    let verifier =
+        Verifier::from_trusted_snapshot(issuer, "finance-web", &snapshot, 100, 120).unwrap();
+    let mut header = JwtHeader::new(Algorithm::ES256);
+    header.kid = Some("kanidm-test".into());
+    header.typ = Some("at+jwt".into());
+    let key = EncodingKey::from_ec_der(&private);
+    let valid =
+        json!({"iss":issuer,"aud":"finance-web","sub":"synthetic-user","iat":100,"exp":200});
+    let sign = |claims: &Value| encode(&header, claims, &key).unwrap();
+    let token = sign(&valid);
+    assert!(verifier.verify_at(&token, 150).is_ok());
+    for (field, value) in [
+        ("aud", json!("other-app")),
+        ("iss", json!("https://other.invalid")),
+        ("exp", json!(150)),
+    ] {
+        let mut claims = valid.clone();
+        claims[field] = value;
+        assert!(verifier.verify_at(&sign(&claims), 150).is_err());
+    }
+    let parts: Vec<_> = token.split('.').collect();
+    let forged = URL_SAFE_NO_PAD
+        .encode(json!({"alg":"RS256","typ":"at+jwt","kid":"kanidm-test"}).to_string());
+    assert!(
+        verifier
+            .verify_at(&format!("{forged}.{}.{}", parts[1], parts[2]), 150)
+            .is_err()
+    );
+    let mut invalid = public;
+    invalid["crv"] = json!("P-384");
+    assert!(
+        Verifier::from_trusted_snapshot(
+            issuer,
+            "finance-web",
+            &json!({"keys":[invalid]}).to_string(),
+            100,
+            120
+        )
+        .is_err()
+    );
+}
