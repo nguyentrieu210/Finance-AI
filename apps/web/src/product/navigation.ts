@@ -5,7 +5,7 @@ type Role=SessionScope['roles'][number];
 type Entry=readonly [string,string,string];
 export const menu=[
  ['CÔNG VIỆC',[['/','Tổng quan','▦'],['/dossiers/new','Tạo hồ sơ','＋'],['/dossiers','Hồ sơ của tôi','▤'],['/finance/command-queue','Hồ sơ cần xử lý','▤']]],
- ['KIỂM SOÁT & PHÊ DUYỆT',[['/review','Chờ kiểm soát','✓'],['/approvals','Chờ phê duyệt','✓'],['/risk','Rủi ro & ngoại lệ','◇']]],
+ ['KIỂM SOÁT & PHÊ DUYỆT',[['/review','Chờ kiểm soát','✓'],['/approvals','Chờ phê duyệt','✓'],['/signing','Trình ký','✎'],['/risk','Rủi ro & ngoại lệ','◇']]],
  ['TÀI CHÍNH',[['/finance/reservations','Hạn mức & giữ chỗ','▥'],['/integration/reconciliation','Đối soát tích hợp','⇄']]],
  ['HỆ THỐNG',[['/admin/settings','Cài đặt','⚙'],['/audit','Nhật ký kiểm toán','◷'],['/ops','Công việc hệ thống','⚙']]]
 ] as const;
@@ -22,6 +22,7 @@ export function canOpen(to:string,s:SessionScope|undefined):boolean{
  if(p==='/dossiers/new')return s.can_create_dossier&&has(s,'REQUESTER');
  if(p==='/dossiers')return has(s,'REQUESTER');
  if(p==='/review'||p.startsWith('/review/'))return has(s,'ACCOUNTANT');
+ if(p==='/signing')return true;
  if(p==='/approvals')return has(s,'FINANCE_APPROVER');
  if(p==='/finance/command-queue'||p==='/ops')return true;
  if(p==='/finance/reservations')return has(s,'REQUESTER','ACCOUNTANT','FINANCE_APPROVER');

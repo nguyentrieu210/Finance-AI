@@ -1,4 +1,4 @@
-import {Dialog,DashboardSection,DashboardLink,Badge,Icon,Toolbar,Loading,Alert,DataTable,NavLink,type DashboardTone,type IconName} from '../ui-kit';
+import {DashboardHero,KpiCard,ActivityBars,StatusDonut,MetricBars,Dialog,DashboardSection,DashboardLink,Badge,Icon,Toolbar,Loading,Alert,DataTable,NavLink,type ChartPart,type DashboardTone,type IconName} from '../ui-kit';
 import {Panel} from '../ui-kit';
 import {Button,Select,DataGrid,Pagination,CompactCode} from '../ui-kit';
 import {useEffect,useState} from 'react';
@@ -12,8 +12,10 @@ function usePage<T>(path:string|null){const [data,setData]=useState<Page<T>>(),[
  useEffect(()=>{setData(undefined);setError('');if(!path){setBusy(false);return}const c=new AbortController();setBusy(true);sessionApi<Page<T>>(path,{signal:c.signal}).then(r=>{if(!Array.isArray(r.data.items))throw Error('Không đọc được danh sách. Vui lòng thử lại.');if(!c.signal.aborted)setData(r.data)}).catch(e=>{if(!c.signal.aborted)setError(message(e))}).finally(()=>{if(!c.signal.aborted)setBusy(false)});return()=>c.abort()},[path,rev]);return {data,busy,error,reload:()=>setRev(v=>v+1)}}
 const labels:Record<string,string>={'dossiers.total':'Tổng hồ sơ','dossiers.draft':'Đang lập','dossiers.processing':'Đang xử lý','dossiers.needs_input':'Cần bổ sung','dossiers.reviewable':'Có thể kiểm soát','dossiers.ready':'Sẵn sàng','dossiers.exported':'Đã xuất','dossiers.handed_off':'Đã bàn giao','dossiers.accounting_review':'Kế toán kiểm soát','dossiers.accepted_current':'Đã chấp nhận','dossiers.returned_current':'Bị trả lại','dossiers.cancelled':'Đã hủy','reviews.accepted_verified':'Lượt chấp nhận có xác minh','reviews.first_pass_accepted':'Chấp nhận lần đầu','reviews.accepted_history_unknown':'Lịch sử chưa xác định','reviews.returned_cases_recorded':'Hồ sơ từng trả lại','queue.pending_cases':'Hồ sơ đang chờ'};
 const stateLabels:Record<string,string>={DRAFT:'Đang lập',PROCESSING:'Đang xử lý',NEEDS_INPUT:'Cần bổ sung',REVIEWABLE:'Có thể kiểm soát',READY:'Sẵn sàng',EXPORTED:'Đã xuất',HANDED_OFF:'Đã bàn giao',ACCOUNTING_REVIEW:'Kế toán kiểm soát',ACCEPTED:'Đã chấp nhận',RETURNED:'Bị trả lại',CANCELLED:'Đã hủy'};
+const dayKey=(date:Date)=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'}).format(date);
 const dateTime=(value:string)=>new Date(value).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'});
 const numberValue=(m:S['Metric']|undefined)=>m?.unit==='case'&&/^\d+$/.test(m.value)&&Number.isSafeInteger(Number(m.value))?Number(m.value):undefined;
+const dashboardStates=['dossiers.draft','dossiers.processing','dossiers.needs_input','dossiers.reviewable','dossiers.ready','dossiers.exported','dossiers.handed_off','dossiers.accounting_review','dossiers.accepted_current','dossiers.returned_current','dossiers.cancelled'];
 type ApprovalPreview={dossier_id:string;code:string;type_name:string;amount:string;currency:string;stage_name:string};
 function useApprovalPreview(enabled:boolean,revision:number){
  const [data,setData]=useState<{items:ApprovalPreview[];next_after?:string|null}>(),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -27,8 +29,29 @@ export function ReportingDashboard(){
  const [scope,setScope]=useState<Scope>(),[error,setError]=useState(''),[refresh,setRefresh]=useState(0),[metricModal,setMetricModal]=useState(false);
  useEffect(()=>{const c=new AbortController();setError('');setScope(undefined);sessionApi<Scope>('/v1/session/scope',{signal:c.signal}).then(r=>{if(!c.signal.aborted)setScope(r.data)}).catch(e=>{if(!c.signal.aborted)setError(message(e))});return()=>c.abort()},[refresh]);
  const requester=!!scope?.roles.includes('REQUESTER'),accountant=!!scope?.roles.includes('ACCOUNTANT'),approver=!!scope?.roles.includes('FINANCE_APPROVER');
- const metrics=usePage<S['Metric']>(requester?'/v1/dashboard?limit=100':null),recent=usePage<S['Dossier']>(requester?'/v1/dossiers?limit=5':null),queue=usePage<S['Dossier']>(accountant?'/v1/review/queue?limit=5':null),approvals=useApprovalPreview(approver,refresh);
+ const metrics=usePage<S['Metric']>(requester?'/v1/dashboard?limit=100':null),recent=usePage<S['Dossier']>(requester?'/v1/dossiers?limit=50':null),queue=usePage<S['Dossier']>(accountant?'/v1/review/queue?limit=5':null),approvals=useApprovalPreview(approver,refresh);
  const all=metrics.data?.items??[],find=(key:string)=>all.find(m=>m.name===key);
+ const count=(key:string)=>numberValue(find(key));
+ const total=count('dossiers.total');
+ const featured:{key:string;icon:IconName;tone:DashboardTone}[]=[
+  {key:'dossiers.total',icon:'folder',tone:'brand'},
+  {key:'dossiers.needs_input',icon:'clipboard',tone:'warning'},
+  {key:'dossiers.draft',icon:'file',tone:'neutral'},
+  {key:'dossiers.accepted_current',icon:'check',tone:'success'}
+ ];
+ const available=dashboardStates.every(key=>count(key)!==undefined);
+ const groups:{label:string;keys:string[];tone:DashboardTone}[]=[
+  {label:'Đang lập',keys:['dossiers.draft'],tone:'neutral'},
+  {label:'Đang xử lý',keys:['dossiers.processing','dossiers.reviewable','dossiers.ready','dossiers.exported','dossiers.handed_off','dossiers.accounting_review'],tone:'brand'},
+  {label:'Cần bổ sung',keys:['dossiers.needs_input','dossiers.returned_current'],tone:'warning'},
+  {label:'Đã chấp nhận',keys:['dossiers.accepted_current'],tone:'success'},
+  {label:'Đã hủy',keys:['dossiers.cancelled'],tone:'info'}
+ ];
+ const parts:ChartPart[]=available?groups.map(group=>({label:group.label,tone:group.tone,value:group.keys.reduce((sum,key)=>sum+(count(key)??0),0)})):[];
+ const metricBars:ChartPart[]=['dossiers.total',...dashboardStates].flatMap(key=>{const value=count(key);return value===undefined?[]:[{label:labels[key]??key,value,tone:(key==='dossiers.accepted_current'?'success':key==='dossiers.needs_input'?'warning':'brand') as DashboardTone}]});
+ const recentRows=[...(recent.data?.items??[])].sort((a,b)=>b.updated_at.localeCompare(a.updated_at));
+ const days=Array.from({length:7},(_,index)=>new Date(Date.now()-(6-index)*86400000)).map(date=>({key:dayKey(date),label:date.toLocaleDateString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',day:'2-digit',month:'2-digit'})}));
+ const points=days.map(day=>({label:day.label,value:recentRows.filter(dossier=>dayKey(new Date(dossier.updated_at))===day.key).length}));
  const tasks:{key:string;to:string;hint:string;icon:IconName;tone:DashboardTone}[]=[
   {key:'dossiers.needs_input',to:'/dossiers?status=NEEDS_INPUT',hint:'Bổ sung theo yêu cầu',icon:'clipboard',tone:'warning'},
   {key:'dossiers.returned_current',to:'/dossiers?status=RETURNED',hint:'Xem lý do và xử lý lại',icon:'receipt',tone:'warning'},
@@ -53,6 +76,7 @@ export function ReportingDashboard(){
  const reload=()=>{setRefresh(v=>v+1);metrics.reload();recent.reload();queue.reload()};
  if(!scope)return <Panel>{error?<><Alert tone="danger">{error}</Alert><Button onClick={reload}>Thử tải lại</Button></>:<Loading label="Đang tải công việc của bạn…"/>}</Panel>;
  return <div className="nv-dashboard">
+  <DashboardHero title="Payment & Advanced NV" subtitle="Quản lý tập trung hồ sơ thanh toán, tạm ứng và quyết toán. Theo dõi tiến độ, kiểm soát và phê duyệt trên cùng một hệ thống."/>
   <Toolbar className="nv-dashboard-toolbar" aria-label="Thao tác công việc">
    {work.map((action,index)=><Button key={action.to} variant={index===0?'primary':'secondary'} onClick={()=>navigate(action.to)}><Icon name={action.icon as IconName}/>{action.label}</Button>)}
    <Button className="nv-dashboard-refresh" disabled={metrics.busy||recent.busy||queue.busy||approvals.busy} onClick={reload}><Icon name="refresh"/>Làm mới</Button>
@@ -67,6 +91,20 @@ export function ReportingDashboard(){
      <span className="nv-task-next">{value===undefined?(metrics.busy?'Đang tải số liệu…':'Chưa có số liệu'):task.hint}<Icon name="arrowRight" size={14}/></span>
     </NavLink>;
    })}</div>
+  </>}
+  {requester&&<>
+   <div className="nv-dash-kpis" aria-label="Chỉ tiêu tổng quan">{featured.map(item=>{const metric=find(item.key);return <KpiCard key={item.key} label={labels[item.key]} value={metric?.unit==='case'?metric.value:'—'} subtitle={metric?.unit==='case'?'Cập nhật: '+dateTime(metric.as_of):metrics.busy?'Đang tải…':'Chưa có dữ liệu xác nhận'} icon={item.icon} tone={item.tone}/>})}</div>
+   <div className="nv-dash-middle">
+    <DashboardSection title="Hồ sơ cập nhật theo ngày" icon="chart" action={<Badge>7 ngày qua</Badge>}>
+     {recent.error?<Alert tone="danger">{recent.error}</Alert>:recent.busy||!recent.data?<Loading/>:<><ActivityBars points={points}/><small className="nv-dash-note">Ngày cập nhật gần nhất của {recentRows.length} hồ sơ trong trang hiện tại{recent.data.next_cursor?' (còn trang tiếp)':''}. Không phải lịch sử toàn hệ thống.</small></>}
+    </DashboardSection>
+    <DashboardSection title="Phân bố trạng thái" icon="donut">
+     {metrics.busy?<Loading/>:available&&total!==undefined?<StatusDonut parts={parts} total={total}/>:<p className="nv-dash-note">Chưa đủ chỉ tiêu trạng thái được máy chủ xác nhận.</p>}
+    </DashboardSection>
+    <DashboardSection title="Chỉ tiêu hệ thống" icon="target" action={all.length>0?<DashboardLink onClick={()=>setMetricModal(true)}>Xem chi tiết</DashboardLink>:undefined}>
+     {metrics.busy?<Loading/>:total!==undefined?<MetricBars items={metricBars.slice(0,5)} total={total}/>:<p className="nv-dash-note">Chưa có chỉ tiêu xác nhận.</p>}
+    </DashboardSection>
+   </div>
   </>}
   {accountant&&<DashboardSection title="Hồ sơ chờ kiểm soát" icon="clipboard" action={<DashboardLink onClick={()=>navigate('/review')}>Mở danh sách</DashboardLink>}>
    {queue.error?<Alert tone="danger">{queue.error}</Alert>:queue.busy||!queue.data?<Loading/>:listTable(queue.data.items,true)}
