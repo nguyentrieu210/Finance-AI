@@ -83,6 +83,10 @@ try{
  const progress=()=>page.getByRole('complementary',{name:'Tiến độ hồ sơ',exact:true});
  const step=async(n)=>{
   await expect(progress()).toBeVisible();await expect(progress()).toHaveCount(1);
+  const menu=page.locator('#nv-workspace-sidebar');
+  await expect(menu.locator('a[href="/dossiers/new"]')).toHaveAttribute('aria-current','page');
+  await expect(menu.locator('a[href="/dossiers"]')).not.toHaveAttribute('aria-current','page');
+  await expect(page.locator('.nv-breadcrumb [aria-current=page]')).toHaveText('Tạo hồ sơ');
   await expect(page.getByRole('heading',{name:'Tiến độ hồ sơ',exact:true})).toHaveCount(1);
   await expect.poll(async()=>{const confirmed=await progress().locator('[data-progress-step][data-complete=true]').count();return (await progress().getByRole('progressbar',{name:'Số bước hồ sơ đã hoàn tất'}).getAttribute('aria-valuenow'))===String(confirmed)}).toBe(true);
   await expect(progress().locator('.nv-dossier-progress-steps')).toHaveAttribute('data-indicator-ready','true');
@@ -172,6 +176,10 @@ try{
  await step(2);
  await expect(stage(1).locator('.nv-accordion-summary')).toContainText('Thanh toán trước khi giao hàng');
  await expect(stage(1).locator('.nv-accordion-summary')).toContainText('SYNTHETIC-001');
+ await expect(stage(1).locator('.nv-wizard-dossier-code')).toContainText('SYNTHETIC-001');
+ await expect(stage(1).locator('.nv-wizard-selected-business')).toContainText('Thanh toán trước khi giao hàng');
+ await expect(stage(1).locator('.nv-wizard-reselect')).toHaveText('Chọn lại');
+ assert(await stage(1).evaluate(el=>getComputedStyle(el).backgroundImage.includes('linear-gradient')),'Completed selection should use the colored background');
  assert.equal(createAttempts.length,2);assert.equal(new Set(createAttempts).size,1,'uncertain create must reuse idempotency key');
  assert.equal(createBodies[0],createBodies[1],'uncertain create must replay the exact serialized body');assert.equal(createReceipts.size,1,'the lost-response retry must resolve one server record');
  await expect(page.getByLabel('Người đề nghị')).toHaveValue('Nhân viên thử nghiệm');
@@ -344,6 +352,17 @@ try{
  assert.equal(createAttempts.length,beforeFreshPosts,'fresh chooser, list and browser back must not create records');
  assert.equal(documentRequests,beforeFreshDocumentRequests,'wizard/list history must remain same-document navigation');
  assert.equal((await transitionSnapshot()).documentId,priorWizard.documentId);
+ // The created ID is still in the creation navigation context on history traversal and refresh.
+ await page.goBack();await page.waitForURL('**/dossiers/'+nextId+'?reference=*');await step(2);
+ await page.reload();await step(2);
+ await sidebar().getByRole('link',{name:'Hồ sơ của tôi',exact:true}).click();await page.waitForURL(origin+'/dossiers');
+ await page.getByRole('link',{name:'SYNTHETIC-002',exact:true}).click();await page.waitForURL(origin+'/dossiers/'+nextId);
+ await expect(sidebar().getByRole('link',{name:'Hồ sơ của tôi',exact:true})).toHaveAttribute('aria-current','page');
+ await expect(sidebar().getByRole('link',{name:'Tạo hồ sơ',exact:true})).not.toHaveAttribute('aria-current','page');
+ await expect(page.getByRole('navigation',{name:'Đường dẫn điều hướng',exact:true}).locator('[aria-current=page]')).toHaveText('Chi tiết hồ sơ');
+ await page.reload();
+ await expect(sidebar().getByRole('link',{name:'Hồ sơ của tôi',exact:true})).toHaveAttribute('aria-current','page');
+ assert.equal(createAttempts.length,beforeFreshPosts,'navigation context must not create records');
  assert.deepEqual(errors,[]);
  console.log('PASS: Chromium in-place wizard: same document and wizard nodes, anchored scroll, actual/reduced motion, Chọn lại/current-case resume, dirty cancel/confirmed new dossier, exact uncertain retry, preserved saved data, document upload, persistent progress, mobile geometry and isolated new-wizard history');
 }finally{await context.close();await browser.close();if(server.listening)await new Promise(r=>server.close(r))}

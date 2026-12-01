@@ -38,7 +38,7 @@ export function navigateWithGuard(to:string):boolean{
  const next=target.pathname+target.search+target.hash;
  if(next===currentLocation())return true;
  if(hasChanges()&&!window.confirm(exitNotice()))return false;
- const state=/^\/dossiers\/(new|[0-9a-f-]{36})$/i.test(target.pathname)?{financeWizardKey:crypto.randomUUID()}:null;
+ const state=/^\/dossiers\/(new|[0-9a-f-]{36})$/i.test(target.pathname)?{financeWizardKey:crypto.randomUUID(),...(target.pathname==='/dossiers/new'?{financeWizardOrigin:'create'}:{})}:null;
  history.pushState(state,'',next);
  lastLocation=next;lastHistoryState=history.state;
  const event=new PopStateEvent('popstate');approvedEvents.add(event);window.dispatchEvent(event);
@@ -58,8 +58,8 @@ export function replaceDossierLocation(to:string,wizardKey:string):boolean{
  const target=new URL(to,window.location.origin),uuid='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
  if(target.origin!==window.location.origin||!new RegExp('^/dossiers/'+uuid+'$','i').test(target.pathname)||!new RegExp('^/dossiers/(new|'+uuid+')$','i').test(window.location.pathname))return false;
  const next=target.pathname+target.search+target.hash;
- if(next===currentLocation()&&history.state?.financeWizardKey===wizardKey)return true;
- history.replaceState({...history.state,financeWizardKey:wizardKey},'',next);
+ if(next===currentLocation()&&history.state?.financeWizardKey===wizardKey&&history.state?.financeWizardOrigin==='create')return true;
+ history.replaceState({...history.state,financeWizardKey:wizardKey,financeWizardOrigin:'create'},'',next);
  lastLocation=next;lastHistoryState=history.state;
  const event=new PopStateEvent('popstate');approvedEvents.add(event);window.dispatchEvent(event);
  return true;

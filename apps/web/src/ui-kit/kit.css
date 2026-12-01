@@ -497,3 +497,18 @@
  .nv-intake-compact .nv-intake-field-purpose,.nv-intake-compact .nv-intake-field-note{grid-column:1/-1}
 }
 @media(max-width:640px){.nv-shell .nv-intake-compact .nv-intake-field>.nv-kit-input{height:40px;min-height:40px}.nv-shell .nv-intake-compact .nv-intake-field>textarea.nv-kit-input{min-height:48px;height:56px}.nv-intake-compact .nv-intake-disclosure>summary{min-height:40px}}
+
+/* Completed business choice: semantic success with a restrained Nam Viet accent. */
+.nv-accordion-step[data-wizard-step="1"].nv-accordion-complete:not(.nv-accordion-active){border-color:color-mix(in srgb,var(--nv-success) 25%,var(--nv-border));border-inline-start:3px solid var(--nv-success);background:linear-gradient(105deg,var(--nv-success-bg) 0%,var(--nv-surface) 48%,color-mix(in srgb,var(--nv-active) 48%,var(--nv-surface)) 100%);box-shadow:0 2px 9px color-mix(in srgb,var(--nv-success) 7%,transparent)}
+.nv-accordion-step[data-wizard-step="1"].nv-accordion-complete:not(.nv-accordion-active)>.nv-accordion-head{background:transparent}
+.nv-accordion-step[data-wizard-step="1"].nv-accordion-complete:not(.nv-accordion-active) .nv-accordion-toggle:not(:disabled):hover{background:color-mix(in srgb,var(--nv-success-bg) 55%,transparent)}
+.nv-accordion-step[data-wizard-step="1"].nv-accordion-complete:not(.nv-accordion-active) .nv-accordion-number{background:var(--nv-success);color:var(--nv-success-bg);border-color:var(--nv-success);box-shadow:0 0 0 3px color-mix(in srgb,var(--nv-success) 13%,transparent)}
+.nv-accordion-step[data-wizard-step="1"].nv-accordion-complete:not(.nv-accordion-active) .nv-accordion-copy>strong{color:var(--nv-success)}
+.nv-accordion-step[data-wizard-step="1"] .nv-accordion-summary{align-items:center;column-gap:10px;row-gap:4px}
+.nv-wizard-selected-business{font-weight:650;color:var(--nv-text);line-height:1.4;overflow-wrap:anywhere}
+.nv-wizard-dossier-code{display:inline-flex;align-items:baseline;gap:4px;flex-wrap:wrap;max-width:100%;width:fit-content;min-width:0;border:1px solid color-mix(in srgb,var(--nv-info) 14%,var(--nv-border));background:var(--nv-info-bg);color:var(--nv-info);border-radius:5px;padding:2px 6px;font-size:10px;line-height:1.45;overflow-wrap:anywhere}
+.nv-wizard-dossier-code .nv-compact-code{white-space:normal;overflow-wrap:anywhere;min-width:0;font-weight:600}
+.nv-shell .nv-control.nv-wizard-reselect{color:var(--nv-accent);background:var(--nv-surface);border-color:color-mix(in srgb,var(--nv-accent) 32%,var(--nv-border));font-weight:600;border-radius:6px;transition:background-color 160ms ease,border-color 160ms ease}
+.nv-shell .nv-control.nv-wizard-reselect:not(:disabled):hover{background:var(--nv-active);border-color:var(--nv-accent)}
+@media(max-width:640px){.nv-accordion-step[data-wizard-step="1"] .nv-accordion-summary{align-items:start}.nv-accordion-step[data-wizard-step="1"] .nv-accordion-header-action{padding-right:6px}.nv-shell .nv-control.nv-wizard-reselect{min-height:40px;padding-inline:8px}.nv-wizard-dossier-code{font-size:10px}}
+@media(prefers-reduced-motion:reduce){.nv-shell .nv-control.nv-wizard-reselect{transition:none!important}}

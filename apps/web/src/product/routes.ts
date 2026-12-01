@@ -4,11 +4,18 @@ export const screens=contracts.map((r,i)=>({path:r[1],title:titles[i]??r[0]}));
 export function resolve(path:string){if(path==='/signing')return {path,title:'Trình ký'};if(path==='/admin/ui-kit')return {path,title:'UI Kit'};if(path==='/admin/settings')return {path,title:'Cài đặt'};if(path==='/financial/preview')return {path,title:'Tính thử tài chính'};if(path==='/approvals')return {path,title:'Chờ phê duyệt'};if(path==='/admin/dossier-types/activation')return {path,title:'Kiểm duyệt & kích hoạt'};if(path==='/admin/dossier-types/documents')return {path,title:'Chứng từ cần nộp'};if(path==='/admin/dossier-types')return {path,title:'Loại hồ sơ'};if(path==='/admin/forms/table-preview')return {path,title:'Thiết kế bảng kê'};return (path==="/finance/command-queue"?{path,title:"Hồ sơ cần xử lý"}:/^\/dossiers\/[^/]+\/reservations$/.test(path)?{path:"/dossiers/:id/reservations",title:"Giữ hạn mức"}:path==="/admin/rules"?{path:"/admin/rules",title:"Điều kiện kiểm tra"}:path==="/admin/forms"?{path:"/admin/forms",title:"Biểu mẫu"}:undefined)??screens.find(s=>s.path===path)??screens.find(s=>s.path.includes(':id')&&s.path.split('/').length===path.split('/').length&&s.path.split('/').every((p,i)=>p===':id'?Boolean(path.split('/')[i]):p===path.split('/')[i]));}
 
 export type Crumb={title:string;to?:string};
-export function breadcrumbs(location:string):Crumb[]{
+/** Presentation context only; never grants access to a dossier. Scoped to one history entry. */
+export function isDossierCreateContext(location:string,state:unknown):boolean{
+ const path=location.split('?')[0];
+ if(path==='/dossiers/new')return true;
+ return /^\/dossiers\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(path)&&!!state&&typeof state==='object'&&'financeWizardOrigin' in state&&state.financeWizardOrigin==='create';
+}
+export function breadcrumbs(location:string,creating=false):Crumb[]{
  const [path,search='']=location.split('?');
  const current=resolve(path);
  if(path==='/')return [{title:'Tổng quan'}];
  const out:Crumb[]=[{title:'Tổng quan',to:'/'}];
+ if(creating||path==='/dossiers/new')return [...out,{title:'Tạo hồ sơ'}];
  const kind=new URLSearchParams(search).get('kind');
  const kindTitle=kind==='PAYMENT'?'Thanh toán':kind==='ADVANCE'?'Tạm ứng':kind==='SETTLEMENT'?'Quyết toán tạm ứng':undefined;
  if(path==='/dossiers'){
