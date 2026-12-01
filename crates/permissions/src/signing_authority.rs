@@ -26,28 +26,36 @@ pub struct Boundary {
 
 impl Boundary {
     fn subset_of(self, parent: Self) -> bool {
-        self.company == parent.company && self.document_type == parent.document_type
+        self.company == parent.company
+            && self.document_type == parent.document_type
             && (parent.department.is_none() || self.department == parent.department)
             && match (self.maximum, parent.maximum) {
                 (None, None) => true,
-                (Some(child), Some(limit)) => child.currency == limit.currency
-                    && child.amount.decimal() >= Default::default()
-                    && child.amount.decimal() <= limit.amount.decimal(),
+                (Some(child), Some(limit)) => {
+                    child.currency == limit.currency
+                        && child.amount.decimal() >= Default::default()
+                        && child.amount.decimal() <= limit.amount.decimal()
+                }
                 _ => false,
             }
     }
 
     fn permits(self, facts: Facts) -> bool {
-        if self.company != facts.company || self.document_type != facts.document_type
-            || self.department.is_some_and(|id| Some(id) != facts.department)
+        if self.company != facts.company
+            || self.document_type != facts.document_type
+            || self
+                .department
+                .is_some_and(|id| Some(id) != facts.department)
         {
             return false;
         }
         match (self.maximum, facts.amount) {
             (None, None) => true,
-            (Some(limit), Some(amount)) => limit.currency == amount.currency
-                && amount.amount.decimal() >= Default::default()
-                && limit.amount.decimal() >= amount.amount.decimal(),
+            (Some(limit), Some(amount)) => {
+                limit.currency == amount.currency
+                    && amount.amount.decimal() >= Default::default()
+                    && limit.amount.decimal() >= amount.amount.decimal()
+            }
             // A missing financial amount or amount limit is not unlimited authority.
             _ => false,
         }
@@ -81,8 +89,11 @@ pub struct Grant {
 
 impl Grant {
     fn current(self, facts: Facts, purpose: Purpose, now: i64) -> bool {
-        self.active && self.starts <= now && now < self.ends
-            && self.policy == facts.policy && self.purpose == purpose
+        self.active
+            && self.starts <= now
+            && now < self.ends
+            && self.policy == facts.policy
+            && self.purpose == purpose
             && self.boundary.permits(facts)
     }
 }
@@ -142,7 +153,9 @@ pub struct Evaluation<'a> {
 impl Evaluation<'_> {
     pub fn evaluate(&self) -> Result<Receipt, Denial> {
         let f = self.facts;
-        let Principal::User(actor) = self.context.actor else { return Err(Denial::Scope); };
+        let Principal::User(actor) = self.context.actor else {
+            return Err(Denial::Scope);
+        };
         if self.context.scope != ResourceScope::Company(f.company) {
             return Err(Denial::Scope);
         }
@@ -151,7 +164,7 @@ impl Evaluation<'_> {
         }
         let now = self.context.occurred_at.timestamp();
         let g = self.source_grant;
-        if !self.base_permission_passed || !g.current(f,self.purpose,now) {
+        if !self.base_permission_passed || !g.current(f, self.purpose, now) {
             return Err(Denial::Authority);
         }
         if g.actor != f.assignee {
@@ -162,12 +175,26 @@ impl Evaluation<'_> {
         }
         let delegation = match self.delegation {
             None if actor == f.assignee => None,
-            Some(d) if g.delegable && actor != f.assignee && !d.revoked
-                && d.source_grant == g.id && d.grantor == f.assignee && d.delegate == actor
-                && d.approved_by != d.grantor && d.approved_by != actor
-                && d.policy == f.policy && d.purpose == self.purpose
-                && d.starts >= g.starts && d.ends <= g.ends
-                && d.starts <= now && now < d.ends && d.boundary.subset_of(g.boundary) && d.boundary.permits(f) => Some(d.id),
+            Some(d)
+                if g.delegable
+                    && actor != f.assignee
+                    && !d.revoked
+                    && d.source_grant == g.id
+                    && d.grantor == f.assignee
+                    && d.delegate == actor
+                    && d.approved_by != d.grantor
+                    && d.approved_by != actor
+                    && d.policy == f.policy
+                    && d.purpose == self.purpose
+                    && d.starts >= g.starts
+                    && d.ends <= g.ends
+                    && d.starts <= now
+                    && now < d.ends
+                    && d.boundary.subset_of(g.boundary)
+                    && d.boundary.permits(f) =>
+            {
+                Some(d.id)
+            }
             _ => return Err(Denial::Delegation),
         };
         // Organization credential flows require their own validated legal
@@ -175,63 +202,175 @@ impl Evaluation<'_> {
         if self.purpose == Purpose::DigitalSign && self.credential_actor != Some(actor) {
             return Err(Denial::Credential);
         }
-        Ok(Receipt {actor, represented:f.assignee, grant:g.id, delegation,
-            obligation:f.obligation, policy:f.policy, purpose:self.purpose})
+        Ok(Receipt {
+            actor,
+            represented: f.assignee,
+            grant: g.id,
+            delegation,
+            obligation: f.obligation,
+            policy: f.policy,
+            purpose: self.purpose,
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use finance_shared::money::{Amount,Currency};
+    use finance_shared::money::{Amount, Currency};
     use uuid::Uuid;
-    fn money(value:&str,currency:&str)->Money {
-        Money{amount:Amount::parse(value).unwrap(),currency:Currency::parse(currency).unwrap()}
+    fn money(value: &str, currency: &str) -> Money {
+        Money {
+            amount: Amount::parse(value).unwrap(),
+            currency: Currency::parse(currency).unwrap(),
+        }
     }
-    fn key<T:TryFrom<Uuid>>(n:u128)->T { T::try_from(Uuid::from_u128(n)).ok().unwrap() }
+    fn key<T: TryFrom<Uuid>>(n: u128) -> T {
+        T::try_from(Uuid::from_u128(n)).ok().unwrap()
+    }
     #[test]
     fn boundaries_do_not_expand_amount_currency_or_company() {
-        let company=CompanyScope{tenant:key(1),company:key(2)};
-        let facts=Facts{company,document_type:key(3),department:Some(key(4)),
-            amount:Some(money("100","VND")),owner:key(5),assignee:key(6),policy:key(7),obligation:key(8)};
-        let b=Boundary{company,document_type:facts.document_type,department:facts.department,maximum:Some(money("100","VND"))};
+        let company = CompanyScope {
+            tenant: key(1),
+            company: key(2),
+        };
+        let facts = Facts {
+            company,
+            document_type: key(3),
+            department: Some(key(4)),
+            amount: Some(money("100", "VND")),
+            owner: key(5),
+            assignee: key(6),
+            policy: key(7),
+            obligation: key(8),
+        };
+        let b = Boundary {
+            company,
+            document_type: facts.document_type,
+            department: facts.department,
+            maximum: Some(money("100", "VND")),
+        };
         assert!(b.permits(facts));
-        assert!(!b.permits(Facts{amount:Some(money("100.00000001","VND")),..facts}));
-        assert!(!b.permits(Facts{amount:Some(money("1","USD")),..facts}));
-        assert!(!b.permits(Facts{amount:None,..facts}));
-        assert!(!b.permits(Facts{department:None,..facts}));
-        assert!(!Boundary{maximum:None,..b}.permits(facts));
-        assert!(!Boundary{department:None,..b}.subset_of(b));
-        assert!(!Boundary{maximum:Some(money("101","VND")),..b}.subset_of(b));
-        assert!(Boundary{maximum:Some(money("50","VND")),..b}.subset_of(b));
+        assert!(!b.permits(Facts {
+            amount: Some(money("100.00000001", "VND")),
+            ..facts
+        }));
+        assert!(!b.permits(Facts {
+            amount: Some(money("1", "USD")),
+            ..facts
+        }));
+        assert!(!b.permits(Facts {
+            amount: None,
+            ..facts
+        }));
+        assert!(!b.permits(Facts {
+            department: None,
+            ..facts
+        }));
+        assert!(!Boundary { maximum: None, ..b }.permits(facts));
+        assert!(
+            !Boundary {
+                department: None,
+                ..b
+            }
+            .subset_of(b)
+        );
+        assert!(
+            !Boundary {
+                maximum: Some(money("101", "VND")),
+                ..b
+            }
+            .subset_of(b)
+        );
+        assert!(
+            Boundary {
+                maximum: Some(money("50", "VND")),
+                ..b
+            }
+            .subset_of(b)
+        );
     }
     #[test]
     fn delegation_requires_live_grant_and_own_credential() {
-        let company=CompanyScope{tenant:key(1),company:key(2)};
-        let facts=Facts{company,document_type:key(3),department:Some(key(4)),
-            amount:Some(money("100","VND")),owner:key(5),assignee:key(6),policy:key(7),obligation:key(8)};
-        let actor=key(9);
-        let ctx=CommandContext{command:key(10),correlation:key(11),actor:Principal::User(actor),
-            scope:ResourceScope::Company(company),expected_version:None,
-            occurred_at:"2026-11-30T00:00:00Z".parse().unwrap()};
-        let now=ctx.occurred_at.timestamp();
-        let boundary=Boundary{company,document_type:facts.document_type,department:facts.department,maximum:Some(money("100","VND"))};
-        let grant=Grant{id:key(12),actor:facts.assignee,policy:facts.policy,purpose:Purpose::DigitalSign,
-            boundary,active:true,starts:now-100,ends:now+100,delegable:true};
-        let delegation=Delegation{id:key(13),source_grant:grant.id,grantor:facts.assignee,delegate:actor,
-            policy:facts.policy,purpose:Purpose::DigitalSign,boundary,starts:now-50,ends:now+50,revoked:false,approved_by:key(14)};
-        let mut evaluation=Evaluation{context:&ctx,facts,purpose:Purpose::DigitalSign,
-            actor_membership_active:true,represented_membership_active:true,source_grant:grant,
-            delegation:Some(delegation),credential_actor:Some(actor),base_permission_passed:true};
-        assert_eq!(evaluation.evaluate().unwrap().represented,facts.assignee);
-        evaluation.credential_actor=Some(facts.assignee);
-        assert_eq!(evaluation.evaluate(),Err(Denial::Credential));
-        evaluation.credential_actor=Some(actor);
-        evaluation.delegation=Some(Delegation{revoked:true,..delegation});
-        assert_eq!(evaluation.evaluate(),Err(Denial::Delegation));
-        evaluation.delegation=Some(delegation);
-        evaluation.source_grant=Grant{active:false,..grant};
-        assert_eq!(evaluation.evaluate(),Err(Denial::Authority));
+        let company = CompanyScope {
+            tenant: key(1),
+            company: key(2),
+        };
+        let facts = Facts {
+            company,
+            document_type: key(3),
+            department: Some(key(4)),
+            amount: Some(money("100", "VND")),
+            owner: key(5),
+            assignee: key(6),
+            policy: key(7),
+            obligation: key(8),
+        };
+        let actor = key(9);
+        let ctx = CommandContext {
+            command: key(10),
+            correlation: key(11),
+            actor: Principal::User(actor),
+            scope: ResourceScope::Company(company),
+            expected_version: None,
+            occurred_at: "2026-11-30T00:00:00Z".parse().unwrap(),
+        };
+        let now = ctx.occurred_at.timestamp();
+        let boundary = Boundary {
+            company,
+            document_type: facts.document_type,
+            department: facts.department,
+            maximum: Some(money("100", "VND")),
+        };
+        let grant = Grant {
+            id: key(12),
+            actor: facts.assignee,
+            policy: facts.policy,
+            purpose: Purpose::DigitalSign,
+            boundary,
+            active: true,
+            starts: now - 100,
+            ends: now + 100,
+            delegable: true,
+        };
+        let delegation = Delegation {
+            id: key(13),
+            source_grant: grant.id,
+            grantor: facts.assignee,
+            delegate: actor,
+            policy: facts.policy,
+            purpose: Purpose::DigitalSign,
+            boundary,
+            starts: now - 50,
+            ends: now + 50,
+            revoked: false,
+            approved_by: key(14),
+        };
+        let mut evaluation = Evaluation {
+            context: &ctx,
+            facts,
+            purpose: Purpose::DigitalSign,
+            actor_membership_active: true,
+            represented_membership_active: true,
+            source_grant: grant,
+            delegation: Some(delegation),
+            credential_actor: Some(actor),
+            base_permission_passed: true,
+        };
+        assert_eq!(evaluation.evaluate().unwrap().represented, facts.assignee);
+        evaluation.credential_actor = Some(facts.assignee);
+        assert_eq!(evaluation.evaluate(), Err(Denial::Credential));
+        evaluation.credential_actor = Some(actor);
+        evaluation.delegation = Some(Delegation {
+            revoked: true,
+            ..delegation
+        });
+        assert_eq!(evaluation.evaluate(), Err(Denial::Delegation));
+        evaluation.delegation = Some(delegation);
+        evaluation.source_grant = Grant {
+            active: false,
+            ..grant
+        };
+        assert_eq!(evaluation.evaluate(), Err(Denial::Authority));
     }
-
 }

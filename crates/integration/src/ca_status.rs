@@ -48,9 +48,7 @@ pub fn observe(state: State, event: Event) -> Observation {
     match (state, event) {
         (S::Prepared, E::RequireAuthorization) => O::Transition(S::AuthorizationRequired),
         (S::AuthorizationRequired, E::DispatchRecorded) => O::Transition(S::Submitted),
-        (S::Submitted | S::Pending | S::Unknown, E::ProviderPending) => {
-            O::Transition(S::Pending)
-        }
+        (S::Submitted | S::Pending | S::Unknown, E::ProviderPending) => O::Transition(S::Pending),
         (S::Submitted | S::Pending | S::Unknown, E::Timeout) => O::Transition(S::Unknown),
         (S::Submitted | S::Pending | S::Unknown, E::ProviderSignatureReceived) => {
             O::Transition(S::SignatureReceived)
@@ -158,8 +156,14 @@ mod tests {
 
     #[test]
     fn stale_artifact_or_fence_preserves_evidence() {
-        let head = ArtifactHead { version: 1, sha256: [1; 32] };
-        let next = ArtifactHead { version: 2, sha256: [2; 32] };
+        let head = ArtifactHead {
+            version: 1,
+            sha256: [1; 32],
+        };
+        let next = ArtifactHead {
+            version: 2,
+            sha256: [2; 32],
+        };
         assert_eq!(
             finalize_candidate(State::Validating, head, next, 1, 1, true, true),
             Finalization::PreserveEvidenceOnly

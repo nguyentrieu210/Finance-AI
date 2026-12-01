@@ -107,7 +107,8 @@ impl Capabilities {
     pub fn check(&self, request: &Request, now_unix: u64) -> Result<(), Error> {
         if self.approved_contract_hash.is_none()
             || self.activation == Activation::NotConfigured
-            || (self.activation == Activation::SandboxOnly && self.environment != Environment::Sandbox)
+            || (self.activation == Activation::SandboxOnly
+                && self.environment != Environment::Sandbox)
         {
             return Err(Error::NotConfigured);
         }
@@ -116,7 +117,8 @@ impl Capabilities {
         }
         // Without authoritative status and safe submission semantics an
         // automated retry cannot distinguish success from timeout.
-        if !self.authenticated_status || !self.idempotent_submit
+        if !self.authenticated_status
+            || !self.idempotent_submit
             || !self.algorithms.contains(&request.digest.algorithm())
             || self.digest_kind != request.digest_kind
         {
@@ -125,7 +127,8 @@ impl Capabilities {
         if now_unix >= request.expires_unix {
             return Err(Error::Expired);
         }
-        if request.artifact_version == 0 || request.fence == 0
+        if request.artifact_version == 0
+            || request.fence == 0
             || request.expires_unix - now_unix > 1800
         {
             return Err(Error::InvalidBinding);
@@ -134,7 +137,9 @@ impl Capabilities {
     }
 
     pub fn check_batch_size(&self, size: usize) -> Result<(), Error> {
-        if size == 0 || self.max_batch == 0 || size > usize::from(self.max_batch)
+        if size == 0
+            || self.max_batch == 0
+            || size > usize::from(self.max_batch)
             || (size > 1 && !self.supports_batch)
         {
             return Err(Error::Unsupported);
@@ -222,8 +227,10 @@ pub fn validate_result_binding(
     let o = &result.observation;
     if !valid_provider_text(provider_request_id, 256)
         || !valid_provider_text(&o.raw_status, 128)
-        || o.provider != request.provider || o.environment != request.environment
-        || o.transaction != request.transaction || o.provider_request_id != provider_request_id
+        || o.provider != request.provider
+        || o.environment != request.environment
+        || o.transaction != request.transaction
+        || o.provider_request_id != provider_request_id
         || result.digest != request.digest
         || result.certificate_fingerprint != request.certificate_fingerprint
     {
@@ -259,8 +266,11 @@ pub struct Validation {
 
 pub fn profile_result(required: Profile, checks: Validation) -> Check {
     let mut required_checks = vec![
-        checks.integrity, checks.trust, checks.revocation,
-        checks.permitted_changes, checks.prior_signatures,
+        checks.integrity,
+        checks.trust,
+        checks.revocation,
+        checks.permitted_changes,
+        checks.prior_signatures,
     ];
     if required != Profile::BaselineB {
         required_checks.push(checks.signature_timestamp);
@@ -285,9 +295,21 @@ pub fn profile_result(required: Profile, checks: Validation) -> Check {
 pub trait CaPort {
     fn capabilities(&self) -> Result<Capabilities, Error>;
     async fn submit(&self, request: &Request) -> Result<Observation, Error>;
-    async fn query_status(&self, request: &Request, provider_request_id: &str) -> Result<Observation, Error>;
-    async fn fetch_result(&self, request: &Request, provider_request_id: &str) -> Result<SignatureResult, Error>;
-    async fn cancel_if_supported(&self, request: &Request, provider_request_id: &str) -> Result<Observation, Error>;
+    async fn query_status(
+        &self,
+        request: &Request,
+        provider_request_id: &str,
+    ) -> Result<Observation, Error>;
+    async fn fetch_result(
+        &self,
+        request: &Request,
+        provider_request_id: &str,
+    ) -> Result<SignatureResult, Error>;
+    async fn cancel_if_supported(
+        &self,
+        request: &Request,
+        provider_request_id: &str,
+    ) -> Result<Observation, Error>;
 }
 
 #[cfg(test)]
@@ -301,16 +323,32 @@ mod tests {
 
     fn request() -> Request {
         Request {
-            scope: CompanyScope { tenant: id(1), company: id(2) },
-            envelope: id(3), revision: id(4), document: id(5), field: id(6),
-            participant: id(7), actor: id(8), transaction: id(9), command: id(10),
-            correlation: id(11), business_hash: [1;32], artifact_version: 1,
-            artifact_hash: [2;32], prepared_pdf_hash: [3;32],
-            certificate_fingerprint: [4;32], digest_kind: DigestKind::CmsSignedAttributes,
-            digest: Digest::new(DigestAlgorithm::Sha256, vec![5;32]).unwrap(),
-            consent_hash: [6;32], provider: Provider::ViettelMySign,
-            environment: Environment::Sandbox, profile: Profile::BaselineT,
-            fence: 1, expires_unix: 1200,
+            scope: CompanyScope {
+                tenant: id(1),
+                company: id(2),
+            },
+            envelope: id(3),
+            revision: id(4),
+            document: id(5),
+            field: id(6),
+            participant: id(7),
+            actor: id(8),
+            transaction: id(9),
+            command: id(10),
+            correlation: id(11),
+            business_hash: [1; 32],
+            artifact_version: 1,
+            artifact_hash: [2; 32],
+            prepared_pdf_hash: [3; 32],
+            certificate_fingerprint: [4; 32],
+            digest_kind: DigestKind::CmsSignedAttributes,
+            digest: Digest::new(DigestAlgorithm::Sha256, vec![5; 32]).unwrap(),
+            consent_hash: [6; 32],
+            provider: Provider::ViettelMySign,
+            environment: Environment::Sandbox,
+            profile: Profile::BaselineT,
+            fence: 1,
+            expires_unix: 1200,
         }
     }
 
@@ -318,16 +356,22 @@ mod tests {
     fn capability_does_not_activate_unconfigured_provider() {
         let request = request();
         let mut cap = Capabilities {
-            provider: request.provider, environment: request.environment,
-            activation: Activation::NotConfigured, approved_contract_hash: None,
+            provider: request.provider,
+            environment: request.environment,
+            activation: Activation::NotConfigured,
+            approved_contract_hash: None,
             algorithms: vec![DigestAlgorithm::Sha256],
-            digest_kind: DigestKind::CmsSignedAttributes, supports_batch: false, max_batch: 1,
-            authenticated_status: true, authenticated_callback: false,
-            idempotent_submit: true, cancel: false,
+            digest_kind: DigestKind::CmsSignedAttributes,
+            supports_batch: false,
+            max_batch: 1,
+            authenticated_status: true,
+            authenticated_callback: false,
+            idempotent_submit: true,
+            cancel: false,
         };
         assert_eq!(cap.check(&request, 1000), Err(Error::NotConfigured));
         cap.activation = Activation::SandboxOnly;
-        cap.approved_contract_hash = Some([9;32]);
+        cap.approved_contract_hash = Some([9; 32]);
         assert_eq!(cap.check(&request, 1000), Ok(()));
         assert_eq!(cap.check(&request, 1200), Err(Error::Expired));
         assert_eq!(cap.check_batch_size(2), Err(Error::Unsupported));
@@ -340,35 +384,65 @@ mod tests {
         let request = request();
         let mut result = SignatureResult {
             observation: Observation {
-                provider: request.provider, environment: request.environment,
-                transaction: request.transaction, provider_request_id: "synthetic-id".into(),
-                status: ProviderStatus::SignatureReceived, raw_status: "fixture".into(),
-                observed_unix: 1100, evidence_hash: [7;32],
+                provider: request.provider,
+                environment: request.environment,
+                transaction: request.transaction,
+                provider_request_id: "synthetic-id".into(),
+                status: ProviderStatus::SignatureReceived,
+                raw_status: "fixture".into(),
+                observed_unix: 1100,
+                evidence_hash: [7; 32],
             },
-            digest: request.digest.clone(), certificate_fingerprint: request.certificate_fingerprint,
-            signature: vec![1,2,3],
+            digest: request.digest.clone(),
+            certificate_fingerprint: request.certificate_fingerprint,
+            signature: vec![1, 2, 3],
         };
-        assert_eq!(validate_result_binding(&request, "synthetic-id", &result, false), Err(Error::Unverified));
-        assert_eq!(validate_result_binding(&request, "wrong-id", &result, true), Err(Error::ProviderConflict));
-        assert_eq!(validate_result_binding(&request, "synthetic-id", &result, true), Ok(()));
-        result.certificate_fingerprint = [0;32];
-        assert_eq!(validate_result_binding(&request, "synthetic-id", &result, true), Err(Error::ProviderConflict));
+        assert_eq!(
+            validate_result_binding(&request, "synthetic-id", &result, false),
+            Err(Error::Unverified)
+        );
+        assert_eq!(
+            validate_result_binding(&request, "wrong-id", &result, true),
+            Err(Error::ProviderConflict)
+        );
+        assert_eq!(
+            validate_result_binding(&request, "synthetic-id", &result, true),
+            Ok(())
+        );
+        result.certificate_fingerprint = [0; 32];
+        assert_eq!(
+            validate_result_binding(&request, "synthetic-id", &result, true),
+            Err(Error::ProviderConflict)
+        );
     }
 
     #[test]
     fn higher_pades_profile_requires_evidence() {
         let mut report = Validation {
-            integrity: Check::Valid, trust: Check::Valid, revocation: Check::Valid,
-            permitted_changes: Check::Valid, prior_signatures: Check::Valid,
-            signature_timestamp: Check::Valid, long_term_material: Check::Indeterminate,
+            integrity: Check::Valid,
+            trust: Check::Valid,
+            revocation: Check::Valid,
+            permitted_changes: Check::Valid,
+            prior_signatures: Check::Valid,
+            signature_timestamp: Check::Valid,
+            long_term_material: Check::Indeterminate,
             archival_timestamp: Check::Indeterminate,
         };
         assert_eq!(profile_result(Profile::BaselineT, report), Check::Valid);
-        assert_eq!(profile_result(Profile::BaselineLt, report), Check::Indeterminate);
+        assert_eq!(
+            profile_result(Profile::BaselineLt, report),
+            Check::Indeterminate
+        );
         report.long_term_material = Check::Valid;
-        assert_eq!(profile_result(Profile::BaselineLta, report), Check::Indeterminate);
+        assert_eq!(
+            profile_result(Profile::BaselineLta, report),
+            Check::Indeterminate
+        );
         report.integrity = Check::Invalid;
         assert_eq!(profile_result(Profile::BaselineB, report), Check::Invalid);
-        assert_eq!(Digest::new(DigestAlgorithm::Sha256, vec![1;31]), Err(Error::InvalidDigest));
+        assert_eq!(
+            Digest::new(DigestAlgorithm::Sha256, vec![1; 31]),
+            Err(Error::InvalidDigest)
+        );
     }
 }

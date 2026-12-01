@@ -25,8 +25,7 @@ struct SessionScope {
 /// Separate rollout gate: an old backend, absent migration, or absent object
 /// storage must never advertise legacy Word admission.
 pub(super) async fn legacy_word_upload_available(state: &OrganizationState) -> bool {
-    if state.storage.is_none()
-        || std::env::var("FINANCE_LEGACY_DOC_ENABLED").as_deref() != Ok("1")
+    if state.storage.is_none() || std::env::var("FINANCE_LEGACY_DOC_ENABLED").as_deref() != Ok("1")
     {
         return false;
     }

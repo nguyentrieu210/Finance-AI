@@ -14,7 +14,10 @@ fn metadata_limits_and_checksum_are_fail_closed() {
     assert!(Sha256Digest::parse(&"A".repeat(64)).is_err());
     assert!(Sha256Digest::parse("abcd").is_err());
     assert!(DeclaredMime::parse("application/zip").is_err());
-    assert_eq!(DeclaredMime::parse("application/msword"), Ok(DeclaredMime::Doc));
+    assert_eq!(
+        DeclaredMime::parse("application/msword"),
+        Ok(DeclaredMime::Doc)
+    );
     let mime = DeclaredMime::parse("application/pdf").unwrap();
     assert_eq!(
         UploadMetadata::new(0, digest('a'), mime, DEFAULT_MAX_FILE_BYTES),

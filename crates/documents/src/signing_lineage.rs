@@ -76,8 +76,10 @@ pub fn validate_append(
         return Err(Error::Unverified);
     }
     let allowed: BTreeSet<_> = allowed_fields.iter().copied().collect();
-    if allowed.len() != allowed_fields.len() || allowed.len() > 512
-        || !allowed.contains(&expected_field) || before.len() >= 512
+    if allowed.len() != allowed_fields.len()
+        || allowed.len() > 512
+        || !allowed.contains(&expected_field)
+        || before.len() >= 512
         || after.len() != before.len() + 1
     {
         return Err(Error::UnexpectedFields);
@@ -87,9 +89,12 @@ pub fn validate_append(
         if !seen.insert(old.field) || !allowed.contains(&old.field) || old.field == expected_field {
             return Err(Error::UnexpectedFields);
         }
-        if old != current || old.integrity != Integrity::Valid
-            || old.signed_revision == 0 || old.signed_revision > previous.version
-            || old.signed_revision_len == 0 || old.signed_revision_len > previous.byte_len
+        if old != current
+            || old.integrity != Integrity::Valid
+            || old.signed_revision == 0
+            || old.signed_revision > previous.version
+            || old.signed_revision_len == 0
+            || old.signed_revision_len > previous.byte_len
         {
             return Err(Error::Unverified);
         }
@@ -116,38 +121,185 @@ mod tests {
     #[test]
     fn validates_expected_append_and_rejects_changed_business_snapshot() {
         let binding = Binding {
-            scope: CompanyScope { tenant: id(1), company: id(2) },
+            scope: CompanyScope {
+                tenant: id(1),
+                company: id(2),
+            },
             envelope: id(3),
             document: id(4),
             business_snapshot_hash: [1; 32],
         };
-        let prev = Artifact { binding, version: 1, digest: [2; 32], byte_len: 100 };
-        let next = Artifact { binding, version: 2, digest: [3; 32], byte_len: 150 };
+        let prev = Artifact {
+            binding,
+            version: 1,
+            digest: [2; 32],
+            byte_len: 100,
+        };
+        let next = Artifact {
+            binding,
+            version: 2,
+            digest: [3; 32],
+            byte_len: 150,
+        };
         let field = id(5);
-        let signed = Signature { field, signed_revision: 2, integrity: Integrity::Valid, signature_digest: [10; 32], certificate_fingerprint: [11; 32], signed_revision_len: 150 };
-        assert_eq!(validate_append(prev, next, prev.digest, &[], &[signed], field, &[field], true, true), Ok(()));
-        let changed = Artifact { binding: Binding { business_snapshot_hash: [9; 32], ..binding }, ..next };
-        assert_eq!(validate_append(prev, changed, prev.digest, &[], &[signed], field, &[field], true, true), Err(Error::WrongBinding));
-        assert_eq!(validate_append(prev, next, prev.digest, &[], &[signed], field, &[field], false, true), Err(Error::NonIncremental));
-        assert_eq!(validate_append(prev, next, prev.digest, &[], &[signed], field, &[field], true, false), Err(Error::Unverified));
+        let signed = Signature {
+            field,
+            signed_revision: 2,
+            integrity: Integrity::Valid,
+            signature_digest: [10; 32],
+            certificate_fingerprint: [11; 32],
+            signed_revision_len: 150,
+        };
+        assert_eq!(
+            validate_append(
+                prev,
+                next,
+                prev.digest,
+                &[],
+                &[signed],
+                field,
+                &[field],
+                true,
+                true
+            ),
+            Ok(())
+        );
+        let changed = Artifact {
+            binding: Binding {
+                business_snapshot_hash: [9; 32],
+                ..binding
+            },
+            ..next
+        };
+        assert_eq!(
+            validate_append(
+                prev,
+                changed,
+                prev.digest,
+                &[],
+                &[signed],
+                field,
+                &[field],
+                true,
+                true
+            ),
+            Err(Error::WrongBinding)
+        );
+        assert_eq!(
+            validate_append(
+                prev,
+                next,
+                prev.digest,
+                &[],
+                &[signed],
+                field,
+                &[field],
+                false,
+                true
+            ),
+            Err(Error::NonIncremental)
+        );
+        assert_eq!(
+            validate_append(
+                prev,
+                next,
+                prev.digest,
+                &[],
+                &[signed],
+                field,
+                &[field],
+                true,
+                false
+            ),
+            Err(Error::Unverified)
+        );
     }
 
     #[test]
     fn does_not_accept_invalid_or_replaced_prior_signature() {
         let binding = Binding {
-            scope: CompanyScope { tenant: id(1), company: id(2) },
+            scope: CompanyScope {
+                tenant: id(1),
+                company: id(2),
+            },
             envelope: id(3),
             document: id(4),
             business_snapshot_hash: [1; 32],
         };
-        let prev = Artifact { binding, version: 2, digest: [2; 32], byte_len: 150 };
-        let next = Artifact { binding, version: 3, digest: [3; 32], byte_len: 200 };
-        let first = Signature { field: id(5), signed_revision: 2, integrity: Integrity::Valid, signature_digest: [10; 32], certificate_fingerprint: [11; 32], signed_revision_len: 150 };
-        let second = Signature { field: id(6), signed_revision: 3, integrity: Integrity::Valid, signature_digest: [10; 32], certificate_fingerprint: [11; 32], signed_revision_len: 200 };
+        let prev = Artifact {
+            binding,
+            version: 2,
+            digest: [2; 32],
+            byte_len: 150,
+        };
+        let next = Artifact {
+            binding,
+            version: 3,
+            digest: [3; 32],
+            byte_len: 200,
+        };
+        let first = Signature {
+            field: id(5),
+            signed_revision: 2,
+            integrity: Integrity::Valid,
+            signature_digest: [10; 32],
+            certificate_fingerprint: [11; 32],
+            signed_revision_len: 150,
+        };
+        let second = Signature {
+            field: id(6),
+            signed_revision: 3,
+            integrity: Integrity::Valid,
+            signature_digest: [10; 32],
+            certificate_fingerprint: [11; 32],
+            signed_revision_len: 200,
+        };
         let allowed = [first.field, second.field];
-        assert_eq!(validate_append(prev, next, prev.digest, &[first], &[first, second], second.field, &allowed, true, true), Ok(()));
-        let invalid = Signature { integrity: Integrity::Indeterminate, ..first };
-        assert_eq!(validate_append(prev, next, prev.digest, &[first], &[invalid, second], second.field, &allowed, true, true), Err(Error::Unverified));
-        assert_eq!(validate_append(prev, next, prev.digest, &[first], &[first, second], second.field, &[first.field], true, true), Err(Error::UnexpectedFields));
+        assert_eq!(
+            validate_append(
+                prev,
+                next,
+                prev.digest,
+                &[first],
+                &[first, second],
+                second.field,
+                &allowed,
+                true,
+                true
+            ),
+            Ok(())
+        );
+        let invalid = Signature {
+            integrity: Integrity::Indeterminate,
+            ..first
+        };
+        assert_eq!(
+            validate_append(
+                prev,
+                next,
+                prev.digest,
+                &[first],
+                &[invalid, second],
+                second.field,
+                &allowed,
+                true,
+                true
+            ),
+            Err(Error::Unverified)
+        );
+        assert_eq!(
+            validate_append(
+                prev,
+                next,
+                prev.digest,
+                &[first],
+                &[first, second],
+                second.field,
+                &[first.field],
+                true,
+                true
+            ),
+            Err(Error::UnexpectedFields)
+        );
     }
 }
