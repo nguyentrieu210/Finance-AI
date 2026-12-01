@@ -601,3 +601,21 @@
  .nv-dossier-detail>.nv-dossier-workbench{flex:1;height:auto;min-height:0!important;overflow:hidden}
  .nv-dossier-detail>.nv-dossier-workbench>.nv-dossier-primary,.nv-dossier-detail>.nv-dossier-workbench>.nv-dossier-progress{border-radius:var(--nv-workspace-radius)}
 }
+
+/* Intake assistant: use the existing theme roles; no independent palette. */
+.nv-intake-assistant{display:grid;gap:8px;border:1px solid color-mix(in srgb,var(--nv-accent) 28%,var(--nv-border));border-radius:var(--nv-workspace-radius);background:linear-gradient(115deg,var(--nv-surface),var(--nv-dash-brand-bg));padding:12px;margin-bottom:10px;min-width:0}
+.nv-intake-assistant-head{gap:8px;flex-wrap:wrap;color:var(--nv-text)}
+.nv-intake-assistant-head>svg{color:var(--nv-accent)}
+.nv-intake-assistant-head>strong{font-size:14px}
+.nv-intake-assistant-note{font-size:12px;color:var(--nv-muted);margin:0!important}
+.nv-intake-assistant .nv-kit-upload{background:var(--nv-surface);border-color:var(--nv-accent);min-width:0}
+.nv-intake-assistant-result,.nv-intake-original{display:grid;gap:8px;min-width:0;background:var(--nv-surface);border:1px solid var(--nv-border);border-radius:var(--nv-panel-radius);padding:10px}
+.nv-intake-assistant-result p,.nv-intake-original p{margin:0}
+.nv-intake-assistant-result>label,.nv-intake-original>label{display:grid;gap:4px}
+.nv-intake-candidates,.nv-intake-source-list{display:grid;gap:4px;min-width:0}
+.nv-intake-candidate,.nv-intake-source-list>div{display:grid;gap:2px;border-bottom:1px solid var(--nv-border);padding:4px 0;min-width:0;overflow-wrap:anywhere}
+.nv-intake-source,.nv-intake-source-list small,.nv-intake-original small{color:var(--nv-muted);font-size:11px;overflow-wrap:anywhere}
+.nv-intake-assistant-result .nv-kit-check{font-size:12px;align-items:flex-start}
+.nv-intake-assistant-result small{overflow-wrap:anywhere}
+.nv-intake-progress-note{margin:0;padding:8px;border-radius:var(--nv-panel-radius);background:var(--nv-info-bg);color:var(--nv-info);font-size:12px;overflow-wrap:anywhere}
+.nv-intake-official-source{border:1px solid var(--nv-border);border-radius:var(--nv-panel-radius);padding:8px}

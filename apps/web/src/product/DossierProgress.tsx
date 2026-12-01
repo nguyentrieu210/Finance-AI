@@ -1,5 +1,5 @@
 import {ProgressStepper,type ProgressStep} from '../ui-kit';
-export function DossierProgress({business,company,code,status,current,steps,onSelect,documentNote}:{business:string;company?:string;code?:string;status:string;current:number;steps:ProgressStep[];onSelect?:(step:number)=>void;documentNote?:string}){
+export function DossierProgress({business,company,code,status,current,steps,onSelect,documentNote,intakeNote}:{business:string;company?:string;code?:string;status:string;current:number;steps:ProgressStep[];onSelect?:(step:number)=>void;documentNote?:string;intakeNote?:string}){
  return <>
  <h2>Tiến độ hồ sơ</h2>
  <dl className="nv-dossier-progress-facts">
@@ -8,6 +8,7 @@ export function DossierProgress({business,company,code,status,current,steps,onSe
  {code&&<div><dt>Mã hồ sơ</dt><dd>{code}</dd></div>}
  <div><dt>Trạng thái</dt><dd>{status}</dd></div>
  </dl>
+ {intakeNote&&<p className="nv-intake-progress-note">Trợ lý tài liệu · {intakeNote}</p>}
  <ProgressStepper steps={steps} current={current} onSelect={onSelect}/>
  {documentNote&&<p className="nv-dossier-progress-note">{documentNote}</p>}
  </>;

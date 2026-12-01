@@ -7,15 +7,16 @@ import {intakeCases,intakeLabel,type IntakeKind} from './draft-intake';
 import {fields,makeIntakeWorkbook,readIntakeWorkbook,intakeDocumentKind,intakeMime,intakeFilename,intakeFileVersion,MAX_DRAFT_BYTES,type DraftData} from './draft-intake-document';
 import {sha256} from './reference-packages/original-renderer';
 import {useUnsavedChanges} from './useUnsavedChanges';
+import {candidateValues,type ConfirmedIntake} from './document-intake';
 type D=components['schemas']['Dossier'];type Doc=components['schemas']['Document'];type Grant=components['schemas']['UploadGrant'];type Intent=components['schemas']['UploadIntent'];
 type PendingCommand={path:string;body?:string;version:string;key:string;step:string};
 type Pending={data:DraftData;file:Uint8Array;sha:string;b64:string;version:string;key:string;attempt:number;intent?:Intent;grant?:Grant;uploaded?:boolean;command?:PendingCommand};
 const emptyRow=()=>({description:'',quantity:'',unit_price:'',amount:''});
-export function DraftIntakePanel({dossier,reference,onReference,onMode,onNext,disabled=false,onBusy,onData,requesterName,saveTarget,wizard=false,onSavedState}:{dossier:D;reference?:string;onReference:(code:string)=>void;onMode:(mode:'loading'|'draft'|'official'|'error')=>void;onNext:(code:string)=>void;disabled?:boolean;onBusy?:(busy:boolean)=>void;onData?:(data:{values:Record<string,string>;rows:DraftData['rows']})=>void;requesterName?:string;saveTarget?:HTMLElement|null;wizard?:boolean;onSavedState?:(saved:boolean)=>void}){
+export function DraftIntakePanel({dossier,reference,onReference,onMode,onNext,disabled=false,onBusy,onData,requesterName,saveTarget,wizard=false,onSavedState,intakeSource}:{dossier:D;reference?:string;onReference:(code:string)=>void;onMode:(mode:'loading'|'draft'|'official'|'error')=>void;onNext:(code:string)=>void;disabled?:boolean;onBusy?:(busy:boolean)=>void;onData?:(data:{values:Record<string,string>;rows:DraftData['rows']})=>void;requesterName?:string;saveTarget?:HTMLElement|null;wizard?:boolean;onSavedState?:(saved:boolean)=>void;intakeSource?:ConfirmedIntake}){
  const base='/v1/dossiers/'+encodeURIComponent(dossier.id),[caseCode,setCase]=useState(reference??''),[values,setValues]=useState<Record<string,string>>(()=>({currency:'VND',document_date:new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(new Date()),requester:requesterName??''})),[rows,setRows]=useState<DraftData['rows']>([]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[loaded,setLoaded]=useState(false),[pendingDoc,setPendingDoc]=useState<Doc>(),[savedDoc,setSavedDoc]=useState<Doc>(),[official,setOfficial]=useState(false),[dirty,setDirty]=useState(false),[editCase,setEditCase]=useState(!reference);
  const inFlight=useRef(false),pending=useRef<Pending|undefined>(undefined),abort=useRef<AbortController|undefined>(undefined);
  const [showErrors,setShowErrors]=useState(false),[failedDoc,setFailedDoc]=useState<Doc>(),[previousSaved,setPreviousSaved]=useState<Doc>(),[recovery,setRecovery]=useState(false);
- const lastAttempt=useRef<DraftData|undefined>(undefined);
+ const lastAttempt=useRef<DraftData|undefined>(undefined),intakeSeed=useRef(false);
  useUnsavedChanges(dirty||!!pending.current||!!lastAttempt.current);
  const problems:Record<string,string>={};
  if(!values.requester?.trim())problems.requester='Nhập tên người đề nghị.';
@@ -63,6 +64,10 @@ export function DraftIntakePanel({dossier,reference,onReference,onMode,onNext,di
    if(latest&&['CLEAN','EXTRACTED'].includes(latest.state)){
     const data=await readSaved(latest,c.signal);if(c.signal.aborted||abort.current!==c)return;
     applyValues(data);setSavedDoc(latest);setDirty(false);lastAttempt.current=undefined;setNotice('Đã lưu thông tin.');
+   }
+   if(!latest&&!intakeSeed.current&&intakeSource){
+    intakeSeed.current=true;const seed=candidateValues(intakeSource.candidates);
+    if(Object.keys(seed).length){setValues(old=>({...old,...seed}));setDirty(true);setNotice('Đã điền đề xuất từ tài liệu. Kiểm tra và lưu thông tin để tiếp tục.')}
    }
    setLoaded(true);
   }catch(e){if(!c.signal.aborted&&abort.current===c){setError(message(e));onMode('error')}}
@@ -175,6 +180,7 @@ export function DraftIntakePanel({dossier,reference,onReference,onMode,onNext,di
  {error&&<Alert tone="danger">{error} <Button disabled={busy||!!pending.current} onClick={()=>void load()}>Thử tải lại</Button></Alert>}
  {!loaded&&!error&&<p role="status">Đang tải thông tin hồ sơ…</p>}
  {notice&&<p role="status">{notice}</p>}
+ {intakeSource&&<details className="nv-intake-disclosure"><summary>Nguồn dữ liệu đề xuất · {intakeSource.file.name}</summary><div className="nv-intake-source-list">{intakeSource.candidates.map(c=><div key={c.key}><strong>{c.label}: {c.value}</strong><small>{c.location} · {c.raw}</small></div>)}{!intakeSource.candidates.length&&<small>Chưa có giá trị nhận diện đủ căn cứ.</small>}<small>Đề xuất chưa được xác minh, dữ liệu tài chính chỉ được ghi nhận khi lưu qua máy chủ.</small></div></details>}
  {recovery&&pending.current&&!pending.current.command&&<Alert tone="warning">Lần tải cần được cập nhật trước khi tiếp tục. <Button disabled={busy||disabled} onClick={()=>void recoverPending()}>Khôi phục lần lưu</Button></Alert>}
  {(failedDoc||pendingDoc)&&previousSaved&&<Button disabled={busy||!!pending.current} onClick={()=>void restorePrevious()}>Dùng bản lưu trước</Button>}
  {pendingDoc&&<Alert tone="info">{pendingDoc.state==='PENDING_UPLOAD'?'Lần lưu trước chưa tải xong. Liên hệ người quản trị để kiểm tra lần lưu trước.':'Thông tin đã được tiếp nhận, đang kiểm tra an toàn. Có thể tiếp tục bổ sung chứng từ.'} </Alert>}

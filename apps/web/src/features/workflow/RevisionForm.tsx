@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import {createPortal} from 'react-dom';
 import {useUnsavedChanges} from '../../product/useUnsavedChanges';
 import {ApiError} from '../../product/sessionApi';
+import {officialValues,type ConfirmedIntake} from '../../product/document-intake';
 
 type Field = {key:string;label?:string;type:'text'|'decimal'|'money'|'date'|'boolean'|'enum'|'table';table?:{row_schema:{fields:Field[]};min_rows:number;max_rows:number;calculations?:{target:string}[];totals?:string[]};required:boolean;required_when_visible:boolean;visible_if?:{field:string;equals:unknown}|null;options?:string[]|null;source_path?:string;layout?:{row:number;column:number;width:number}};
 type Pin = {revision_id:string;policy_id:string;form_version_id:string;schema_hash:string;schema:{version:number;fields:Field[]};origin:string;bound_on:string;policy_current:boolean};
@@ -25,7 +26,7 @@ function visibleFields(fields:Field[],values:Values):Set<string>{
 
 export type RevisionFormState={ready:boolean;busy:boolean};
 type Access = {token:string;session?:never} | {session:true;token?:never};
-export function RevisionForm({dossierId,token,session,version,onSaved,onState,compact=false,externalDisabled=false,readOnly=false,saveTarget}:{dossierId:string;version:number;onSaved?:()=>void;onState?:(state:RevisionFormState)=>void;compact?:boolean;externalDisabled?:boolean;readOnly?:boolean;saveTarget?:HTMLElement|null}&Access){
+export function RevisionForm({dossierId,token,session,version,onSaved,onState,compact=false,externalDisabled=false,readOnly=false,saveTarget,intakeSource}:{dossierId:string;version:number;onSaved?:()=>void;onState?:(state:RevisionFormState)=>void;compact?:boolean;externalDisabled?:boolean;readOnly?:boolean;saveTarget?:HTMLElement|null;intakeSource?:ConfirmedIntake}&Access){
  const [pin,setPin]=useState<Pin|null>(null);
  const [values,setValues]=useState<Values>({});
  const [report,setReport]=useState<Report|null>(null);
@@ -34,7 +35,7 @@ export function RevisionForm({dossierId,token,session,version,onSaved,onState,co
  const request=useRef<FormRequest|null>(null);
  const pending=useRef<SaveAttempt|null>(null);
  const [loadedVersion,setLoadedVersion]=useState(version);
- const reloadAttempt=useRef<number|undefined>(undefined);
+ const reloadAttempt=useRef<number|undefined>(undefined),intakeSeed=useRef(false);
  const versionChanged=version>loadedVersion;
  const [saved,setSaved]=useState<Saved|null>(null);
  const [uncertain,setUncertain]=useState(false),[dirty,setDirty]=useState(false);
@@ -65,6 +66,7 @@ export function RevisionForm({dossierId,token,session,version,onSaved,onState,co
   const resumeRead=request.current?.kind==='read'&&request.current.controller.signal.aborted;
   if((busy&&!resumeRead)||uncertain||(dirty&&!resumeRead&&(!manual||!window.confirm('Tải lại sẽ thay các thông tin chưa lưu bằng bản đã lưu. Bạn có muốn tải lại?'))))return;
   void run<Pin|null>(path,async (data,signal)=>{
+   let seeded=0;
    if(data&&!Array.isArray(data.schema.fields))throw new Error('Schema không hợp lệ.');
    if(data){
     const response=await fetch(path+'/values/'+encodeURIComponent(data.revision_id),{headers:authHeaders,credentials,cache:'no-store',redirect:'error',signal});
@@ -72,9 +74,10 @@ export function RevisionForm({dossierId,token,session,version,onSaved,onState,co
     const prior=await response.json() as Saved|null;
     if(signal.aborted)return;
     if(prior&&(prior.revision_id!==data.revision_id||prior.schema_hash!==data.schema_hash||prior.dossier_version>version))throw new Error('Hồ sơ đã thay đổi. Tải lại chi tiết để cập nhật.');
-    setSaved(prior);setValues(prior?.values_json??{});
+    setSaved(prior);
+    if(!prior&&!readOnly&&data.policy_current&&intakeSource&&!intakeSeed.current){intakeSeed.current=true;const mapped=officialValues(data.schema.fields,intakeSource.candidates,{});seeded=mapped.applied;setValues(mapped.values)}else setValues(prior?.values_json??{});
    }
-   setPin(data);setReport(null);setDirty(false);setLoadedVersion(version);setMessage(!data?'Hồ sơ chưa có biểu mẫu chính thức được áp dụng.':data.policy_current?'':'Quy định áp dụng đã thay đổi. Cần cập nhật phiên bản hồ sơ trước khi tiếp tục.');
+   setPin(data);setReport(null);setDirty(seeded>0);setLoadedVersion(version);setMessage(seeded?'Đã điền '+seeded+' trường khớp biểu mẫu từ tài liệu; kiểm tra và lưu.':!data?'Hồ sơ chưa có biểu mẫu chính thức được áp dụng.':data.policy_current?'':'Quy định áp dụng đã thay đổi. Cần cập nhật phiên bản hồ sơ trước khi tiếp tục.');
   });
  }
  function change(key:string,value:unknown){
@@ -140,6 +143,7 @@ export function RevisionForm({dossierId,token,session,version,onSaved,onState,co
   {versionChanged&&<p role="alert">Hồ sơ vừa được cập nhật. Thông tin đang nhập vẫn được giữ; tải lại biểu mẫu để đối chiếu trước khi lưu.</p>}
   {pin&&<>
    {!compact&&<><p>Schema v{pin.schema.version} · {pin.origin} · {pin.bound_on}</p><p><code>{pin.schema_hash}</code></p></>}
+   {compact&&intakeSource&&<details className="nv-intake-official-source"><summary>Nguồn đề xuất · {intakeSource.file.name}</summary><div className="nv-intake-source-list">{intakeSource.candidates.map(c=><div key={c.key}><strong>{c.label}: {c.value}</strong><small>{c.location} · {c.raw}</small></div>)}<small>Chỉ trường tương thích được điền; không thay giá trị đã lưu.</small></div></details>}
    <p className="text-xs">Thông tin có nhãn “Bắt buộc” cần hoàn thiện để tiếp tục. Chứng từ được bổ sung ở bước tiếp theo.</p>
    <fieldset disabled={readOnly||busy||uncertain||externalDisabled||!pin.policy_current} className="grid grid-cols-1 gap-2 md:grid-cols-2">
     {pin.schema.fields.filter(f=>visible.has(f.key)).map(f=>{
