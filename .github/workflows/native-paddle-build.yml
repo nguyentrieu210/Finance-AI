@@ -16,6 +16,9 @@ concurrency:
   cancel-in-progress: true
 jobs:
   real-native-candidate:
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -73,6 +76,44 @@ jobs:
           export FINANCE_PADDLE_MODEL_MANIFEST="$RUNNER_TEMP/paddle-reviewed/manifest.json"
           export FINANCE_PADDLE_MODEL_ARCHIVES="$RUNNER_TEMP/paddle-reviewed/archives"
           bash scripts/build_native_paddle_candidate.sh 2>&1 | tee "$RUNNER_TEMP/native-paddle-qualification.log"
+      - name: Publish tested candidate by immutable registry digest
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          source_image="finance-paddle-native-candidate:${GITHUB_RUN_ID}"
+          registry="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/finance-paddle-native-candidate"
+          tag="$registry:sha-${GITHUB_SHA}-run-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          image_id=$(docker image inspect "$source_image" --format '{{.Id}}')
+          [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+          export DOCKER_CONFIG=$(mktemp -d)
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          unset GHCR_TOKEN
+          docker image tag "$source_image" "$tag"
+          docker image push "$tag"
+          ref=$(docker image inspect "$tag" --format '{{json .RepoDigests}}' | jq -er --arg prefix "$registry@sha256:" '[.[] | select(startswith($prefix))] | if length == 1 then .[0] else error("ambiguous registry digest") end')
+          [[ "$ref" =~ ^ghcr\.io/[a-z0-9._-]+/finance-paddle-native-candidate@sha256:[0-9a-f]{64}$ ]]
+          docker pull "$ref"
+          test "$(docker image inspect "$ref" --format '{{.Id}}')" = "$image_id"
+          mkdir -p "$RUNNER_TEMP/paddle-candidate-evidence"
+          jq -n --arg commit "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" \
+            --arg attempt "$GITHUB_RUN_ATTEMPT" --arg image "$ref" --arg image_id "$image_id" \
+            --arg base "$FINANCE_PADDLE_BASE_IMAGE" --arg sdk "$FINANCE_PADDLE_SDK_SHA256" \
+            --arg models "$FINANCE_PADDLE_MODEL_MANIFEST_SHA256" \
+            '{schema:"finance.paddle.candidate.v1",classification:"TESTED_CANDIDATE_NOT_PRODUCTION_APPROVAL",commit:$commit,run:$run,attempt:$attempt,image:$image,image_id:$image_id,base_image:$base,sdk_sha256:$sdk,model_manifest_sha256:$models,recognizers:["latin_PP-OCRv5_mobile_rec","latin_PP-OCRv3_mobile_rec"],tests:"PASS",activation:"NOT_ACTIVATED"}' > "$RUNNER_TEMP/paddle-candidate-evidence/image.json"
+          (cd "$RUNNER_TEMP/paddle-candidate-evidence"; sha256sum image.json > SHA256SUMS)
+          printf 'Tested candidate: %s\n' "$ref" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+        with:
+          name: native-paddle-image-evidence
+          path: ${{ runner.temp }}/paddle-candidate-evidence/
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: ${{ always() }}
         with:

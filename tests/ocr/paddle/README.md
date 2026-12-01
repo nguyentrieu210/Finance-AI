@@ -20,3 +20,7 @@ version/runtime, not relabel a different engine. A change to native runtime
 version requires reviewed evidence and explicit contract migration. The original
 accented phrase, amount, geometry and candidate-only assertions remain mandatory.
 No provider/image supplied => both Paddle jobs fail closed, no release.
+
+## Candidate registry and activation
+
+Manual native build on dev verifies the configured input digests, downloads the exact SDK and model archives, checks both Latin inference variants, and only then publishes a uniquely tagged candidate in the repository owner container registry. The registry digest is pulled back and its image identity verified. A separate evidence artifact binds commit, run, image digest and input hashes. The workflow never modifies FINANCE_NATIVE_PADDLE_IMAGE or deploys an image. Owner authorization of input pins is not independent production security approval. The reviewed registry digest must still be explicitly authorized and pass Foundation on the exact candidate commit. No customer documents or production credentials enter the build.
