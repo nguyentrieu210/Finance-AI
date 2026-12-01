@@ -47,19 +47,35 @@ pub enum Error {
     Unverified,
 }
 
+/// Evidence independently verified by the trusted signing adapter.
+/// Explicitly named fields prevent confusing the expected digest, signature
+/// history and the two distinct PDF verification results at the call site.
+pub struct AppendEvidence<'a> {
+    pub expected_previous_digest: [u8; 32],
+    pub before: &'a [Signature],
+    pub after: &'a [Signature],
+    pub expected_field: ResourceId,
+    pub allowed_fields: &'a [ResourceId],
+    pub prefix_bytes_verified: bool,
+    pub allowed_pdf_changes_verified: bool,
+}
+
 /// Verify the shape of the adapter's independently verified result. The
 /// allowed field list is the frozen business snapshot, never user input.
 pub fn validate_append(
     previous: Artifact,
     next: Artifact,
-    expected_previous_digest: [u8; 32],
-    before: &[Signature],
-    after: &[Signature],
-    expected_field: ResourceId,
-    allowed_fields: &[ResourceId],
-    prefix_bytes_verified: bool,
-    allowed_pdf_changes_verified: bool,
+    evidence: AppendEvidence<'_>,
 ) -> Result<(), Error> {
+    let AppendEvidence {
+        expected_previous_digest,
+        before,
+        after,
+        expected_field,
+        allowed_fields,
+        prefix_bytes_verified,
+        allowed_pdf_changes_verified,
+    } = evidence;
     if previous.binding != next.binding {
         return Err(Error::WrongBinding);
     }
@@ -154,13 +170,15 @@ mod tests {
             validate_append(
                 prev,
                 next,
-                prev.digest,
-                &[],
-                &[signed],
-                field,
-                &[field],
-                true,
-                true
+                AppendEvidence {
+                    expected_previous_digest: prev.digest,
+                    before: &[],
+                    after: &[signed],
+                    expected_field: field,
+                    allowed_fields: &[field],
+                    prefix_bytes_verified: true,
+                    allowed_pdf_changes_verified: true,
+                },
             ),
             Ok(())
         );
@@ -175,13 +193,15 @@ mod tests {
             validate_append(
                 prev,
                 changed,
-                prev.digest,
-                &[],
-                &[signed],
-                field,
-                &[field],
-                true,
-                true
+                AppendEvidence {
+                    expected_previous_digest: prev.digest,
+                    before: &[],
+                    after: &[signed],
+                    expected_field: field,
+                    allowed_fields: &[field],
+                    prefix_bytes_verified: true,
+                    allowed_pdf_changes_verified: true,
+                },
             ),
             Err(Error::WrongBinding)
         );
@@ -189,13 +209,15 @@ mod tests {
             validate_append(
                 prev,
                 next,
-                prev.digest,
-                &[],
-                &[signed],
-                field,
-                &[field],
-                false,
-                true
+                AppendEvidence {
+                    expected_previous_digest: prev.digest,
+                    before: &[],
+                    after: &[signed],
+                    expected_field: field,
+                    allowed_fields: &[field],
+                    prefix_bytes_verified: false,
+                    allowed_pdf_changes_verified: true,
+                },
             ),
             Err(Error::NonIncremental)
         );
@@ -203,13 +225,15 @@ mod tests {
             validate_append(
                 prev,
                 next,
-                prev.digest,
-                &[],
-                &[signed],
-                field,
-                &[field],
-                true,
-                false
+                AppendEvidence {
+                    expected_previous_digest: prev.digest,
+                    before: &[],
+                    after: &[signed],
+                    expected_field: field,
+                    allowed_fields: &[field],
+                    prefix_bytes_verified: true,
+                    allowed_pdf_changes_verified: false,
+                },
             ),
             Err(Error::Unverified)
         );
@@ -259,13 +283,15 @@ mod tests {
             validate_append(
                 prev,
                 next,
-                prev.digest,
-                &[first],
-                &[first, second],
-                second.field,
-                &allowed,
-                true,
-                true
+                AppendEvidence {
+                    expected_previous_digest: prev.digest,
+                    before: &[first],
+                    after: &[first, second],
+                    expected_field: second.field,
+                    allowed_fields: &allowed,
+                    prefix_bytes_verified: true,
+                    allowed_pdf_changes_verified: true,
+                },
             ),
             Ok(())
         );
@@ -277,13 +303,15 @@ mod tests {
             validate_append(
                 prev,
                 next,
-                prev.digest,
-                &[first],
-                &[invalid, second],
-                second.field,
-                &allowed,
-                true,
-                true
+                AppendEvidence {
+                    expected_previous_digest: prev.digest,
+                    before: &[first],
+                    after: &[invalid, second],
+                    expected_field: second.field,
+                    allowed_fields: &allowed,
+                    prefix_bytes_verified: true,
+                    allowed_pdf_changes_verified: true,
+                },
             ),
             Err(Error::Unverified)
         );
@@ -291,13 +319,15 @@ mod tests {
             validate_append(
                 prev,
                 next,
-                prev.digest,
-                &[first],
-                &[first, second],
-                second.field,
-                &[first.field],
-                true,
-                true
+                AppendEvidence {
+                    expected_previous_digest: prev.digest,
+                    before: &[first],
+                    after: &[first, second],
+                    expected_field: second.field,
+                    allowed_fields: &[first.field],
+                    prefix_bytes_verified: true,
+                    allowed_pdf_changes_verified: true,
+                },
             ),
             Err(Error::UnexpectedFields)
         );

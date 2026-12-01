@@ -294,22 +294,25 @@ pub fn profile_result(required: Profile, checks: Validation) -> Check {
 /// version-specific provider documentation; no stub implementation reports success.
 pub trait CaPort {
     fn capabilities(&self) -> Result<Capabilities, Error>;
-    async fn submit(&self, request: &Request) -> Result<Observation, Error>;
-    async fn query_status(
+    fn submit(
+        &self,
+        request: &Request,
+    ) -> impl std::future::Future<Output = Result<Observation, Error>> + Send;
+    fn query_status(
         &self,
         request: &Request,
         provider_request_id: &str,
-    ) -> Result<Observation, Error>;
-    async fn fetch_result(
+    ) -> impl std::future::Future<Output = Result<Observation, Error>> + Send;
+    fn fetch_result(
         &self,
         request: &Request,
         provider_request_id: &str,
-    ) -> Result<SignatureResult, Error>;
-    async fn cancel_if_supported(
+    ) -> impl std::future::Future<Output = Result<SignatureResult, Error>> + Send;
+    fn cancel_if_supported(
         &self,
         request: &Request,
         provider_request_id: &str,
-    ) -> Result<Observation, Error>;
+    ) -> impl std::future::Future<Output = Result<Observation, Error>> + Send;
 }
 
 #[cfg(test)]
