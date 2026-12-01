@@ -376,6 +376,16 @@ mod tests {
     }
 
     #[test]
+    fn scanner_probe_preserves_container_admission() {
+        let sector_size = 1usize << u16_at(DOC, 30).unwrap();
+        let mut bytes = DOC.to_vec();
+        bytes.resize(bytes.len() + sector_size, 0);
+        let marker = b"FINANCE_SYNTHETIC_SCAN_PROBE_2026";
+        bytes[DOC.len()..DOC.len() + marker.len()].copy_from_slice(marker);
+        assert!(is_passive_word(&bytes));
+    }
+
+    #[test]
     fn rejects_cycles_and_untrusted_streams() {
         let mut b = DOC.to_vec();
         let size = 1usize << u16_at(&b, 30).unwrap();

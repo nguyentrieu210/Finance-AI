@@ -33,7 +33,7 @@ jobs:
   verify:
     needs: preflight
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -123,6 +123,14 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends clamav-daemon
           bash scripts/test_clamd_probe.sh
+      - name: Real legacy Word document admission and quarantine
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          docker build --tag finance-minio-workspace-probe:local tests/s3
+          docker build --tag finance-engine-probe:local tests/documents
+          FINANCE_PROBE_BUILD_ROOT="$PWD/target/debug" bash scripts/test_document_runtime_local.sh
       - name: Save Rust debug cache
         if: ${{ !cancelled() && steps.rust-build.outcome == 'success' && steps.rust-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684

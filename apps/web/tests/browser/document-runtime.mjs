@@ -76,6 +76,23 @@ try{
   const sent=await fetch(bg.upload_url,{method:'PUT',headers:{'content-type':bg.content_type,'if-none-match':'*','x-amz-checksum-sha256':bg.checksum_sha256_base64},body:malformed,redirect:'error'});assert(sent.ok);
   await api(bp+'/finalize','POST',{sha256:badHash,generation:bg.generation},'legacy-bad-finalize',409);
   assert.equal((await api(path+'/documents')).items.find(x=>x.id===bad.document_id).state,'PENDING_UPLOAD');
+  // A harmless, local test signature in one free CFB sector. It must pass
+  // structure admission but be rejected by the actual ClamAV engine.
+  const sectorBytes=2**original.readUInt16LE(30),marker=Buffer.alloc(sectorBytes);
+  marker.write('FINANCE_SYNTHETIC_SCAN_PROBE_2026',0,'ascii');
+  const testSigned=Buffer.concat([original,marker]),testHash=createHash('sha256').update(testSigned).digest('hex');
+  await api(path);
+  const flagged=await api(path+'/documents','POST',{file_name:'synthetic-scan-probe.doc',mime:'application/msword',bytes:testSigned.length,sha256:testHash,kind:'OTHER'},'legacy-scanner-metadata',201);
+  const fp=path+'/documents/'+flagged.document_id,fg=await api(fp+'/upload-grants','POST',undefined,'legacy-scanner-grant',201);
+  const uploaded=await fetch(fg.upload_url,{method:'PUT',headers:{'content-type':fg.content_type,'if-none-match':'*','x-amz-checksum-sha256':fg.checksum_sha256_base64},body:testSigned,redirect:'error'});
+  assert(uploaded.ok);
+  const rejected=await api(fp+'/finalize','POST',{sha256:testHash,generation:fg.generation},'legacy-scanner-finalize',202);
+  assert.equal((await api(path+'/documents')).items.find(x=>x.id===flagged.document_id).state,'QUARANTINED');
+  await api(fp+'/download','GET',undefined,undefined,404);
+  work();assert.equal((await api('/v1/jobs/'+rejected.id)).state,'SUCCEEDED');
+  assert.equal((await api(path+'/documents')).items.find(x=>x.id===flagged.document_id).state,'REJECTED');
+  await api(fp+'/download','GET',undefined,undefined,404);
+  console.log('PASS: real Word originals and rejected synthetic scanner signature; no download while quarantined or rejected');
   console.log('PASS: Word originals via real S3/quarantine/ClamAV, immutable bytes and attachment download; invalid container and server OCR rejected');
  }
 }finally{child.kill('SIGTERM');await new Promise(resolve=>{if(child.exitCode!==null||child.signalCode!==null)resolve();else child.once('exit',resolve)})}
