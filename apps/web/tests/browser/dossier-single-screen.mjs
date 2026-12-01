@@ -175,6 +175,19 @@ try{
  assert.equal(createAttempts.length,2);assert.equal(new Set(createAttempts).size,1,'uncertain create must reuse idempotency key');
  assert.equal(createBodies[0],createBodies[1],'uncertain create must replay the exact serialized body');assert.equal(createReceipts.size,1,'the lost-response retry must resolve one server record');
  await expect(page.getByLabel('Người đề nghị')).toHaveValue('Nhân viên thử nghiệm');
+ const compactGeometry=await page.locator('.nv-intake-compact:visible').evaluate(panel=>{
+  const rect=k=>{const r=panel.querySelector('.nv-intake-field-'+k).getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height}};
+  return {width:panel.clientWidth,grid:panel.querySelector('.nv-intake-grid').getBoundingClientRect().height,requester:rect('requester'),department:rect('department'),date:rect('document_date'),purpose:rect('purpose'),amount:rect('requested'),currency:rect('currency'),method:rect('method'),supplementOpen:panel.querySelector('.nv-intake-disclosure').open};
+ });
+ assert.equal(compactGeometry.supplementOpen,false,'Optional information must be collapsed by default');
+ if(compactGeometry.width>=720){
+  assert(Math.abs(compactGeometry.requester.y-compactGeometry.department.y)<2&&Math.abs(compactGeometry.requester.y-compactGeometry.date.y)<2,'Name, department and date must share one compact desktop row');
+  assert(Math.abs(compactGeometry.amount.y-compactGeometry.currency.y)<2&&Math.abs(compactGeometry.amount.y-compactGeometry.method.y)<2,'Amount, currency and method must share one row');
+  assert(compactGeometry.currency.width<compactGeometry.amount.width,'Short currency field should not consume half the form');
+  assert(compactGeometry.grid<340,'Initial compact desktop form should remain within 340px');
+ }
+ console.log('Compact intake geometry:',JSON.stringify(compactGeometry));
+
  await expect(page.getByText('Danh sách chứng từ kèm theo',{exact:true})).toHaveCount(0);
  await expect(page.getByText('Nâng cao',{exact:true})).toHaveCount(0);
  await page.getByLabel('Nội dung / lý do').fill('Chi phí thử nghiệm');

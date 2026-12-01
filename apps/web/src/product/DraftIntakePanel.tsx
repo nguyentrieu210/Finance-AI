@@ -158,22 +158,33 @@ export function DraftIntakePanel({dossier,reference,onReference,onMode,onNext,di
  if(official)return null;
  const selectedCase=candidates.find(c=>c.code===caseCode);
  const essential=['requester','department','document_date','purpose','requested','currency','method'];
- const renderField=([k,l]:typeof fields[number])=>{const required=['requester','purpose','requested','currency'].includes(k),invalid=showErrors&&!!problems[k],fieldId='draft-'+dossier.id+'-'+k;return <label key={k} className={k==='purpose'||k==='note'?'nv-nv-wide':undefined}>{l}<small> · {required?'Bắt buộc':'Tùy chọn'}</small>{k==='purpose'||k==='note'?<Textarea id={fieldId} aria-required={required} aria-invalid={invalid} aria-describedby={invalid?fieldId+'-error':undefined} rows={2} maxLength={1000} value={values[k]??''} onChange={e=>patch(k,e.target.value)}/>:k==='method'?<Select id={fieldId} value={values[k]??''} onChange={e=>patch(k,e.target.value)}><option value="">Chọn</option><option>Chuyển khoản</option><option>Tiền mặt</option></Select>:<Input id={fieldId} aria-required={required} aria-invalid={invalid} aria-describedby={invalid?fieldId+'-error':undefined} maxLength={k==='currency'?3:1000} type={k==='document_date'||k==='deadline'?'date':'text'} inputMode={k==='requested'?'decimal':undefined} value={values[k]??''} onChange={e=>patch(k,k==='currency'?e.target.value.toUpperCase():e.target.value)} placeholder={k==='requested'?'VD: 1500000':undefined}/>}<small id={fieldId+'-error'} role={invalid?'alert':undefined}>{invalid?problems[k]:k==='requested'?'Số tiền theo đơn vị tiền đã chọn.':k==='purpose'?'Mô tả ngắn công việc hoặc khoản chi cần xử lý.':null}</small></label>};
- return <Panel className="nv-nv-information space-y-3">
- <Row className="justify-between"><h2>Thông tin hồ sơ</h2><span role="status">{busy?'Đang xử lý…':pending.current?'Chưa xác nhận kết quả lưu':dirty?'Có thay đổi chưa lưu':loaded&&savedDoc&&!pendingDoc&&!failedDoc&&!error?'Đã lưu thông tin':''}</span></Row>
+ const renderField=([k,l]:typeof fields[number])=>{
+  const required=['requester','purpose','requested','currency'].includes(k),invalid=showErrors&&!!problems[k],fieldId='draft-'+dossier.id+'-'+k;
+  const description=k==='requested'?'Số tiền theo đơn vị tiền đã chọn.':k==='purpose'?'Mô tả ngắn công việc hoặc khoản chi cần xử lý.':undefined;
+  const accessibility={'aria-required':required,'aria-invalid':invalid,'aria-describedby':invalid?fieldId+'-error':description?fieldId+'-hint':undefined};
+  return <label key={k} className={'nv-intake-field nv-intake-field-'+k}>
+   <span className="nv-intake-field-heading"><span className="nv-intake-field-name">{l}</span><small className={required?'nv-intake-required':'nv-intake-optional'}>{required?'Bắt buộc':'Tùy chọn'}</small></span>
+   {k==='purpose'||k==='note'?<Textarea id={fieldId} {...accessibility} rows={2} maxLength={1000} value={values[k]??''} placeholder={k==='purpose'?'Mô tả ngắn công việc hoặc khoản chi cần xử lý':undefined} onChange={e=>patch(k,e.target.value)}/>:k==='method'?<Select id={fieldId} {...accessibility} value={values[k]??''} onChange={e=>patch(k,e.target.value)}><option value="">Chọn</option><option>Chuyển khoản</option><option>Tiền mặt</option></Select>:<Input id={fieldId} {...accessibility} maxLength={k==='currency'?3:1000} type={k==='document_date'||k==='deadline'?'date':'text'} inputMode={k==='requested'?'decimal':undefined} value={values[k]??''} onChange={e=>patch(k,k==='currency'?e.target.value.toUpperCase():e.target.value)} placeholder={k==='requested'?'VD: 1500000':undefined}/>}
+   {description&&!invalid&&<span className="sr-only" id={fieldId+'-hint'}>{description}</span>}
+   {invalid&&<small className="nv-intake-field-error" id={fieldId+'-error'} role="alert">{problems[k]}</small>}
+  </label>
+ };
+
+ return <Panel className="nv-nv-information nv-intake-compact">
+ <Row className="nv-intake-heading justify-between"><h2>Thông tin hồ sơ</h2><span role="status">{busy?'Đang xử lý…':pending.current?'Chưa xác nhận kết quả lưu':dirty?'Có thay đổi chưa lưu':loaded&&savedDoc&&!pendingDoc&&!failedDoc&&!error?'Đã lưu thông tin':''}</span></Row>
  {error&&<Alert tone="danger">{error} <Button disabled={busy||!!pending.current} onClick={()=>void load()}>Thử tải lại</Button></Alert>}
  {!loaded&&!error&&<p role="status">Đang tải thông tin hồ sơ…</p>}
  {notice&&<p role="status">{notice}</p>}
  {recovery&&pending.current&&!pending.current.command&&<Alert tone="warning">Lần tải cần được cập nhật trước khi tiếp tục. <Button disabled={busy||disabled} onClick={()=>void recoverPending()}>Khôi phục lần lưu</Button></Alert>}
  {(failedDoc||pendingDoc)&&previousSaved&&<Button disabled={busy||!!pending.current} onClick={()=>void restorePrevious()}>Dùng bản lưu trước</Button>}
  {pendingDoc&&<Alert tone="info">{pendingDoc.state==='PENDING_UPLOAD'?'Lần lưu trước chưa tải xong. Liên hệ người quản trị để kiểm tra lần lưu trước.':'Thông tin đã được tiếp nhận, đang kiểm tra an toàn. Có thể tiếp tục bổ sung chứng từ.'} </Alert>}
- <fieldset disabled={frozen} className="nv-nv-fields">
+ <fieldset disabled={frozen} className="nv-nv-fields nv-intake-grid">
  {(!wizard||!selectedCase)&&<div className="nv-nv-wide nv-nv-kindline">{selectedCase&&!editCase?<Row className="justify-between"><div><small>Trường hợp nghiệp vụ</small><strong className="block">{intakeLabel(selectedCase)}</strong></div>{!wizard&&<Button onClick={()=>setEditCase(true)}>Đổi trường hợp</Button>}</Row>:<label>Trường hợp nghiệp vụ<Select value={caseCode} onChange={e=>choose(e.target.value)}><option value="">Chọn nghiệp vụ</option>{candidates.map(c=><option value={c.code} key={c.code}>{intakeLabel(c)}</option>)}</Select></label>}</div>}
  {essential.map(k=>renderField(fields.find(f=>f[0]===k)!))}
  {values.method==='Chuyển khoản'&&<>{fields.filter(([k])=>['beneficiary','account_number','bank'].includes(k)).map(renderField)}</>}
- <details className="nv-nv-wide"><summary>Thông tin bổ sung (nếu có)</summary><div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{fields.filter(([k])=>!essential.includes(k)&&(values.method!=='Chuyển khoản'||!['beneficiary','account_number','bank'].includes(k))).map(renderField)}</div></details>
+ <details className="nv-nv-wide nv-intake-disclosure"><summary>Thông tin bổ sung (nếu có)</summary><div className="nv-intake-grid nv-intake-extra">{fields.filter(([k])=>!essential.includes(k)&&(values.method!=='Chuyển khoản'||!['beneficiary','account_number','bank'].includes(k))).map(renderField)}</div></details>
  </fieldset>
- <details open={rows.length?true:undefined}><summary>Bảng kê chi phí ({rows.length} dòng)</summary>
+ <details className="nv-intake-disclosure" open={rows.length?true:undefined}><summary>Bảng kê chi phí ({rows.length} dòng)</summary>
  <Row><Button disabled={frozen||rows.length>=30} onClick={()=>{setRows(r=>[...r,emptyRow()]);setDirty(true)}}>＋ Thêm dòng</Button></Row>
  <TableFrame><table><thead><tr><th>Nội dung</th><th>Số lượng</th><th>Đơn giá</th><th>Thành tiền</th><th/></tr></thead><tbody>{rows.map((r,i)=><tr key={i}>{(['description','quantity','unit_price','amount'] as const).map((k,j)=><td key={k}><Input aria-label={['Nội dung','Số lượng','Đơn giá','Thành tiền'][j]+' dòng '+(i+1)} disabled={frozen} value={r[k]} maxLength={k==='description'?500:24} inputMode={k==='description'?'text':'decimal'} onChange={e=>{setRows(v=>v.map((a,n)=>n===i?{...a,[k]:e.target.value}:a));setDirty(true)}}/></td>)}<td><Button disabled={frozen} onClick={()=>{setRows(v=>v.filter((_,j)=>j!==i));setDirty(true)}}>Xóa</Button></td></tr>)}</tbody></table></TableFrame>
  </details>
