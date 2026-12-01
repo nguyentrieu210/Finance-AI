@@ -327,6 +327,9 @@ paths:
                     type: string
                   can_create_dossier:
                     type: boolean
+                  legacy_word_upload:
+                    type: boolean
+                    description: True only when the authenticated requester can use the deployed legacy Word admission capability.
                   roles:
                     type: array
                     items: {type: string, enum: [ORG_ADMIN, REQUESTER, ACCOUNTANT, AUDITOR, FINANCE_APPROVER, POLICY_ADMIN]}
@@ -1490,6 +1493,7 @@ paths:
                   - application/pdf
                   - image/jpeg
                   - image/png
+                  - application/msword
                   - application/vnd.openxmlformats-officedocument.wordprocessingml.document
                   - application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
                 bytes:

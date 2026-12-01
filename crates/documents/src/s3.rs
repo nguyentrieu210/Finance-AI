@@ -100,6 +100,7 @@ fn mime(m: DeclaredMime) -> &'static str {
         DeclaredMime::Pdf => "application/pdf",
         DeclaredMime::Jpeg => "image/jpeg",
         DeclaredMime::Png => "image/png",
+        DeclaredMime::Doc => "application/msword",
         DeclaredMime::Docx => {
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         }
@@ -138,6 +139,7 @@ impl Object {
         if content.len() as u64 != self.size
             || Sha256::digest(content).as_slice() != self.digest.as_bytes()
             || check_signature(self.mime, content).is_err()
+            || (self.mime == DeclaredMime::Doc && !crate::legacy_word::is_passive_word(content))
         {
             return Err(Error::Integrity);
         }

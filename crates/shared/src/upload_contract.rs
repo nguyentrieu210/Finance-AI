@@ -48,6 +48,7 @@ pub enum DeclaredMime {
     Pdf,
     Jpeg,
     Png,
+    Doc,
     Docx,
     Xlsx,
 }
@@ -55,6 +56,7 @@ impl DeclaredMime {
     pub fn parse(value: &str) -> Result<Self, UploadError> {
         match value {
             "application/pdf" => Ok(Self::Pdf),
+            "application/msword" => Ok(Self::Doc),
             "image/jpeg" => Ok(Self::Jpeg),
             "image/png" => Ok(Self::Png),
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => {

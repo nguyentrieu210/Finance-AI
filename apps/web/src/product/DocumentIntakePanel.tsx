@@ -8,7 +8,7 @@ import {useUnsavedChanges} from './useUnsavedChanges';
 const kindLabels={ADVANCE:'Tạm ứng',SETTLEMENT:'Quyết toán',PAYMENT:'Thanh toán'};
 const required=['requester','purpose','requested','currency'];
 /** Pre-create suggestions only; the parent owns the authenticated, idempotent create. */
-export function DocumentIntakePanel({disabled,uncertain,onConfirm,onStatus}:{disabled:boolean;uncertain:boolean;onConfirm:(source:ConfirmedIntake)=>void;onStatus:(status:string)=>void}){
+export function DocumentIntakePanel({disabled,uncertain,onConfirm,onStatus,legacyUpload=false}:{disabled:boolean;uncertain:boolean;legacyUpload?:boolean;onConfirm:(source:ConfirmedIntake)=>void;onStatus:(status:string)=>void}){
  const [analysis,setAnalysis]=useState<IntakeAnalysis>(),[reading,setReading]=useState(false),[error,setError]=useState(''),[chosen,setChosen]=useState(''),[included,setIncluded]=useState<string[]>([]);
  const generation=useRef(0),controller=useRef<AbortController|undefined>(undefined);
  const [readProgress,setReadProgress]=useState('Đang đọc tài liệu…');
@@ -54,7 +54,7 @@ export function DocumentIntakePanel({disabled,uncertain,onConfirm,onStatus}:{dis
     {analysis.candidates.map(c=><div className="nv-intake-candidate" key={c.key}><Checkbox disabled={disabled} checked={included.includes(c.key)} onChange={e=>setIncluded(old=>e.target.checked?[...old,c.key]:old.filter(k=>k!==c.key))} label={<span><strong>{c.label}</strong> · {c.value}</span>}/><small className="nv-intake-source" title={c.quote}>{c.location} · {c.raw}</small></div>)}
    </div>}
    <p className="nv-intake-assistant-note">{missing?missing+' trường thiết yếu chưa có dữ liệu đề xuất; bổ sung ở bước 2.':'Đã có đề xuất cho 4 trường thiết yếu; vẫn cần đối chiếu trước khi lưu.'}</p>
-   {legacyWordSource(analysis.file)&&<Alert tone="info">Đọc trực tiếp Word .doc được hỗ trợ ở bước 1. Máy chủ lưu chứng từ chưa nhận định dạng này; khi bổ sung căn cứ ở bước 3, hãy đính kèm bản PDF hoặc DOCX đã chuyển đổi và đối chiếu với tệp gốc.</Alert>}
+   {legacyWordSource(analysis.file)&&<Alert tone="info">{legacyUpload?'Có thể giữ và tải nguyên bản Word .doc ở bước 3 nếu tệp đạt kiểm tra cấu trúc và an toàn.':'Đọc trực tiếp Word .doc được hỗ trợ ở bước 1. Máy chủ lưu chứng từ chưa nhận định dạng này; khi bổ sung căn cứ ở bước 3, hãy đính kèm bản PDF hoặc DOCX đã chuyển đổi và đối chiếu với tệp gốc.'}</Alert>}
    {analysis.issues.map((issue,i)=><Alert key={i} tone="warning">{issue}</Alert>)}
    {analysis.documentKinds.length>0&&<small>Đã nhận diện loại tài liệu đề xuất; xác nhận loại chứng từ ở bước 3.</small>}
    <Row className="justify-between flex-wrap">

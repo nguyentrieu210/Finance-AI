@@ -140,6 +140,12 @@ pub async fn create(
     let Ok(Json(body)) = body else {
         return error(StatusCode::BAD_REQUEST, correlation);
     };
+    if body.mime == "application/msword"
+        && (!super::session::legacy_word_upload_available(&state).await
+            || !body.file_name.to_ascii_lowercase().ends_with(".doc"))
+    {
+        return error(StatusCode::BAD_REQUEST, correlation);
+    }
     let input = Metadata {
         filename: &body.file_name,
         mime: &body.mime,

@@ -97,6 +97,9 @@ pub async fn create(
         return Err(Error::InvalidInput);
     }
     let mime = DeclaredMime::parse(input.mime).map_err(|_| Error::InvalidInput)?;
+    if mime == DeclaredMime::Doc && !input.filename.to_ascii_lowercase().ends_with(".doc") {
+        return Err(Error::InvalidInput);
+    }
     let digest = Sha256Digest::parse(input.sha256).map_err(|_| Error::InvalidInput)?;
     let metadata = UploadMetadata::new(input.bytes, digest, mime, DEFAULT_MAX_FILE_BYTES)
         .map_err(|_| Error::InvalidInput)?;

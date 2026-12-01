@@ -119,6 +119,7 @@ fn extension(mime: &str) -> Result<&'static str, RunFailure> {
         DeclaredMime::Pdf => Ok("pdf"),
         DeclaredMime::Jpeg => Ok("jpg"),
         DeclaredMime::Png => Ok("png"),
+        DeclaredMime::Doc => Ok("doc"),
         DeclaredMime::Docx => Ok("docx"),
         DeclaredMime::Xlsx => Ok("xlsx"),
     }

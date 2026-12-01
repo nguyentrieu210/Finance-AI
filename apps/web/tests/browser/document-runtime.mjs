@@ -55,4 +55,27 @@ try{
  const fields=await api(path+'/fields');
  assert(fields.items.length>0,'OCR has no persisted fields');
  console.log('PASS: original download digest, real Vietnamese OCR worker and '+fields.items.length+' persisted fields');
+ if(e.FINANCE_LEGACY_DOC_ENABLED==='1'){
+  const scope=await api('/v1/session/scope');assert.equal(scope.legacy_word_upload,true);
+  const original=readFileSync(new URL('../fixtures/synthetic-word97.doc',import.meta.url)),digest=createHash('sha256').update(original).digest('hex');
+  await api(path);
+  const doc=await api(path+'/documents','POST',{file_name:'synthetic-word97.doc',mime:'application/msword',bytes:original.length,sha256:digest,kind:'ADVANCE_REQUEST'},'legacy-doc-metadata',201);
+  const dp=path+'/documents/'+doc.document_id;
+  const g=await api(dp+'/upload-grants','POST',undefined,'legacy-doc-grant',201);assert.equal(g.content_type,'application/msword');assert.equal(new URL(g.upload_url).origin,e.FINANCE_S3_ENDPOINT);
+  const put=await fetch(g.upload_url,{method:'PUT',headers:{'content-type':g.content_type,'if-none-match':'*','x-amz-checksum-sha256':g.checksum_sha256_base64},body:original,redirect:'error'});assert(put.ok);
+  const scan=await api(dp+'/finalize','POST',{sha256:digest,generation:g.generation},'legacy-doc-finalize',202);
+  assert.equal((await api(path+'/documents')).items.find(x=>x.id===doc.document_id).state,'QUARANTINED');
+  await api(dp+'/download','GET',undefined,undefined,404);
+  work();assert.equal((await api('/v1/jobs/'+scan.id)).state,'SUCCEEDED');assert.equal((await api(path+'/documents')).items.find(x=>x.id===doc.document_id).state,'CLEAN');
+  const download=await api(dp+'/download');const res=await fetch(origin+download.url,{headers:{Authorization:'Bearer '+token},redirect:'error'});
+  assert.equal(res.status,200);assert.equal(res.headers.get('content-type'),'application/msword');assert.match(res.headers.get('content-disposition'),/^attachment/);assert.deepEqual(Buffer.from(await res.arrayBuffer()),original);
+  await api(path);await api(dp+'/ocr','POST',{reason:'Synthetic unsupported server OCR'},'legacy-doc-no-ocr',400);
+  const malformed=Buffer.concat([original.subarray(0,8),Buffer.alloc(original.length-8)]),badHash=createHash('sha256').update(malformed).digest('hex');
+  const bad=await api(path+'/documents','POST',{file_name:'malformed.doc',mime:'application/msword',bytes:malformed.length,sha256:badHash,kind:'OTHER'},'legacy-bad-metadata',201);
+  const bp=path+'/documents/'+bad.document_id,bg=await api(bp+'/upload-grants','POST',undefined,'legacy-bad-grant',201);
+  const sent=await fetch(bg.upload_url,{method:'PUT',headers:{'content-type':bg.content_type,'if-none-match':'*','x-amz-checksum-sha256':bg.checksum_sha256_base64},body:malformed,redirect:'error'});assert(sent.ok);
+  await api(bp+'/finalize','POST',{sha256:badHash,generation:bg.generation},'legacy-bad-finalize',409);
+  assert.equal((await api(path+'/documents')).items.find(x=>x.id===bad.document_id).state,'PENDING_UPLOAD');
+  console.log('PASS: Word originals via real S3/quarantine/ClamAV, immutable bytes and attachment download; invalid container and server OCR rejected');
+ }
 }finally{child.kill('SIGTERM');await new Promise(resolve=>{if(child.exitCode!==null||child.signalCode!==null)resolve();else child.once('exit',resolve)})}

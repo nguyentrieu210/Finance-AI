@@ -168,7 +168,7 @@ impl Evidence {
             Locator::Page(page) => match original.mime {
                 DeclaredMime::Pdf => true,
                 DeclaredMime::Jpeg | DeclaredMime::Png => page.index() == 1,
-                DeclaredMime::Docx | DeclaredMime::Xlsx => false,
+                DeclaredMime::Doc | DeclaredMime::Docx | DeclaredMime::Xlsx => false,
             },
             Locator::Cells(_) => original.mime == DeclaredMime::Xlsx,
         };

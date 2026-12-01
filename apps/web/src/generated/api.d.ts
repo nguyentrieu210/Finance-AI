@@ -3512,6 +3512,8 @@ export interface operations {
                         company_id: string;
                         company_name: string;
                         can_create_dossier: boolean;
+                        /** @description True only when the authenticated requester can use the deployed legacy Word admission capability. */
+                        legacy_word_upload?: boolean;
                         roles: ("ORG_ADMIN" | "REQUESTER" | "ACCOUNTANT" | "AUDITOR" | "FINANCE_APPROVER" | "POLICY_ADMIN")[];
                     };
                 };
@@ -4601,7 +4603,7 @@ export interface operations {
                     /** @description Display metadata only; never a storage path. */
                     file_name: string;
                     /** @enum {string} */
-                    mime: "application/pdf" | "image/jpeg" | "image/png" | "application/vnd.openxmlformats-officedocument.wordprocessingml.document" | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+                    mime: "application/pdf" | "image/jpeg" | "image/png" | "application/msword" | "application/vnd.openxmlformats-officedocument.wordprocessingml.document" | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
                     /** @description Server applies configured quotas; 25 MiB/file default. */
                     bytes: number;
                     sha256: string;

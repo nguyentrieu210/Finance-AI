@@ -18,7 +18,24 @@ struct SessionScope {
     company_id: Uuid,
     company_name: String,
     can_create_dossier: bool,
+    legacy_word_upload: bool,
     roles: Vec<&'static str>,
+}
+
+/// Separate rollout gate: an old backend, absent migration, or absent object
+/// storage must never advertise legacy Word admission.
+pub(super) async fn legacy_word_upload_available(state: &OrganizationState) -> bool {
+    if state.storage.is_none()
+        || std::env::var("FINANCE_LEGACY_DOC_ENABLED").as_deref() != Ok("1")
+    {
+        return false;
+    }
+    sqlx::query_scalar::<_, bool>(
+        "SELECT pg_catalog.to_regprocedure('finance.legacy_word_originals_schema_v1()') IS NOT NULL",
+    )
+    .fetch_one(&state.runtime)
+    .await
+    .unwrap_or(false)
 }
 
 pub(super) async fn get(
@@ -70,6 +87,8 @@ pub(super) async fn get(
             company_id,
             company_name,
             can_create_dossier: roles.contains(&Role::Requester),
+            legacy_word_upload: roles.contains(&Role::Requester)
+                && legacy_word_upload_available(&state).await,
             roles: [
                 (Role::OrgAdmin, "ORG_ADMIN"),
                 (Role::Requester, "REQUESTER"),

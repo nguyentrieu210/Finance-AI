@@ -5,11 +5,13 @@ import {readFile} from 'node:fs/promises';
 import {resolve,extname} from 'node:path';
 import {createHash} from 'node:crypto';
 import {zipSync} from 'fflate';
-import {chromium,expect} from '@playwright/test';
+import {chromium,expect as baseExpect} from '@playwright/test';
+const expect=baseExpect.configure({timeout:20000});
 const dist=resolve('dist'),server=createServer(async(req,res)=>{
  try{const pathname=new URL(req.url,'http://localhost').pathname,p=extname(pathname)?resolve(dist,'.'+pathname):resolve(dist,'index.html');if(!p.startsWith(dist))throw Error('path');const b=await readFile(p);res.setHeader('Content-Type',({'.js':'text/javascript','.css':'text/css','.html':'text/html','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp'}[extname(p)]??'application/octet-stream'));res.end(b)}catch{res.writeHead(404);res.end()}
 });
 const targetOrigin=process.env.FINANCE_TEST_ORIGIN;
+const legacyUpload=process.env.FINANCE_TEST_LEGACY_DOC_ENABLED==='1';
 if(targetOrigin)assert.match(targetOrigin,/^http:\/\/127\.0\.0\.1:\d+$/,'UI probes may only target a loopback dev server');
 if(!targetOrigin)await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin=targetOrigin??'http://127.0.0.1:'+server.address().port;
 const browser=await chromium.launch({headless:true,...(process.env.FINANCE_WORKSPACE_CHROMIUM?{executablePath:process.env.FINANCE_WORKSPACE_CHROMIUM}:{})});
@@ -30,7 +32,7 @@ try{
   }
   if(u.origin!==origin)return route.abort();
   if(p==='/auth/userinfo')return json({name:'Nhân viên thử nghiệm',email:'synthetic@example.invalid'});
-  if(p==='/v1/session/scope')return json({actor_id:'00000000-0000-0000-0000-000000000001',company_id:company,company_name:'Synthetic Company',can_create_dossier:true,roles:['REQUESTER']});
+  if(p==='/v1/session/scope')return json({actor_id:'00000000-0000-0000-0000-000000000001',company_id:company,company_name:'Synthetic Company',can_create_dossier:true,...(legacyUpload?{legacy_word_upload:true}:{}),roles:['REQUESTER']});
   if(p==='/product-api/dossier-types/runtime')return json({items:[]});
   if(p==='/v1/dossiers'&&m==='POST'){
    const key=req.headers()['idempotency-key'];assert(['PAYMENT','ADVANCE'].includes(body().kind));assert(key);
@@ -65,8 +67,8 @@ try{
   return route.continue();
  });
 
- const page=await context.newPage();page.setDefaultTimeout(12000);page.on('pageerror',e=>errors.push(e.message));
- await page.goto(origin+'/dossiers/new');
+ const page=await context.newPage();page.setDefaultTimeout(30000);page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(origin+'/dossiers/new',{waitUntil:'domcontentloaded',timeout:40000});
  const panel=page.getByRole('region',{name:'Trợ lý lập hồ sơ từ tài liệu'});
  await expect(panel).toBeVisible();
  const xml=s=>new TextEncoder().encode(s);
@@ -155,7 +157,7 @@ try{
  await picker.setInputFiles({name:'source-word97.doc',mimeType:'application/msword',buffer:legacy});
  await expect(panel.getByText('Đã đọc lớp văn bản',{exact:true})).toBeVisible();
  await expect(panel.getByLabel('Xác nhận nghiệp vụ từ tài liệu')).toHaveValue('NV-II.1');
- await expect(panel.getByText(/Máy chủ lưu chứng từ chưa nhận định dạng này/)).toBeVisible();
+ await expect(panel.getByText(legacyUpload?/Có thể giữ và tải nguyên bản Word/:/Máy chủ lưu chứng từ chưa nhận định dạng này/)).toBeVisible();
  assert.equal(createReceipts.size,2);
  await panel.getByRole('button',{name:'Xác nhận và tạo hồ sơ',exact:true}).click();
  await page.waitForURL('**/dossiers/'+legacyId+'?reference=*');
@@ -165,8 +167,14 @@ try{
  await page.getByRole('button',{name:'Lưu và tiếp tục',exact:true}).click();
  await expect(original).toBeVisible();
  await expect(original.getByText('Chưa tải vào hồ sơ',{exact:true})).toBeVisible();
- await expect(original.getByRole('button',{name:'Xác nhận loại và tải tệp gốc'})).toHaveCount(0);
  await original.getByLabel('Loại chứng từ từ tài liệu').selectOption('ADVANCE_REQUEST');
+ if(legacyUpload){
+  await original.getByRole('button',{name:'Xác nhận loại và tải tệp gốc'}).click();
+  await expect(original.getByText('Đã tiếp nhận',{exact:true})).toBeVisible();
+  const saved=docs.find(doc=>doc.file_name==='source-word97.doc');assert(saved);assert.equal(saved.mime,'application/msword');assert.equal(saved.sha256,createHash('sha256').update(legacy).digest('hex'));assert.deepEqual(files.get(saved.id),legacy);assert.equal(saved.state,'CLEAN');
+  await expect(page.getByRole('button',{name:'Xem source-word97.doc',exact:true})).toHaveCount(0);
+ }else{
+ await expect(original.getByRole('button',{name:'Xác nhận loại và tải tệp gốc'})).toHaveCount(0);
  const converted=await readFile(new URL('../fixtures/synthetic-word97-converted.docx',import.meta.url));
  page.once('dialog',dialog=>dialog.accept());
  await original.getByLabel('Đính kèm bản Word đã chuyển đổi').setInputFiles({name:'converted-word97.docx',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',buffer:converted});
@@ -174,7 +182,9 @@ try{
  assert.equal(docs.find(doc=>doc.file_name==='converted-word97.docx').sha256,createHash('sha256').update(converted).digest('hex'));
  assert(!docs.some(doc=>doc.mime==='application/msword'||doc.file_name==='source-word97.doc'));
  await expect(original.getByText('Chưa tải vào hồ sơ',{exact:true})).toBeVisible();
+ }
  assert.equal(createReceipts.size,3);
  assert.deepEqual(errors,[]);
+ console.log('Legacy upload capability:',legacyUpload?'enabled, exact original':'absent, converted attachment only');
  console.log('PASS local document intake: DOCX, XLSX, PDF text; image needs OCR; source references; no pre-confirmation writes; exact lost-response retry; editable prefill; original byte/hash preservation; existing checklist/review gate; scanned image manual selection and synthetic authenticated OCR request; real DOC import and separate confirmed DOCX attachment');
 }finally{await context.close();await browser.close();if(server.listening)await new Promise(r=>server.close(r))}

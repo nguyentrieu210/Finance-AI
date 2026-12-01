@@ -4,6 +4,7 @@
 pub mod document_registry;
 pub mod evidence;
 pub mod gotenberg;
+pub mod legacy_word;
 pub mod repository;
 pub mod requirements;
 pub mod s3;
@@ -129,6 +130,7 @@ fn check_signature(mime: DeclaredMime, bytes: &[u8]) -> Result<(), Error> {
         DeclaredMime::Pdf => bytes.starts_with(b"%PDF-"),
         DeclaredMime::Jpeg => bytes.starts_with(&[0xff, 0xd8, 0xff]),
         DeclaredMime::Png => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+        DeclaredMime::Doc => bytes.starts_with(&[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]),
         DeclaredMime::Docx | DeclaredMime::Xlsx => bytes.starts_with(b"PK\x03\x04"),
     };
     if !ok {
@@ -223,6 +225,9 @@ impl Intent {
         let digest = hash(bytes)?;
         self.metadata.verify_bytes(bytes.len() as u64, digest)?;
         check_signature(self.mime, bytes)?;
+        if self.mime == DeclaredMime::Doc && !legacy_word::is_passive_word(bytes) {
+            return Err(Error::UnsupportedContainer);
+        }
         Ok(digest)
     }
     pub fn cancel(&mut self, revision: RevisionStatus) -> Result<(), Error> {

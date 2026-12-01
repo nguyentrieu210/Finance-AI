@@ -126,3 +126,5 @@ Planned entity ownership and invariants: table-ownership.json; validated against
 | 20261130039000 | A00/A03 | Versioned membership role editing and effective role projection | 20261130038900 | Forward recovery only |
 
 | 20261130039100 | A00/A03/A05/A18/A20/A22/A23 | Finance Sign additive storage, audit event kinds and direct-assignee read projection; mutation functions remain private | 20261130039000 | Transaction rollback; forward recovery only; independent review before deployment |
+
+| 20261201039200 | A00/A05/A18 | Legacy Word originals, exact-byte storage and export suffix; server pipeline disabled for DOC | 20261130039100 | Transaction rollback; forward recovery only |

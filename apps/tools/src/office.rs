@@ -1185,6 +1185,7 @@ fn exact(stream: &mut impl Read, count: usize) -> Result<Vec<u8>> {
 fn suffix(mime: &str) -> Result<&'static str> {
     match mime {
         "application/pdf" => Ok("pdf"),
+        "application/msword" => Ok("doc"),
         "image/jpeg" => Ok("jpg"),
         "image/png" => Ok("png"),
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => Ok("docx"),
