@@ -4,10 +4,10 @@ import {fields} from './draft-intake-document.ts';
 export const INTAKE_MAX_BYTES=10*1024*1024;
 export const INTAKE_ACCEPT='.pdf,.jpg,.jpeg,.png,.docx,.xlsx';
 export const INTAKE_MIMES:Record<string,string>={pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'};
-export type SourceLine={text:string;location:string};
-export type IntakeCandidate={key:string;label:string;raw:string;value:string;location:string;quote:string};
-export type IntakeAnalysis={state:'read'|'needs_ocr';file:File;sha256:string;matches:string[];kinds:IntakeKind[];documentKinds:string[];candidates:IntakeCandidate[];issues:string[]};
-export type ConfirmedIntake={file:File;sha256:string;state:IntakeAnalysis['state'];caseCode:string;candidates:IntakeCandidate[];documentKinds:string[]};
+export type SourceLine={text:string;location:string;ocrConfidence?:number;ocrBox?:{x0:number;y0:number;x1:number;y1:number};extractor?:string};
+export type IntakeCandidate={key:string;label:string;raw:string;value:string;location:string;quote:string;ocrConfidence?:number;ocrBox?:SourceLine['ocrBox'];extractor?:string};
+export type IntakeAnalysis={state:'read'|'needs_ocr';method?:'text'|'ocr'|'mixed';file:File;sha256:string;matches:string[];kinds:IntakeKind[];documentKinds:string[];candidates:IntakeCandidate[];issues:string[]};
+export type ConfirmedIntake={file:File;sha256:string;state:IntakeAnalysis['state'];method?:IntakeAnalysis['method'];caseCode:string;candidates:IntakeCandidate[];documentKinds:string[]};
 export const normalize=(s:string)=>s.normalize('NFC').trim().replace(/\s+/g,' ').toLocaleLowerCase('vi-VN');
 const labels=new Map<string,string>(fields.flatMap(([key,label])=>[[normalize(label),key]]));
 for(const [label,key] of [['họ và tên','requester'],['họ tên người đề nghị','requester'],['bộ phận','department'],['nội dung','purpose'],['lý do','purpose'],['tổng số tiền đề nghị','requested'],['số tiền tạm ứng','requested'],['số tiền thanh toán','requested'],['số tiền quyết toán','requested'],['loại tiền','currency'],['tiền tệ','currency'],['người thụ hưởng','beneficiary'],['tên ngân hàng','bank']])labels.set(label,key);
@@ -42,6 +42,7 @@ export function recognizeIntake(lines:readonly SourceLine[]){
  const hits=new Set<string>(),kinds=new Set<IntakeKind>(),docs=new Set<string>(),issues:string[]=[];
  const rawByKey=new Map<string,{raw:string;line:SourceLine}[]>();
  for(const line of lines.slice(0,3000)){
+  if(line.ocrConfidence!==undefined&&(!Number.isFinite(line.ocrConfidence)||line.ocrConfidence<70)){issues.push('Có dòng OCR chưa đủ rõ; cần đối chiếu.');continue}
   const t=normalize(line.text),title=Object.hasOwn(titles,t)?titles[t]:undefined;
   if(title){if(title.kind)kinds.add(title.kind);docs.add(title.documentKind)}
   const m=line.text.match(/^([^:\t]{1,100})\s*[:\t]\s*(.+)$/s);
@@ -49,13 +50,14 @@ export function recognizeIntake(lines:readonly SourceLine[]){
   for(const c of intakeCases)if(business===normalize(c.name)||business===normalize(c.code)){hits.add(c.code);kinds.add(c.kind as IntakeKind)}
   if(!m)continue;const key=labels.get(normalize(m[1])),raw=m[2].trim();
   if(!key||!textValue(raw))continue;
+  if(['requested','currency','account_number','document_date','deadline'].includes(key)&&line.ocrConfidence!==undefined&&line.ocrConfidence<85){issues.push('Giá trị tài chính từ OCR chưa đủ rõ; cần nhập và đối chiếu.');continue}
   const arr=rawByKey.get(key)??[];arr.push({raw,line});rawByKey.set(key,arr);
  }
  const unique=(key:string)=>{const arr=rawByKey.get(key);if(!arr?.length)return;const distinct=new Set(arr.map(x=>x.raw));if(distinct.size!==1){issues.push('Có nhiều giá trị khác nhau cho '+(fields.find(f=>f[0]===key)?.[1]??key)+'. Cần đối chiếu.');return}return arr[0]};
  const rawCurrency=unique('currency'),unit=rawCurrency?currency(rawCurrency.raw):undefined;
  const rawAmount=unique('requested'),amount=rawAmount&&(!rawByKey.has('currency')||unit)?amountValue(rawAmount.raw,unit):undefined;
  const candidates:IntakeCandidate[]=[];
- const add=(key:string,entry:{raw:string;line:SourceLine},value:string)=>{if(textValue(value))candidates.push({key,label:fields.find(f=>f[0]===key)![1],raw:entry.raw,value,location:entry.line.location,quote:entry.line.text})};
+ const add=(key:string,entry:{raw:string;line:SourceLine},value:string)=>{if(textValue(value))candidates.push({key,label:fields.find(f=>f[0]===key)![1],raw:entry.raw,value,location:entry.line.location,quote:entry.line.text,ocrConfidence:entry.line.ocrConfidence,ocrBox:entry.line.ocrBox,extractor:entry.line.extractor})};
  for(const [key] of fields){
   if(key==='requested'){if(amount&&rawAmount)add(key,rawAmount,amount.value);else if(rawAmount)issues.push('Số tiền hoặc đơn vị tiền chưa rõ; nhập và xác nhận thủ công.');continue}
   if(key==='currency'){if(unit&&rawCurrency)add(key,rawCurrency,unit);else if(amount&&rawAmount)add(key,rawAmount,amount.currency);continue}

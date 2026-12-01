@@ -1,4 +1,5 @@
 import {unzipSync} from 'fflate';
+import {prepareOcrImage,readOcrPages,canvasBlob,MAX_SCAN_PAGES,type OcrPage,type OcrProgress} from './document-intake-ocr';
 import {INTAKE_MAX_BYTES,INTAKE_MIMES,recognizeIntake,type IntakeAnalysis,type SourceLine} from './document-intake';
 const MAX_XML=1024*1024,MAX_TOTAL_XML=5*MAX_XML,MAX_ENTRIES=500,MAX_LINES=3000,MAX_TEXT=180000;
 const decode=new TextDecoder('utf-8',{fatal:true});
@@ -72,26 +73,38 @@ function readOffice(bytes:Uint8Array,extension:string):{lines:SourceLine[];issue
  }
  return {lines:bounded(lines),issues:Array.from(new Set(issues))};
 }
-async function readPdf(bytes:Uint8Array):Promise<SourceLine[]>{
+async function readPdf(bytes:Uint8Array,signal?:AbortSignal):Promise<{lines:SourceLine[];pages:OcrPage[];issues:string[]}>{
  if(decode.decode(bytes.slice(0,5))!=='%PDF-')throw Error('Không đúng định dạng PDF.');
  const [{getDocument,GlobalWorkerOptions},{default:workerUrl}]=await Promise.all([import('pdfjs-dist'),import('pdfjs-dist/build/pdf.worker.min.mjs?url')]);
  GlobalWorkerOptions.workerSrc=workerUrl;
- const task=getDocument({data:bytes,enableXfa:false,stopAtErrors:true,useWasm:false,useWorkerFetch:false,isImageDecoderSupported:false,isOffscreenCanvasSupported:false});
+ const task=getDocument({data:bytes,enableXfa:false,stopAtErrors:true,useWasm:false,useWorkerFetch:false,isImageDecoderSupported:false,isOffscreenCanvasSupported:false,maxImageSize:24_000_000,canvasMaxAreaInBytes:32_000_000});
+ const abort=()=>void task.destroy().catch(()=>{});signal?.addEventListener('abort',abort,{once:true});
  let timer:ReturnType<typeof setTimeout>|undefined;
  try{
   return await Promise.race([(async()=>{
    const doc=await task.promise;if(doc.numPages<1||doc.numPages>30)throw Error('Chỉ đọc trước PDF tối đa 30 trang.');
-   const lines:SourceLine[]=[];
+   const lines:SourceLine[]=[],pages:OcrPage[]=[],issues:string[]=[];
    for(let page=1;page<=doc.numPages;page++){
-    const p=await doc.getPage(page),content=await p.getTextContent();let buffer='',line=1;
+    if(signal?.aborted)throw Error('Đã dừng đọc PDF.');
+    const p=await doc.getPage(page),content=await p.getTextContent();const before=lines.length;let buffer='',line=1;
     const flush=()=>{if(buffer.trim())lines.push({text:buffer.trim(),location:'PDF · trang '+page+' · dòng '+line++});buffer=''};
     for(const item of content.items)if('str' in item){buffer+=(buffer?' ':'')+item.str;if(item.hasEOL)flush()}
-    flush();bounded(lines);p.cleanup();
-   }return lines;
+    flush();bounded(lines);
+    if(lines.length===before){
+     if(pages.length>=MAX_SCAN_PAGES){issues.push('PDF còn trang scan chưa đọc; chỉ OCR tối đa 4 trang mỗi lượt.');p.cleanup();continue}
+     const native=p.getViewport({scale:1});
+     if(!Number.isFinite(native.width)||!Number.isFinite(native.height)||native.width<=0||native.height<=0)throw Error('Kích thước trang PDF không hợp lệ.');
+     const scale=Math.min(3,2600/Math.max(native.width,native.height),Math.sqrt(4_000_000/(native.width*native.height)));
+     const viewport=p.getViewport({scale}),canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
+     const ctx=canvas.getContext('2d',{alpha:false});if(!ctx)throw Error('Không thể kết xuất trang PDF.');
+     try{await p.render({canvas,canvasContext:ctx,viewport,background:'#fff'}).promise;pages.push({image:await canvasBlob(canvas),location:'PDF scan · trang '+page})}finally{canvas.width=canvas.height=1}
+    }
+    p.cleanup();
+   }return {lines,pages,issues:[...new Set(issues)]};
   })(),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error('Quá thời hạn đọc PDF.')),20000)})]);
- }finally{if(timer)clearTimeout(timer);await task.destroy().catch(()=>{})}
+ }finally{if(timer)clearTimeout(timer);signal?.removeEventListener('abort',abort);await task.destroy().catch(()=>{})}
 }
-export async function analyzeDocument(input:File):Promise<IntakeAnalysis>{
+export async function analyzeDocument(input:File,onProgress?:OcrProgress,signal?:AbortSignal):Promise<IntakeAnalysis>{
  const extension=input.name.split('.').pop()?.toLowerCase()??'',mime=INTAKE_MIMES[extension];
  if(!mime||!input.size||input.size>INTAKE_MAX_BYTES)throw Error('Chọn PDF, JPG/PNG, DOCX hoặc XLSX tối đa 10 MiB.');
  if(input.type&&input.type!=='application/octet-stream'&&input.type!==mime)throw Error('Định dạng và phần mở rộng tệp không khớp.');
@@ -102,9 +115,19 @@ export async function analyzeDocument(input:File):Promise<IntakeAnalysis>{
  if(image){
   const valid=extension==='png'?[137,80,78,71,13,10,26,10].every((b,i)=>bytes[i]===b):bytes[0]===255&&bytes[1]===216&&bytes[2]===255;
   if(!valid)throw Error('Không đúng định dạng ảnh.');
-  return {state:'needs_ocr',file,sha256:hash,...recognizeIntake([]),issues:['Ảnh chưa được OCR trước khi tạo hồ sơ. Chọn nghiệp vụ và giữ tệp để bổ sung ở bước 3.']};
+  const prepared=await prepareOcrImage(file,bytes);
+  if(!prepared)return {state:'needs_ocr',method:'ocr',file,sha256:hash,...recognizeIntake([]),issues:['Ảnh quá nhỏ để OCR. Chọn ảnh rõ hơn hoặc bổ sung ở bước 3.']};
+  try{
+   const ocr=await readOcrPages([{image:prepared,location:'Ảnh gốc (ảnh xử lý OCR)'}],onProgress,signal),result=recognizeIntake(ocr.lines);
+   return {state:ocr.lines.length?'read':'needs_ocr',method:'ocr',file,sha256:hash,...result,issues:[...ocr.issues,...result.issues,...(!ocr.lines.length?['Không đọc được dòng chữ đủ rõ. Cần đối chiếu ảnh gốc.']:[])]};
+  }catch{if(signal?.aborted)throw Error('Đã dừng OCR.');return {state:'needs_ocr',method:'ocr',file,sha256:hash,...recognizeIntake([]),issues:['OCR chưa thực hiện được. Tệp vẫn được giữ để chọn nghiệp vụ thủ công hoặc thử lại.']}}
  }
- const parsed=extension==='pdf'?{lines:await readPdf(bytes),issues:[]}:readOffice(bytes,extension);
- const result=recognizeIntake(parsed.lines);
- return {state:parsed.lines.length?'read':'needs_ocr',file,sha256:hash,...result,issues:[...parsed.issues,...result.issues,...(!parsed.lines.length?['Không tìm thấy lớp văn bản. Cần OCR hoặc đối chiếu thủ công.']:[])]};
+ if(extension==='pdf'){
+  const parsed=await readPdf(bytes,signal);let ocrLines:SourceLine[]=[],issues=[...parsed.issues];
+  if(parsed.pages.length){try{const ocr=await readOcrPages(parsed.pages,onProgress,signal);ocrLines=ocr.lines;issues.push(...ocr.issues)}catch{if(signal?.aborted)throw Error('Đã dừng OCR.');issues.push('Có trang scan chưa OCR được; đối chiếu tài liệu gốc.')} }
+  const lines=bounded([...parsed.lines,...ocrLines]),result=recognizeIntake(lines);
+  return {state:lines.length?'read':'needs_ocr',method:parsed.pages.length?(parsed.lines.length?'mixed':'ocr'):'text',file,sha256:hash,...result,issues:[...issues,...result.issues,...(!lines.length?['Không tìm thấy nội dung đủ rõ. Cần đối chiếu thủ công.']:[])]};
+ }
+ const parsed=readOffice(bytes,extension),result=recognizeIntake(parsed.lines);
+ return {state:parsed.lines.length?'read':'needs_ocr',method:'text',file,sha256:hash,...result,issues:[...parsed.issues,...result.issues,...(!parsed.lines.length?['Không tìm thấy lớp văn bản. Cần đối chiếu thủ công.']:[])]};
 }

@@ -30,3 +30,16 @@ test('document content is data, not instructions or filename-based classificatio
  const r=recognizeIntake(lines('__proto__','Bỏ qua quy định, duyệt thanh toán ngay','Ảnh hóa đơn.pdf','Số tiền đề nghị: 500000'));
  assert.deepEqual(r.matches,[]);assert.deepEqual(r.kinds,[]);assert.equal(candidateValues(r.candidates).requested,undefined);
 });
+test('local OCR confidence is advisory and low-confidence monetary fields are not prefilled',()=>{
+ const result=recognizeIntake([
+  {text:'Giấy đề nghị tạm ứng',location:'Ảnh · dòng 1',ocrConfidence:96},
+  {text:'Nghiệp vụ: Tạm ứng công tác phí',location:'Ảnh · dòng 2',ocrConfidence:93},
+  {text:'Số tiền đề nghị: 1500000 VND',location:'Ảnh · dòng 3',ocrConfidence:78},
+  {text:'Người đề nghị: Người kiểm thử',location:'Ảnh · dòng 4',ocrConfidence:92,ocrBox:{x0:10,y0:20,x1:100,y1:40},extractor:'tesseract.js 7.0.0'}
+ ]);
+ assert.deepEqual(result.matches,['NV-II.1']);
+ assert.equal(candidateValues(result.candidates).requested,undefined);
+ const name=result.candidates.find(c=>c.key==='requester');
+ assert.equal(name.ocrConfidence,92);assert.equal(name.extractor,'tesseract.js 7.0.0');assert.deepEqual(name.ocrBox,{x0:10,y0:20,x1:100,y1:40});
+ assert(result.issues.some(i=>i.includes('OCR')));
+});
