@@ -152,3 +152,16 @@
 .nv-queue-dialog-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .nv-queue-dialog-actions>.nv-control{justify-content:space-between}
 @media(max-width:600px){.nv-shell .nv-grid-search{max-width:none;flex-basis:100%}.nv-queue-dialog-actions{grid-template-columns:1fr}}
+
+/* Shared workspace chrome roles from theme.css. */
+.nv-shell .nv-sidebar{background:var(--nv-sidebar-bg);color:var(--nv-sidebar-text);border-color:var(--nv-sidebar-line)}
+.nv-shell .nv-sidebar .nv-brand-header,.nv-shell .nv-sidebar .nv-group{border-color:var(--nv-sidebar-line)}
+.nv-shell .nv-sidebar .nv-brand-header .nv-brand{color:var(--nv-sidebar-text)}
+.nv-shell .nv-sidebar :is(.nv-group>small,.nv-nav>span:first-child,.nv-sidebar-foot small){color:var(--nv-sidebar-muted)}
+.nv-shell .nv-sidebar .nv-nav:hover{background:var(--nv-sidebar-hover)}
+.nv-shell .nv-sidebar .nv-nav.selected,.nv-shell .nv-sidebar .nv-nav.selected>span{background:var(--nv-sidebar-active);color:var(--nv-sidebar-active-text)}
+.nv-shell .nv-sidebar .nv-sidebar-foot{color:var(--nv-sidebar-active-text)}
+.nv-shell .nv-top{background:var(--nv-header-bg);color:var(--nv-header-text);border-color:var(--nv-header-line)}
+.nv-shell .nv-top :is(.nv-crumb-link,.nv-crumb-sep,.nv-status){color:var(--nv-header-muted)}
+.nv-shell .nv-top :is(.nv-crumb-current,.nv-account-trigger){color:var(--nv-header-text)}
+.nv-shell .nv-top .nv-crumb-link:hover{color:var(--nv-sidebar-active-text)}

@@ -97,8 +97,9 @@ try{
   await expect(page.locator('.nv-accordion-toggle[aria-expanded="true"]:visible')).toHaveCount(1);
   await expect(stage(n).getByRole('button',{name:'Bước '+n+': '+labels[n-1],exact:true})).toHaveAttribute('aria-expanded','true');
   await expect(page.locator('.nv-accordion-content:visible')).toHaveCount(1);
-  await expect(page.locator('.nv-accordion-step:visible')).toHaveCount(n);
-  for(let i=1;i<n;i++){await expect(stage(i).locator('.nv-accordion-toggle')).toHaveAttribute('aria-expanded','false');await expect(stage(i).locator('.nv-accordion-content')).toBeHidden();}
+  await expect(page.locator('.nv-accordion-step:visible')).toHaveCount(4);
+  await expect(page.getByRole('heading',{name:'Hướng dẫn tạo hồ sơ',exact:true})).toBeVisible();
+  for(let i=1;i<=4;i++){if(i===n)continue;await expect(stage(i).locator('.nv-accordion-toggle')).toHaveAttribute('aria-expanded','false');await expect(stage(i).locator('.nv-accordion-content')).toBeHidden();}
  };
 
  const settleMotion=async()=>{
@@ -136,6 +137,11 @@ try{
  const currentCase=()=>page.getByRole('region',{name:'Thanh toán nhà cung cấp trong nước',exact:true}).getByRole('button',{name:/^Thanh toán trước khi giao hàng /});
  const differentCase=()=>page.getByRole('region',{name:'Thanh toán nhà cung cấp trong nước',exact:true}).getByRole('button',{name:/^Thanh toán trước khi hoàn thành dịch vụ /});
  await step(1);
+ const colors=()=>page.evaluate(()=>{const shell=document.querySelector('.nv-shell');const side=document.querySelector('.nv-sidebar'),head=document.querySelector('.nv-top'),hero=document.querySelector('.nv-dossier-guide .nv-dash-hero');return {theme:shell.dataset.theme,sidebar:getComputedStyle(side).backgroundColor,header:getComputedStyle(head).backgroundColor,hero:getComputedStyle(hero).backgroundImage}});
+ const light=await colors();await page.getByRole('button',{name:light.theme==='dark'?'Chuyển nền sáng':'Chuyển nền tối',exact:true}).click();const changedColors=await colors();assert.notEqual(changedColors.sidebar,light.sidebar);assert.notEqual(changedColors.header,light.header);assert.notEqual(changedColors.hero,light.hero);
+ await page.getByRole('button',{name:changedColors.theme==='dark'?'Chuyển nền sáng':'Chuyển nền tối',exact:true}).click();await step(1);
+ for(let n=2;n<=4;n++){await expect(stage(n)).toHaveAttribute('data-step-state','pending');await expect(stage(n).locator('.nv-accordion-status')).toHaveText('Chưa thực hiện');await expect(stage(n).locator('.nv-accordion-toggle')).toBeDisabled();}
+ const initialHeading=stage(1).locator('.nv-accordion-toggle');await initialHeading.click();await expect(initialHeading).toHaveAttribute('aria-expanded','false');await expect(page.locator('.nv-accordion-content:visible')).toHaveCount(0);await initialHeading.click();await step(1);assert.equal(createAttempts.length,0,'Toggling an empty wizard must never create a dossier');
  await expect(page.getByRole('button',{name:'Tiếp tục lập hồ sơ'})).toBeDisabled();
  await expect(page.locator('.nv-business-category-toggle')).toHaveText(['Tạm ứng','Quyết toán','Thanh toán']);
  await expect(page.locator('.nv-business-category-toggle[aria-expanded="true"]')).toHaveCount(0);
@@ -158,11 +164,11 @@ try{
  await expect(progress().getByText('Chưa xác nhận kết quả tạo',{exact:true})).toBeVisible();
  await expect(page.locator('.nv-business-category-toggle:enabled')).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Thử lại',exact:true})).toBeInViewport();
- await expect(page.getByRole('button',{name:'Bước 2: Nhập thông tin',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Bước 2: Nhập thông tin',exact:true})).toBeDisabled();
  await page.screenshot({path:'wizard-step-1.png',fullPage:true});
  await expect(page.getByRole('button',{name:'Thử lại',exact:true})).toBeEnabled();
  await step(1);
- await expect(page.getByRole('button',{name:'Bước 2: Nhập thông tin',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Bước 2: Nhập thông tin',exact:true})).toBeDisabled();
  const handoff=await inPlace(page.getByRole('button',{name:'Thử lại',exact:true}),2,{expectMotion:true});
  assert.equal(handoff.after.historyLength,handoff.before.historyLength,'new-to-dossier handoff should replace the current history entry');
  assert.equal(handoff.after.historyKey,handoff.before.historyKey,'the same wizard history key must survive creation');
@@ -203,6 +209,13 @@ try{
  await page.getByLabel('Hình thức thanh toán').selectOption('Chuyển khoản');
  await page.getByLabel('Số tài khoản').fill('00123');
  const purposeNode=await page.getByLabel('Nội dung / lý do').elementHandle(),accountNode=await page.getByLabel('Số tài khoản').elementHandle();
+ const formHeading=stage(2).locator('.nv-accordion-toggle');
+ await expect(stage(1)).toHaveAttribute('data-step-state','complete');await expect(stage(1).locator('.nv-accordion-status')).toHaveText('Hoàn tất');
+ await formHeading.click();await expect(formHeading).toHaveAttribute('aria-expanded','false');await expect(page.locator('.nv-accordion-content:visible')).toHaveCount(0);
+ assert(await purposeNode.evaluate(node=>node.isConnected&&node.value==='Chi phí thử nghiệm'),'Collapsing must preserve the original dirty input');
+ await formHeading.click();await step(2);await expect(page.getByLabel('Nội dung / lý do')).toHaveValue('Chi phí thử nghiệm');
+ assert(await purposeNode.evaluate(node=>node.isConnected),'Reopening cannot remount the form');
+
  const splitter=page.getByRole('separator',{name:'Điều chỉnh độ rộng cột tiến độ'});
  await expect(splitter).toBeVisible();await expect(splitter).toHaveAttribute('aria-valuenow','34');
  const initialRail=(await progress().boundingBox()).width;
@@ -229,7 +242,7 @@ try{
  await page.getByRole('button',{name:'Mở rộng menu',exact:true}).click();
  const beforeChooseAgain=createAttempts.length;
  await inPlace(page.getByRole('button',{name:'Chọn lại',exact:true}),1);
- await expect(stage(2)).toBeHidden();
+ await expect(stage(2)).toBeVisible();await expect(stage(2).locator('.nv-accordion-content')).toBeHidden();
  await expect(page.locator('.nv-business-category-toggle')).toHaveText(['Tạm ứng','Quyết toán','Thanh toán']);
  await page.screenshot({path:'wizard-choose-again.png',fullPage:true});
  for(const title of ['Tạm ứng','Quyết toán','Thanh toán'])await expandCategory(title);

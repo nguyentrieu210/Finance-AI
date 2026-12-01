@@ -34,20 +34,24 @@ function useAccordionMotion(open:boolean,reduced:boolean,animateOnMount:boolean)
  const onTransitionEnd=(event:TransitionEvent<HTMLDivElement>)=>{if(event.target===ref.current&&event.propertyName==='grid-template-rows')finish()};
  return {ref,expanded,phase,onTransitionEnd};
 }
-export function WizardStep({index,title,active,visible=true,complete=false,summary,disabled=false,onOpen,actionLabel='Xem lại',headerAction,children,actions}:{index:number;title:string;active:boolean;visible?:boolean;complete?:boolean;summary?:ReactNode;disabled?:boolean;onOpen?:()=>void;actionLabel?:string;headerAction?:ReactNode;children:ReactNode;actions?:ReactNode}){
- const instance=useId(),heading=useRef<HTMLButtonElement>(null),headingId='dossier-step-'+instance,bodyId=headingId+'-body',open=active&&visible;
- const reduced=useReducedMotion(),presence=useAccordionMotion(visible,reduced,index>0),content=useAccordionMotion(open,reduced,index>0),previousOpen=useRef(open);
+/** Four stable headers; expanding a permitted step never remounts its fields. */
+export function WizardStep({index,title,active,expanded=active,complete=false,started=false,summary,disabled=false,onToggle,headerAction,children,actions}:{index:number;title:string;active:boolean;expanded?:boolean;complete?:boolean;started?:boolean;summary?:ReactNode;disabled?:boolean;onToggle?:()=>void;headerAction?:ReactNode;children?:ReactNode;actions?:ReactNode}){
+ const instance=useId(),heading=useRef<HTMLButtonElement>(null),headingId='dossier-step-'+instance,bodyId=headingId+'-body',open=expanded;
+ const reduced=useReducedMotion(),content=useAccordionMotion(open,reduced,false),previousOpen=useRef(open);
+ const state=complete?'complete':active?'current':started?'incomplete':'pending';
+ const status=complete?'Hoàn tất':active?'Đang thực hiện':started?'Chưa hoàn tất':'Chưa thực hiện';
+ const canToggle=!!onToggle&&(!disabled||active);
  useEffect(()=>{
   if(open&&!previousOpen.current)heading.current?.focus({preventScroll:true});
   previousOpen.current=open;
  },[open]);
- return <div ref={presence.ref} className="nv-accordion-presence" data-expanded={presence.expanded} data-phase={presence.phase} hidden={!visible&&presence.phase==='closed'} inert={!visible} aria-hidden={!visible} onTransitionEnd={presence.onTransitionEnd}>
+ return <div className="nv-accordion-presence nv-accordion-persistent" data-expanded="true" data-phase="open">
  <div className="nv-accordion-presence-inner">
- <section className={cx('nv-accordion-step',active&&'nv-accordion-active',complete&&'nv-accordion-complete')} data-wizard-step={index+1}>
-  <div className="nv-accordion-head"><h2 className="nv-accordion-heading"><button ref={heading} id={headingId} type="button" className="nv-accordion-toggle" aria-label={'Bước '+(index+1)+': '+title} aria-expanded={open} aria-controls={bodyId} aria-disabled={active||disabled||!onOpen} disabled={disabled&&!active} onClick={()=>{if(!active)onOpen?.()}}>
-   <span className="nv-accordion-number" aria-hidden="true">{complete&&!active?<Icon name="check"/>:index+1}</span>
-   <span className="nv-accordion-copy"><strong>{title}</strong>{!active&&summary&&<span className="nv-accordion-summary">{summary}</span>}</span>
-   {!headerAction&&<span className="nv-accordion-action">{active?'Đang thực hiện':actionLabel}<Icon name="arrowRight" className={active?'rotate-90':undefined}/></span>}
+ <section className={cx('nv-accordion-step',active&&'nv-accordion-active',complete&&'nv-accordion-complete',open&&'nv-accordion-expanded')} data-wizard-step={index+1} data-step-state={state}>
+  <div className="nv-accordion-head"><h2 className="nv-accordion-heading"><button ref={heading} id={headingId} type="button" className="nv-accordion-toggle" aria-label={'Bước '+(index+1)+': '+title} aria-expanded={open} aria-controls={bodyId} aria-disabled={!canToggle} disabled={!canToggle} onClick={()=>{if(canToggle)onToggle?.()}}>
+   <span className="nv-accordion-number" aria-hidden="true"><span key={complete?'check':'number'} className="nv-stepper-mark">{complete?<Icon name="check" size={18}/>:index+1}</span></span>
+   <span className="nv-accordion-copy"><strong>{title}</strong>{!open&&summary&&<span className="nv-accordion-summary">{summary}</span>}</span>
+   <span className="nv-accordion-action"><span className="nv-accordion-status">{status}</span><Icon name="arrowRight" className={cx('nv-accordion-chevron',open&&'nv-accordion-chevron-open')}/></span>
   </button></h2>{headerAction&&<div className="nv-accordion-header-action">{headerAction}</div>}</div>
   <div ref={content.ref} id={bodyId} role="region" aria-labelledby={headingId} aria-hidden={!open} inert={!open} className="nv-accordion-content" data-expanded={content.expanded} data-phase={content.phase} onTransitionEnd={content.onTransitionEnd}>
    <div className="nv-accordion-content-inner"><div className="nv-accordion-body">{children}</div>
@@ -81,22 +85,6 @@ export function WizardColumns({children,progress,transitionKey,ready=true}:{chil
   setRailWidth(clampRail(Math.round((rect.right-e.clientX)/rect.width*1000)/10));
  };
  const stopDrag=(e:ReactPointerEvent<HTMLDivElement>)=>{if(dragPointer.current!==e.pointerId)return;dragPointer.current=null;setDragging(false);if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId)};
- // Desktop workbench height follows the actual top of the workspace, not a guessed header size.
- const [workbenchHeight,setWorkbenchHeight]=useState<number>();
- useLayoutEffect(()=>{
-  const el=columns.current;if(!el)return;
-  const media=window.matchMedia('(min-width:881px)');let frame=0;
-  const measure=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{
-   if(!media.matches){setWorkbenchHeight(undefined);return}
-   const top=el.getBoundingClientRect().top+window.scrollY;
-   const height=Math.max(240,Math.floor(window.innerHeight-top-8));
-   setWorkbenchHeight(old=>old===height?old:height);
-  })};
-  const observer=new ResizeObserver(measure);const main=el.closest('.nv-main');
-  const header=main?.querySelector('.nv-top');if(header)observer.observe(header);
-  window.addEventListener('resize',measure);media.addEventListener('change',measure);measure();
-  return()=>{cancelAnimationFrame(frame);observer.disconnect();window.removeEventListener('resize',measure);media.removeEventListener('change',measure)};
- },[]);
  const changed=previousKey.current!==transitionKey;
  // Apply before descendant layout effects can measure an intermediate short panel.
  const reservedHeight=changed?Math.max(lastNaturalHeight.current,heldHeight):heldHeight;
@@ -127,7 +115,7 @@ export function WizardColumns({children,progress,transitionKey,ready=true}:{chil
    timer.current=setTimeout(release,WIZARD_SETTLE_MS);
   }else release();
  },[transitionKey,ready,reservedHeight]);
- return <div ref={columns} className={cx('nv-dossier-columns','nv-dossier-workbench',dragging&&'nv-workbench-resizing')} style={{...(!workbenchHeight&&reservedHeight>0?{minHeight:reservedHeight}:{}),...(workbenchHeight?{'--nv-workbench-height':workbenchHeight+'px'}:{}),'--nv-workbench-rail':railWidth+'%'} as CSSProperties}>
+ return <div ref={columns} className={cx('nv-dossier-columns','nv-dossier-workbench',dragging&&'nv-workbench-resizing')} style={{...(reservedHeight>0?{minHeight:reservedHeight}:{}),'--nv-workbench-rail':railWidth+'%'} as CSSProperties}>
   <div className="nv-dossier-primary">{children}</div>
   <div className="nv-workbench-divider" role="separator" tabIndex={0} aria-label="Điều chỉnh độ rộng cột tiến độ" aria-orientation="vertical" aria-controls={railId} aria-valuemin={27} aria-valuemax={46} aria-valuenow={Math.round(railWidth)} aria-valuetext={`Cột tiến độ ${Math.round(railWidth)}%`} title="Kéo để đổi kích thước · Nhấp đúp để đặt lại" onPointerDown={e=>{if(e.button!==0)return;e.preventDefault();e.currentTarget.focus({preventScroll:true});e.currentTarget.setPointerCapture(e.pointerId);dragPointer.current=e.pointerId;setDragging(true)}} onPointerMove={e=>{if(dragPointer.current===e.pointerId)resizeRail(e)}} onPointerUp={stopDrag} onPointerCancel={stopDrag} onLostPointerCapture={e=>{if(dragPointer.current===e.pointerId){dragPointer.current=null;setDragging(false)}}} onDoubleClick={()=>setRailWidth(defaultRail)} onKeyDown={e=>{let next:number|undefined;if(e.key==='ArrowLeft')next=railWidth+2;else if(e.key==='ArrowRight')next=railWidth-2;else if(e.key==='Home')next=27;else if(e.key==='End')next=46;else if(e.key==='Enter'||e.key==='Escape')next=defaultRail;if(next!==undefined){e.preventDefault();setRailWidth(clampRail(next))}}}><span aria-hidden="true"/></div>
   <aside id={railId} className="nv-dossier-progress" aria-label="Tiến độ hồ sơ"><div className="nv-workbench-progress-tools"><Button variant="ghost" className="nv-workbench-reset" aria-label="Đặt lại độ rộng Workbench" title="Đặt lại tỷ lệ 66/34" onClick={()=>setRailWidth(defaultRail)}><Icon name="sidebar" size={16}/><span>Đặt lại</span></Button></div>{progress}</aside>

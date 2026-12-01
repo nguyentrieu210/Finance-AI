@@ -25,9 +25,26 @@
   --nv-control-selected-border:var(--nv-accent);
   --nv-font:system-ui,sans-serif;
   --nv-nav-font:12px; --nv-nav-heading:12px; --nv-nav-height:32px; --nv-nav-icon:18px;
-  --nv-header-bg:var(--nv-surface); --nv-header-text:var(--nv-text); --nv-header-muted:var(--nv-muted);
-  --nv-header-control:var(--nv-surface); --nv-header-hover:var(--nv-subtle);
+  --nv-header-text:var(--nv-text); --nv-header-muted:var(--nv-muted);
+  /* Shared workspace roles, independent from the palette of a feature. */
+  --nv-sidebar-bg:color-mix(in srgb,var(--nv-dash-brand-bg) 16%,var(--nv-surface)); --nv-sidebar-text:var(--nv-text);
+  --nv-sidebar-muted:var(--nv-muted); --nv-sidebar-line:var(--nv-border);
+  --nv-sidebar-hover:var(--nv-subtle); --nv-sidebar-active:var(--nv-active);
+  --nv-sidebar-active-text:var(--nv-accent);
+  --nv-header-bg:color-mix(in srgb,var(--nv-dash-brand-bg) 28%,var(--nv-surface));
+  --nv-header-control:var(--nv-surface); --nv-header-hover:var(--nv-active);
   --nv-header-line:var(--nv-border);
+  --nv-hero-background:radial-gradient(ellipse at 15% 110%,var(--nv-dash-brand-bg),transparent 65%),linear-gradient(105deg,var(--nv-surface),var(--nv-dash-brand-bg));
+  --nv-step-pending-bg:var(--nv-subtle); --nv-step-pending-text:var(--nv-muted);
+  --nv-step-current-bg:var(--nv-active); --nv-step-current-text:var(--nv-accent);
+  --nv-step-complete-bg:var(--nv-success-bg); --nv-step-complete-text:var(--nv-success);
+  --nv-step-incomplete-bg:var(--nv-warning-bg); --nv-step-incomplete-text:var(--nv-warning);
+  --nv-motion-fast:160ms; --nv-motion-step:280ms; --nv-motion-confirm:240ms;
+  --nv-motion-ease:cubic-bezier(.22,.8,.25,1); --nv-motion-pop:cubic-bezier(.2,.82,.25,1.15);
+  --nv-workspace-radius:10px; --nv-workspace-gap:12px; --nv-workspace-inset:8px;
+  --nv-workspace-padding:16px; --nv-workspace-progress-min:320px;
+  --nv-workspace-progress-default:34%; --nv-workspace-splitter:12px;
+  --nv-step-header-height:58px; --nv-step-progress-height:66px; --nv-step-number-size:30px;
   --nv-table-head:#fff1f0; --nv-table-head-text:#a8071a; --nv-table-stripe:#f8f9fb;
   --nv-overlay:rgb(15 23 42 / .44);
   --nv-chart-brand:#cf1322; --nv-chart-warning:#ea821a; --nv-chart-success:#268c4c; --nv-chart-neutral:#98a2b3; --nv-chart-info:#4878b8;
@@ -35,7 +52,7 @@
 }
 [data-theme="dark"] {
   color-scheme:dark;
-  --nv-header-bg:var(--nv-surface); --nv-header-muted:var(--nv-muted);
+  --nv-header-muted:var(--nv-muted);
   --nv-table-head:#402125; --nv-table-head-text:#ffe0e0; --nv-table-stripe:#202a38;
   --nv-bg:#10151e; --nv-surface:#19212d; --nv-subtle:#202a38;
   --nv-border:#303c4d; --nv-text:#e5eaf1; --nv-muted:#a3b1c5;
@@ -73,6 +90,16 @@
   :root {--nv-control-height:40px;--nv-row-height:40px;--nv-panel-padding:8px}
 }
 [data-theme="dark"] {
+  --nv-sidebar-bg:color-mix(in srgb,var(--nv-dash-brand-bg) 16%,var(--nv-surface));
+  --nv-sidebar-text:var(--nv-text); --nv-sidebar-muted:var(--nv-muted); --nv-sidebar-line:var(--nv-border);
+  --nv-sidebar-hover:var(--nv-subtle); --nv-sidebar-active:var(--nv-active); --nv-sidebar-active-text:var(--nv-accent);
+  --nv-header-bg:color-mix(in srgb,var(--nv-dash-brand-bg) 28%,var(--nv-surface));
+  --nv-header-text:var(--nv-text); --nv-header-muted:var(--nv-muted); --nv-header-control:var(--nv-surface); --nv-header-hover:var(--nv-active); --nv-header-line:var(--nv-border);
+  --nv-hero-background:radial-gradient(ellipse at 15% 110%,var(--nv-dash-brand-bg),transparent 65%),linear-gradient(105deg,var(--nv-surface),var(--nv-dash-brand-bg));
+  --nv-step-pending-bg:var(--nv-subtle); --nv-step-pending-text:var(--nv-muted);
+  --nv-step-current-bg:var(--nv-active); --nv-step-current-text:var(--nv-accent);
+  --nv-step-complete-bg:var(--nv-success-bg); --nv-step-complete-text:var(--nv-success);
+  --nv-step-incomplete-bg:var(--nv-warning-bg); --nv-step-incomplete-text:var(--nv-warning);
   --nv-control-border:var(--nv-border);--nv-control-bg:var(--nv-surface);
   --nv-control-fg:var(--nv-text);--nv-control-hover:var(--nv-subtle);
   --nv-control-selected:var(--nv-active);--nv-control-selected-text:var(--nv-accent);
