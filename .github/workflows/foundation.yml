@@ -255,3 +255,65 @@ jobs:
             test "$result" = success
           done
           echo 'PASS: same-commit foundation, DB/browser, restore, storage, OCR, PDF and office technical gates'
+
+  dev-backend-candidate:
+    # A qualified DEV artifact, never an automatic deployment or production release.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+    needs: system-gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify exact qualified revision
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install 1.85.1 --profile minimal
+          rustup override set 1.85.1
+      - name: Restore release-profile cache
+        id: candidate-cache
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/release
+          key: finance-rust-release-ubuntu24-${{ runner.os }}-${{ runner.arch }}-1.85.1-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/**') }}-${{ github.sha }}
+          restore-keys: |
+            finance-rust-release-ubuntu24-${{ runner.os }}-${{ runner.arch }}-1.85.1-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/**') }}-
+      - name: Build qualified backend
+        id: candidate-build
+        run: cargo build --release --locked -p finance-api -p finance-worker -p finance-migrate -p finance-tools --bin finance-api --bin finance-worker --bin finance-migrate --bin finance-export-adapter --bin finance-office-ingest
+      - name: Save release-profile cache
+        if: ${{ !cancelled() && steps.candidate-build.outcome == 'success' && steps.candidate-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/release
+          key: ${{ steps.candidate-cache.outputs.cache-primary-key }}
+      - name: Package DEV backend with checksums
+        run: |
+          set -euo pipefail
+          mkdir -p candidate/bin candidate/migrations candidate-output
+          for binary in finance-api finance-worker finance-migrate finance-export-adapter finance-office-ingest; do
+            install -m 0755 "target/release/$binary" "candidate/bin/$binary"
+          done
+          install -m 0644 migrations/20261201039200_legacy_word_originals.sql candidate/migrations/
+          printf 'commit=%s\nfoundation_run=%s\nplatform=linux-x86_64\nclassification=DEV_CANDIDATE_NOT_PRODUCTION\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > candidate/BUILD_INFO
+          (cd candidate; find bin migrations BUILD_INFO -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum -c SHA256SUMS)
+          archive="finance-dev-backend-${GITHUB_SHA}-linux-x86_64.tar.gz"
+          tar -C candidate -czf "candidate-output/$archive" .
+          (cd candidate-output; sha256sum "$archive" > "$archive.sha256")
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: finance-dev-backend-${{ github.sha }}-linux-x86_64
+          path: candidate-output/
+          if-no-files-found: error
+          retention-days: 7
