@@ -39,7 +39,10 @@ fn endpoint(base: &str) -> Result<Url, Error> {
     // Only the dedicated private service alias or local sidecar. Never
     // accept a tenant-supplied host, external converter, or arbitrary route.
     if !matches!(url.scheme(), "http" | "https")
-        || !matches!(url.host_str(), Some("gotenberg" | "localhost" | "127.0.0.1"))
+        || !matches!(
+            url.host_str(),
+            Some("gotenberg" | "localhost" | "127.0.0.1")
+        )
         || !url.username().is_empty()
         || url.password().is_some()
         || url.query().is_some()
@@ -64,7 +67,11 @@ fn multipart(name: &str, boundary: &str, bytes: &[u8]) -> Result<Vec<u8>, Error>
     if bytes.is_empty() || bytes.len() > MAX_BYTES || !bytes.starts_with(b"PK\x03\x04") {
         return Err(Error::Input);
     }
-    if boundary.is_empty() || bytes.windows(boundary.len()).any(|s| s == boundary.as_bytes()) {
+    if boundary.is_empty()
+        || bytes
+            .windows(boundary.len())
+            .any(|s| s == boundary.as_bytes())
+    {
         return Err(Error::Input);
     }
     let mut body = format!(
@@ -79,7 +86,9 @@ impl Converter {
     pub fn new(base: &str, configured_version: &str, max_output: usize) -> Result<Self, Error> {
         if configured_version.is_empty()
             || configured_version.len() > 128
-            || !configured_version.bytes().all(|b| b.is_ascii_alphanumeric() || b".-_:".contains(&b))
+            || !configured_version
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b".-_:".contains(&b))
             || max_output == 0
             || max_output > MAX_BYTES
         {
@@ -114,10 +123,25 @@ impl Converter {
             return Err(Error::Input);
         }
         let name = office_name(original.mime)?;
-        let boundary = format!("finance-{}", original.digest.as_bytes().iter().take(16).map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(""));
+        let boundary = format!(
+            "finance-{}",
+            original
+                .digest
+                .as_bytes()
+                .iter()
+                .take(16)
+                .map(|b| format!("{b:02x}"))
+                .collect::<Vec<_>>()
+                .join("")
+        );
         let body = multipart(name, &boundary, bytes)?;
-        let mut response = self.client.post(self.endpoint.clone())
-            .header(CONTENT_TYPE, format!("multipart/form-data; boundary={boundary}"))
+        let mut response = self
+            .client
+            .post(self.endpoint.clone())
+            .header(
+                CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
             .body(body)
             .send()
             .await
@@ -125,11 +149,21 @@ impl Converter {
         if !response.status().is_success() {
             return Err(Error::Provider);
         }
-        let mime = response.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok());
-        if !mime.is_some_and(|v| v.split(';').next().is_some_and(|s| s.trim().eq_ignore_ascii_case("application/pdf"))) {
+        let mime = response
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok());
+        if !mime.is_some_and(|v| {
+            v.split(';')
+                .next()
+                .is_some_and(|s| s.trim().eq_ignore_ascii_case("application/pdf"))
+        }) {
             return Err(Error::InvalidPdf);
         }
-        if response.content_length().is_some_and(|n| n > self.max_output as u64) {
+        if response
+            .content_length()
+            .is_some_and(|n| n > self.max_output as u64)
+        {
             return Err(Error::TooLarge);
         }
         let mut output = Vec::new();
@@ -158,7 +192,10 @@ mod tests {
 
     #[test]
     fn private_route_only() {
-        assert_eq!(endpoint("http://gotenberg:3000").unwrap().path(), "/forms/libreoffice/convert");
+        assert_eq!(
+            endpoint("http://gotenberg:3000").unwrap().path(),
+            "/forms/libreoffice/convert"
+        );
         for bad in [
             "https://example.org/",
             "http://gotenberg/health",
@@ -176,6 +213,9 @@ mod tests {
         let body = multipart("source.docx", "unique", b"PK\x03\x04data").unwrap();
         assert!(body.starts_with(b"--unique\r\n"));
         assert!(body.ends_with(b"\r\n--unique--\r\n"));
-        assert_eq!(multipart("source.docx", "unique", b"PK\x03\x04unique"), Err(Error::Input));
+        assert_eq!(
+            multipart("source.docx", "unique", b"PK\x03\x04unique"),
+            Err(Error::Input)
+        );
     }
 }

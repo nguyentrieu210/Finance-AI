@@ -47,10 +47,12 @@ pub async fn inbox(
         obligation: Uuid::nil(),
     });
     let mut tx = scoped_transaction(pool, proof.context()).await?;
-    let roles = lock_roles(&mut tx, proof.context()).await.map_err(|error| match error {
-        GrantError::Forbidden => Error::Forbidden,
-        GrantError::Database(error) => Error::Database(error),
-    })?;
+    let roles = lock_roles(&mut tx, proof.context())
+        .await
+        .map_err(|error| match error {
+            GrantError::Forbidden => Error::Forbidden,
+            GrantError::Database(error) => Error::Database(error),
+        })?;
     if roles.is_empty() {
         return Err(Error::Forbidden);
     }

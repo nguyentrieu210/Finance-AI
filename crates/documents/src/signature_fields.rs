@@ -34,11 +34,18 @@ impl BoxRect {
     pub fn new(left: i64, bottom: i64, right: i64, top: i64) -> Result<Self, Error> {
         if left >= right
             || bottom >= top
-            || [left, bottom, right, top].iter().any(|v| !(-LIMIT..=LIMIT).contains(v))
+            || [left, bottom, right, top]
+                .iter()
+                .any(|v| !(-LIMIT..=LIMIT).contains(v))
         {
             return Err(Error::InvalidBox);
         }
-        Ok(Self { left, bottom, right, top })
+        Ok(Self {
+            left,
+            bottom,
+            right,
+            top,
+        })
     }
 
     pub fn coordinates(self) -> [i64; 4] {
@@ -53,8 +60,10 @@ impl BoxRect {
     }
 
     pub fn overlaps(self, other: Self) -> bool {
-        self.left < other.right && other.left < self.right
-            && self.bottom < other.top && other.bottom < self.top
+        self.left < other.right
+            && other.left < self.right
+            && self.bottom < other.top
+            && other.bottom < self.top
     }
 }
 
@@ -99,7 +108,8 @@ impl PageGeometry {
             c.top - scaled(y1, height),
             c.left + scaled(x1, width),
             c.top - scaled(y0, height),
-        ).map_err(|_| Error::Precision)
+        )
+        .map_err(|_| Error::Precision)
     }
 
     pub fn pdf_to_display(self, field: BoxRect) -> Result<Rect, Error> {
@@ -114,7 +124,8 @@ impl PageGeometry {
             normalized(c.top - field.top, height),
             normalized(field.right - c.left, width),
             normalized(c.top - field.bottom, height),
-        ).map_err(|_| Error::Precision)?;
+        )
+        .map_err(|_| Error::Precision)?;
         Ok(unrotated.rotate(self.rotation))
     }
 }
@@ -158,8 +169,11 @@ pub fn validate_fields(
     participants: &[ResourceId],
     fields: &[Field],
 ) -> Result<Vec<Overlap>, Error> {
-    if pages.is_empty() || pages.len() > 200 || fields.len() > 512
-        || participants.is_empty() || participants.len() > 256
+    if pages.is_empty()
+        || pages.len() > 200
+        || fields.len() > 512
+        || participants.is_empty()
+        || participants.len() > 256
     {
         return Err(Error::InvalidManifest);
     }
@@ -179,13 +193,18 @@ pub fn validate_fields(
         if !members.contains(&field.participant) {
             return Err(Error::WrongParticipant);
         }
-        let page = field.page.checked_sub(1)
+        let page = field
+            .page
+            .checked_sub(1)
             .and_then(|p| pages.get(p as usize))
             .ok_or(Error::InvalidPage)?;
         page.pdf_to_display(field.rectangle)?;
         for previous in &fields[..index] {
             if previous.page == field.page && previous.rectangle.overlaps(field.rectangle) {
-                overlaps.push(Overlap { first: previous.id, second: field.id });
+                overlaps.push(Overlap {
+                    first: previous.id,
+                    second: field.id,
+                });
             }
         }
     }
@@ -238,9 +257,15 @@ mod tests {
     fn invalid_crop_and_tiny_field_rejected() {
         let media = BoxRect::new(0, 0, 100, 100).unwrap();
         let outside = BoxRect::new(-1, 0, 100, 100).unwrap();
-        assert_eq!(PageGeometry::new(media, outside, Rotation::R0), Err(Error::OutsidePage));
+        assert_eq!(
+            PageGeometry::new(media, outside, Rotation::R0),
+            Err(Error::OutsidePage)
+        );
         let geometry = PageGeometry::new(media, media, Rotation::R0).unwrap();
-        assert_eq!(geometry.display_to_pdf(Rect::new(0, 0, 1, 1).unwrap()), Err(Error::Precision));
+        assert_eq!(
+            geometry.display_to_pdf(Rect::new(0, 0, 1, 1).unwrap()),
+            Err(Error::Precision)
+        );
     }
 
     #[test]
@@ -248,15 +273,36 @@ mod tests {
         let box_rect = BoxRect::new(0, 0, 100_000, 100_000).unwrap();
         let geometry = PageGeometry::new(box_rect, box_rect, Rotation::R0).unwrap();
         let field = Field {
-            id: id(1), document: id(2), participant: id(3), page: 1,
+            id: id(1),
+            document: id(2),
+            participant: id(3),
+            page: 1,
             rectangle: BoxRect::new(10_000, 20_000, 30_000, 40_000).unwrap(),
-            kind: Kind::Signature, required: true,
+            kind: Kind::Signature,
+            required: true,
         };
         let next = Field { id: id(4), ..field };
-        assert_eq!(validate_fields(id(2), &[geometry], &[id(3)], &[field, next]).unwrap().len(), 1);
-        assert_eq!(validate_fields(id(2), &[geometry], &[id(3)], &[field, field]), Err(Error::DuplicateField));
-        assert_eq!(validate_fields(id(2), &[geometry], &[id(4)], &[field]), Err(Error::WrongParticipant));
-        assert_eq!(authorize_layout_edit(true, id(3), field), Err(Error::Sealed));
-        assert_eq!(authorize_layout_edit(false, id(4), field), Err(Error::WrongParticipant));
+        assert_eq!(
+            validate_fields(id(2), &[geometry], &[id(3)], &[field, next])
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            validate_fields(id(2), &[geometry], &[id(3)], &[field, field]),
+            Err(Error::DuplicateField)
+        );
+        assert_eq!(
+            validate_fields(id(2), &[geometry], &[id(4)], &[field]),
+            Err(Error::WrongParticipant)
+        );
+        assert_eq!(
+            authorize_layout_edit(true, id(3), field),
+            Err(Error::Sealed)
+        );
+        assert_eq!(
+            authorize_layout_edit(false, id(4), field),
+            Err(Error::WrongParticipant)
+        );
     }
 }

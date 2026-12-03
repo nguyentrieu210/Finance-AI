@@ -43,8 +43,7 @@ pub fn validate(nodes: &[Node], edges: &[(u32, u32)]) -> Result<(), GraphError> 
         }
     }
     let mut incoming: BTreeMap<u32, usize> = kinds.keys().map(|&id| (id, 0)).collect();
-    let mut outgoing: BTreeMap<u32, Vec<u32>> =
-        kinds.keys().map(|&id| (id, Vec::new())).collect();
+    let mut outgoing: BTreeMap<u32, Vec<u32>> = kinds.keys().map(|&id| (id, Vec::new())).collect();
     let mut unique = BTreeSet::new();
     for &(a, b) in edges {
         if a == b || !kinds.contains_key(&a) || !kinds.contains_key(&b) || !unique.insert((a, b)) {
@@ -194,12 +193,30 @@ mod tests {
     #[test]
     fn structured_parallel_graph() {
         let nodes = [
-            Node { id: 1, kind: Kind::Start },
-            Node { id: 2, kind: Kind::Fork { join: 5 } },
-            Node { id: 3, kind: Kind::Task },
-            Node { id: 4, kind: Kind::Task },
-            Node { id: 5, kind: Kind::Join { fork: 2 } },
-            Node { id: 6, kind: Kind::End },
+            Node {
+                id: 1,
+                kind: Kind::Start,
+            },
+            Node {
+                id: 2,
+                kind: Kind::Fork { join: 5 },
+            },
+            Node {
+                id: 3,
+                kind: Kind::Task,
+            },
+            Node {
+                id: 4,
+                kind: Kind::Task,
+            },
+            Node {
+                id: 5,
+                kind: Kind::Join { fork: 2 },
+            },
+            Node {
+                id: 6,
+                kind: Kind::End,
+            },
         ];
         let edges = [(1, 2), (2, 3), (2, 4), (3, 5), (4, 5), (5, 6)];
         assert_eq!(validate(&nodes, &edges), Ok(()));
@@ -210,17 +227,35 @@ mod tests {
     #[test]
     fn quorum_cannot_hide_unknown_signature_or_mandatory_obligation() {
         let b = [Branch::Approved, Branch::Waiting, Branch::Approved];
-        assert_eq!(evaluate_join(2, false, &b, true, false), Some(JoinOutcome::Satisfied));
-        assert_eq!(evaluate_join(2, false, &b, false, false), Some(JoinOutcome::Waiting));
-        assert_eq!(evaluate_join(2, false, &b, true, true), Some(JoinOutcome::ReconciliationRequired));
+        assert_eq!(
+            evaluate_join(2, false, &b, true, false),
+            Some(JoinOutcome::Satisfied)
+        );
+        assert_eq!(
+            evaluate_join(2, false, &b, false, false),
+            Some(JoinOutcome::Waiting)
+        );
+        assert_eq!(
+            evaluate_join(2, false, &b, true, true),
+            Some(JoinOutcome::ReconciliationRequired)
+        );
         assert_eq!(evaluate_join(0, false, &b, true, false), None);
     }
 
     #[test]
     fn veto_return_and_impossible_quorum() {
         let b = [Branch::Approved, Branch::Rejected];
-        assert_eq!(evaluate_join(1, true, &b, true, false), Some(JoinOutcome::Rejected));
-        assert_eq!(evaluate_join(2, false, &b, true, false), Some(JoinOutcome::Rejected));
-        assert_eq!(evaluate_join(1, false, &[Branch::Returned], true, false), Some(JoinOutcome::Returned));
+        assert_eq!(
+            evaluate_join(1, true, &b, true, false),
+            Some(JoinOutcome::Rejected)
+        );
+        assert_eq!(
+            evaluate_join(2, false, &b, true, false),
+            Some(JoinOutcome::Rejected)
+        );
+        assert_eq!(
+            evaluate_join(1, false, &[Branch::Returned], true, false),
+            Some(JoinOutcome::Returned)
+        );
     }
 }
