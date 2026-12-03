@@ -1,4 +1,4 @@
-import {DashboardHero,KpiCard,ActivityBars,StatusDonut,MetricBars,Dialog,DashboardSection,DashboardLink,Badge,Icon,Toolbar,Loading,Alert,DataTable,NavLink,type ChartPart,type DashboardTone,type IconName} from '../ui-kit';
+import {KpiCard,ActivityBars,StatusDonut,MetricBars,Dialog,DashboardSection,DashboardLink,Badge,Icon,Toolbar,Loading,Alert,DataTable,NavLink,type ChartPart,type DashboardTone,type IconName} from '../ui-kit';
 import {Panel} from '../ui-kit';
 import {Button,Select,DataGrid,Pagination,CompactCode} from '../ui-kit';
 import {useEffect,useState} from 'react';
@@ -76,7 +76,6 @@ export function ReportingDashboard(){
  const reload=()=>{setRefresh(v=>v+1);metrics.reload();recent.reload();queue.reload()};
  if(!scope)return <Panel>{error?<><Alert tone="danger">{error}</Alert><Button onClick={reload}>Thử tải lại</Button></>:<Loading label="Đang tải công việc của bạn…"/>}</Panel>;
  return <div className="nv-dashboard">
-  <DashboardHero title="Payment & Advanced NV" subtitle="Quản lý tập trung hồ sơ thanh toán, tạm ứng và quyết toán. Theo dõi tiến độ, kiểm soát và phê duyệt trên cùng một hệ thống."/>
   <Toolbar className="nv-dashboard-toolbar" aria-label="Thao tác công việc">
    {work.map((action,index)=><Button key={action.to} variant={index===0?'primary':'secondary'} onClick={()=>navigate(action.to)}><Icon name={action.icon as IconName}/>{action.label}</Button>)}
    <Button className="nv-dashboard-refresh" disabled={metrics.busy||recent.busy||queue.busy||approvals.busy} onClick={reload}><Icon name="refresh"/>Làm mới</Button>

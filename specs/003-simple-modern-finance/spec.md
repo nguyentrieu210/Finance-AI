@@ -61,3 +61,9 @@ Khu vực Tiến độ hồ sơ bên phải có tiêu đề rõ, thứ tự đ�
 ## Ranh giới nghiệp vụ
 
 Giữ cổng xác thực máy chủ cho toàn bộ trang nghiệp vụ và tài nguyên riêng tư. Không tự kích hoạt chính sách, tự duyệt hồ sơ, tạo chứng từ giả, thay mẫu gốc, chuyển tiền hoặc đổi hợp đồng API/DB để làm giao diện có vẻ hoàn tất. DEV đang dùng dữ liệu chung cần thể hiện đúng môi trường. Thay đổi giao diện trên DEV được cập nhật trực tiếp trong phiên phát triển, không yêu cầu build và phát hành lại giao diện mỗi lần chỉnh bố cục; chế độ này vẫn giữ cổng xác thực và phạm vi quyền như yêu cầu chung. Mọi tuyên bố đã lưu, kiểm tra hoặc triển khai phải phù hợp với biên nhận và phiên bản thực tế.
+
+## Workbench điều hành
+
+Giao diện nghiệp vụ sử dụng một không gian làm việc Dockview với thanh điều hướng bên trái cố định, thanh chức năng trên cùng và dãy tab theo thứ tự mở. Tổng quan luôn sẵn có; các tab chức năng khác có nút đóng. Mở lại cùng đường dẫn kích hoạt tab hiện có, không tạo bản sao. Chuyển tab, đóng tab hiện hành, điều hướng trình duyệt và tạo hồ sơ mới phải giữ nguyên cơ chế kiểm tra dữ liệu chưa lưu. Khi xác nhận tạo hồ sơ thành công, địa chỉ và tiêu đề tab đang lập được cập nhật tại chỗ, không dựng lại wizard.
+
+Chỉ vùng nghiệp vụ đang hoạt động được dựng; tab không hoạt động giữ đường dẫn trong bộ nhớ phiên, không chạy biểu mẫu ghi dữ liệu ẩn. Khi mở lại, tải dữ liệu đã lưu từ máy chủ. Không lưu danh sách hồ sơ, đường dẫn chứng từ hay dữ liệu tài chính vào localStorage. Thay đổi tài khoản hoặc công ty loại bỏ không gian làm việc cũ; khi quyền truy cập thay đổi, các tab không còn quyền không được mở lại. Thứ tự tab không thay đổi bằng thao tác kéo thả. Vùng nội dung cuộn độc lập, có bố cục sáng/tối đồng nhất và điều hướng phù hợp điện thoại. Các màn hình, hợp đồng API, cổng xác thực và quyền nghiệp vụ hiện có được bảo toàn.

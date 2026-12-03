@@ -127,7 +127,10 @@ mod tests {
 
     fn fixture() -> (Binding, ActorId, [Requirement; 2], [Receipt; 2]) {
         let binding = Binding {
-            scope: CompanyScope { tenant: id(1), company: id(2) },
+            scope: CompanyScope {
+                tenant: id(1),
+                company: id(2),
+            },
             dossier: id(3),
             revision: 1,
             snapshot: id(4),
@@ -139,11 +142,25 @@ mod tests {
         };
         let requester = id(8);
         let requirements = [
-            Requirement { id: id(9), activation: id(10), assignee: id(11), kind: Kind::Approval },
-            Requirement { id: id(12), activation: id(10), assignee: id(11), kind: Kind::DigitalSignature },
+            Requirement {
+                id: id(9),
+                activation: id(10),
+                assignee: id(11),
+                kind: Kind::Approval,
+            },
+            Requirement {
+                id: id(12),
+                activation: id(10),
+                assignee: id(11),
+                kind: Kind::DigitalSignature,
+            },
         ];
         let receipts = requirements.map(|r| Receipt {
-            id: if r.kind == Kind::Approval { id(13) } else { id(14) },
+            id: if r.kind == Kind::Approval {
+                id(13)
+            } else {
+                id(14)
+            },
             binding,
             obligation: r.id,
             activation: r.activation,
@@ -159,28 +176,52 @@ mod tests {
     #[test]
     fn approval_is_not_signature() {
         let (b, actor, requirements, receipts) = fixture();
-        assert_eq!(evaluate(b, b, actor, &requirements, &receipts[..1], false, true), Outcome::Outstanding);
-        assert_eq!(evaluate(b, b, actor, &requirements, &receipts, false, true), Outcome::Satisfied);
-        assert_eq!(evaluate(b, b, actor, &requirements, &receipts, true, true), Outcome::ReconciliationRequired);
+        assert_eq!(
+            evaluate(b, b, actor, &requirements, &receipts[..1], false, true),
+            Outcome::Outstanding
+        );
+        assert_eq!(
+            evaluate(b, b, actor, &requirements, &receipts, false, true),
+            Outcome::Satisfied
+        );
+        assert_eq!(
+            evaluate(b, b, actor, &requirements, &receipts, true, true),
+            Outcome::ReconciliationRequired
+        );
     }
 
     #[test]
     fn changed_revision_and_facts_fail_closed() {
         let (b, actor, requirements, receipts) = fixture();
         let current = Binding { revision: 2, ..b };
-        assert_eq!(evaluate(b, current, actor, &requirements, &receipts, false, true), Outcome::Stale);
-        assert_eq!(evaluate(b, b, actor, &requirements, &receipts, false, false), Outcome::Stale);
+        assert_eq!(
+            evaluate(b, current, actor, &requirements, &receipts, false, true),
+            Outcome::Stale
+        );
+        assert_eq!(
+            evaluate(b, b, actor, &requirements, &receipts, false, false),
+            Outcome::Stale
+        );
     }
 
     #[test]
     fn duplicate_or_unverified_receipts_and_self_approval_fail() {
         let (b, actor, requirements, mut receipts) = fixture();
         receipts[1].id = receipts[0].id;
-        assert_eq!(evaluate(b, b, actor, &requirements, &receipts, false, true), Outcome::Invalid);
+        assert_eq!(
+            evaluate(b, b, actor, &requirements, &receipts, false, true),
+            Outcome::Invalid
+        );
         receipts[0].actor = actor;
-        assert_eq!(evaluate(b, b, actor, &requirements, &receipts[..1], false, true), Outcome::Invalid);
+        assert_eq!(
+            evaluate(b, b, actor, &requirements, &receipts[..1], false, true),
+            Outcome::Invalid
+        );
         receipts[0].actor = requirements[0].assignee;
         receipts[0].evidence_verified = false;
-        assert_eq!(evaluate(b, b, actor, &requirements, &receipts[..1], false, true), Outcome::Invalid);
+        assert_eq!(
+            evaluate(b, b, actor, &requirements, &receipts[..1], false, true),
+            Outcome::Invalid
+        );
     }
 }

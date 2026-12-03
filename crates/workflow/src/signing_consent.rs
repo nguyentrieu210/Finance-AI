@@ -124,11 +124,17 @@ fn binding_digest(h: &mut Sha256, b: Binding) {
         h.update(digest);
     }
     match b.transaction {
-        Some(transaction) => { h.update([1]); id(h, transaction); }
+        Some(transaction) => {
+            h.update([1]);
+            id(h, transaction);
+        }
         None => h.update([0]),
     }
     match b.signing_request_hash {
-        Some(digest) => { h.update([1]); h.update(digest); }
+        Some(digest) => {
+            h.update([1]);
+            h.update(digest);
+        }
         None => h.update([0]),
     }
 }
@@ -204,9 +210,13 @@ pub fn confirm(
         || (current.action == Action::Approve && reason.trim().is_empty())
         || confirmation.authentication_evidence_hash == [0; 32]
         || [
-            current.business_hash, current.document_manifest_hash, current.field_values_hash,
-            current.consent_text_hash, current.authority_hash,
-        ].contains(&[0; 32])
+            current.business_hash,
+            current.document_manifest_hash,
+            current.field_values_hash,
+            current.consent_text_hash,
+            current.authority_hash,
+        ]
+        .contains(&[0; 32])
         || current.signing_request_hash == Some([0; 32])
     {
         return Err(Error::InvalidEvidence);
@@ -237,21 +247,43 @@ mod tests {
 
     fn fixture() -> (Challenge, Confirmation) {
         let binding = Binding {
-            scope: CompanyScope { tenant: key(1), company: key(2) },
-            envelope: key(3), revision: key(4), activation: key(5), obligation: key(6),
-            workflow_version: key(7), policy_version: key(8), actor: key(9),
-            represented_actor: key(9), action: Action::Approve,
-            business_hash: [1;32], document_manifest_hash: [2;32], field_values_hash: [3;32],
-            consent_text_hash: [4;32], authority_hash: [5;32], transaction: None,
+            scope: CompanyScope {
+                tenant: key(1),
+                company: key(2),
+            },
+            envelope: key(3),
+            revision: key(4),
+            activation: key(5),
+            obligation: key(6),
+            workflow_version: key(7),
+            policy_version: key(8),
+            actor: key(9),
+            represented_actor: key(9),
+            action: Action::Approve,
+            business_hash: [1; 32],
+            document_manifest_hash: [2; 32],
+            field_values_hash: [3; 32],
+            consent_text_hash: [4; 32],
+            authority_hash: [5; 32],
+            transaction: None,
             signing_request_hash: None,
         };
         let challenge = Challenge {
-            id: key(10), binding, command: key(11), correlation: key(12),
-            issued_at: 1000, expires_at: 1100, minimum_assurance: Assurance::StepUp,
+            id: key(10),
+            binding,
+            command: key(11),
+            correlation: key(12),
+            issued_at: 1000,
+            expires_at: 1100,
+            minimum_assurance: Assurance::StepUp,
         };
         let confirmation = Confirmation {
-            challenge: challenge.id, binding, command: challenge.command, explicit_consent: true,
-            session_assurance: Assurance::StepUp, authentication_evidence_hash: [6;32],
+            challenge: challenge.id,
+            binding,
+            command: challenge.command,
+            explicit_consent: true,
+            session_assurance: Assurance::StepUp,
+            authentication_evidence_hash: [6; 32],
             authenticated_at: 1001,
         };
         (challenge, confirmation)
@@ -262,32 +294,85 @@ mod tests {
         let (c, p) = fixture();
         let receipt = confirm(c, c.binding, p, 1005, false, "Reviewed").unwrap();
         assert_eq!(receipt.calculate_digest(), receipt.digest);
-        let altered = Evidence { binding: Binding { revision: key(99), ..receipt.binding }, ..receipt };
+        let altered = Evidence {
+            binding: Binding {
+                revision: key(99),
+                ..receipt.binding
+            },
+            ..receipt
+        };
         assert_ne!(altered.calculate_digest(), receipt.digest);
-        let altered = Evidence { binding: Binding { action: Action::ElectronicSign, ..receipt.binding }, ..receipt };
+        let altered = Evidence {
+            binding: Binding {
+                action: Action::ElectronicSign,
+                ..receipt.binding
+            },
+            ..receipt
+        };
         assert_ne!(altered.calculate_digest(), receipt.digest);
-        assert_eq!(confirm(c, altered.binding, p, 1005, false, "Reviewed"), Err(Error::Stale));
+        assert_eq!(
+            confirm(c, altered.binding, p, 1005, false, "Reviewed"),
+            Err(Error::Stale)
+        );
     }
 
     #[test]
     fn fails_on_replay_expiry_and_missing_step_up() {
         let (c, p) = fixture();
-        assert_eq!(confirm(c, c.binding, p, 1005, true, "Reviewed"), Err(Error::Consumed));
-        assert_eq!(confirm(c, c.binding, p, 1100, false, "Reviewed"), Err(Error::Expired));
-        let old = Confirmation { authenticated_at: 999, ..p };
-        assert_eq!(confirm(c, c.binding, old, 1005, false, "Reviewed"), Err(Error::InsufficientAssurance));
-        let no = Confirmation { explicit_consent: false, ..p };
-        assert_eq!(confirm(c, c.binding, no, 1005, false, "Reviewed"), Err(Error::ConsentRequired));
+        assert_eq!(
+            confirm(c, c.binding, p, 1005, true, "Reviewed"),
+            Err(Error::Consumed)
+        );
+        assert_eq!(
+            confirm(c, c.binding, p, 1100, false, "Reviewed"),
+            Err(Error::Expired)
+        );
+        let old = Confirmation {
+            authenticated_at: 999,
+            ..p
+        };
+        assert_eq!(
+            confirm(c, c.binding, old, 1005, false, "Reviewed"),
+            Err(Error::InsufficientAssurance)
+        );
+        let no = Confirmation {
+            explicit_consent: false,
+            ..p
+        };
+        assert_eq!(
+            confirm(c, c.binding, no, 1005, false, "Reviewed"),
+            Err(Error::ConsentRequired)
+        );
     }
 
     #[test]
     fn digital_intent_requires_bound_transaction_and_digest() {
         let (c, p) = fixture();
-        let b = Binding { action: Action::DigitalSign, ..c.binding };
+        let b = Binding {
+            action: Action::DigitalSign,
+            ..c.binding
+        };
         let c = Challenge { binding: b, ..c };
         let p = Confirmation { binding: b, ..p };
-        assert_eq!(confirm(c,b,p,1005,false,""),Err(Error::InvalidPurpose));
-        let b = Binding { transaction: Some(key(14)), signing_request_hash: Some([9;32]), ..b };
-        assert!(confirm(Challenge{binding:b,..c},b,Confirmation{binding:b,..p},1005,false,"").is_ok());
+        assert_eq!(
+            confirm(c, b, p, 1005, false, ""),
+            Err(Error::InvalidPurpose)
+        );
+        let b = Binding {
+            transaction: Some(key(14)),
+            signing_request_hash: Some([9; 32]),
+            ..b
+        };
+        assert!(
+            confirm(
+                Challenge { binding: b, ..c },
+                b,
+                Confirmation { binding: b, ..p },
+                1005,
+                false,
+                ""
+            )
+            .is_ok()
+        );
     }
 }
