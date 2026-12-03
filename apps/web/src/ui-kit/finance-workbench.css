@@ -1,0 +1,74 @@
+/* Fixed navigation and compact docked workspace; business controls retain
+   the same semantic theme, accessible states and 4px spacing contract. */
+.nv-workbench{height:100dvh;min-height:0;overflow:hidden;grid-template-columns:208px minmax(0,1fr)}
+.nv-workbench.nv-collapsed{grid-template-columns:56px minmax(0,1fr)}
+.nv-workbench .nv-sidebar{height:100%;max-height:100dvh;min-height:0}
+.nv-workbench .nv-main{height:100%;min-height:0;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+.nv-workbench .nv-top{flex:none;height:48px;padding-inline:12px}
+.nv-workbench-caption{font-size:13px;font-weight:650;color:var(--nv-text)}
+.nv-dock-main{min-width:0;min-height:0;flex:1;display:flex;overflow:hidden}
+.nv-dock-host{min-width:0;min-height:0;flex:1;position:relative;overflow:hidden}
+.nv-dock-host>.dockview-theme-namviet{position:absolute;inset:0}
+.dockview-theme-namviet{
+ --dv-tabs-and-actions-container-height:34px;
+ --dv-tabs-and-actions-container-font-size:12px;
+ --dv-group-view-background-color:var(--nv-bg);
+ --dv-tabs-and-actions-container-background-color:var(--nv-subtle);
+ --dv-activegroup-visiblepanel-tab-background-color:var(--nv-surface);
+ --dv-activegroup-hiddenpanel-tab-background-color:var(--nv-subtle);
+ --dv-inactivegroup-visiblepanel-tab-background-color:var(--nv-surface);
+ --dv-inactivegroup-hiddenpanel-tab-background-color:var(--nv-subtle);
+ --dv-activegroup-visiblepanel-tab-color:var(--nv-text);
+ --dv-activegroup-hiddenpanel-tab-color:var(--nv-muted);
+ --dv-inactivegroup-visiblepanel-tab-color:var(--nv-text);
+ --dv-inactivegroup-hiddenpanel-tab-color:var(--nv-muted);
+ --dv-tab-divider-color:var(--nv-border);
+ --dv-separator-border:var(--nv-border);
+ --dv-icon-hover-background-color:var(--nv-active);
+ --dv-paneview-active-outline-color:var(--nv-accent);
+ color:var(--nv-text);background:var(--nv-bg);
+}
+.nv-dock-host .dv-tabs-and-actions-container{border-bottom:1px solid var(--nv-border)}
+.nv-dock-host .dv-tab{padding:0 8px;max-width:240px;min-width:0;border-bottom:2px solid transparent}
+.nv-dock-host .dv-tab.dv-active-tab{border-bottom-color:var(--nv-accent);font-weight:650}
+.nv-dock-host .dv-tab:focus-visible{outline:2px solid var(--nv-accent);outline-offset:-2px}
+.nv-dock-tab{display:flex;gap:8px;align-items:center;min-width:0;height:100%}
+.nv-dock-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.nv-dock-tab .nv-dock-close{height:22px;min-height:22px;width:22px;min-width:22px;flex:none;padding:0;border:0;background:transparent;color:var(--nv-muted);font-size:17px;line-height:1}
+.nv-dock-tab .nv-dock-close:hover{color:var(--nv-accent);background:var(--nv-active)}
+.nv-dock-route{height:100%;width:100%;min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;overflow-anchor:none;background:var(--nv-bg)}
+.nv-dock-route>.nv-content{padding:8px 12px;min-width:0;max-width:100%}
+.nv-workbench .nv-workbench-status{flex:none;min-height:24px;padding:4px 12px;background:var(--nv-surface);border-top:1px solid var(--nv-border);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px}
+@media(max-width:760px){
+ .nv-workbench,.nv-workbench.nv-collapsed{display:block}
+ .nv-workbench .nv-sidebar{height:100dvh}
+ .nv-workbench .nv-top{height:48px;padding-inline:8px}
+ .dockview-theme-namviet{--dv-tabs-and-actions-container-height:44px}
+ .nv-dock-tab .nv-dock-close{width:40px;height:40px;min-width:40px;min-height:40px}
+ .nv-dock-route>.nv-content{padding:8px}
+ .nv-workbench .nv-workbench-status{display:none}
+}
+
+/* Brand adapter: never inherit GIS blue from the component library. */
+body:has(.nv-shell),body:has(.nv-login){
+ --primary-1:255,241,240;--primary-2:255,204,199;--primary-3:255,163,158;
+ --primary-4:255,120,117;--primary-5:245,34,45;--primary-6:207,19,34;
+ --primary-7:168,7,26;--primary-8:130,0,20;--primary-9:92,0,16;--primary-10:63,0,10;
+}
+body[arco-theme=dark]:has(.nv-shell),body[arco-theme=dark]:has(.nv-login){
+ --primary-1:68,37,47;--primary-2:100,43,56;--primary-3:135,47,63;
+ --primary-4:183,55,72;--primary-5:229,72,91;--primary-6:255,130,146;
+ --primary-7:255,162,174;--primary-8:255,191,199;--primary-9:255,218,224;--primary-10:255,239,241;
+}
+.nv-workbench .nv-top{border-top:2px solid var(--nv-brand-color)}
+.nv-dock-host .dv-tab{border-bottom:0;border-top:2px solid transparent}
+.nv-dock-host .dv-tab.dv-active-tab{border-top-color:var(--nv-accent);border-bottom:0}
+.nv-dock-tab .nv-dock-close.arco-btn{display:inline-grid;place-items:center;min-width:22px;width:22px;padding:0;color:var(--nv-muted);background:transparent;border:0}
+.nv-dock-tab .nv-dock-close.arco-btn:hover{background:var(--nv-active);color:var(--nv-accent)}
+.nv-dock-tab .nv-dock-close .arco-icon{font-size:13px}
+.nv-shell .nv-grid-scroll.nv-grid-virtualized{max-height:min(65dvh,640px);overflow:auto}
+.nv-grid-virtualized thead{position:sticky;top:0;z-index:2}
+@media(max-width:760px){
+ .nv-dock-tab .nv-dock-close.arco-btn{min-width:40px;width:40px}
+}
+.nv-kit-tabs [role=tab][aria-disabled=true]{opacity:.55;cursor:not-allowed}

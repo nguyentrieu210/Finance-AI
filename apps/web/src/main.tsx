@@ -1,11 +1,15 @@
 import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import {namVietLocale} from './ui-kit/arco-theme';
+import {ConfigProvider} from '@arco-design/web-react';
 import type { components } from './generated/api';
 import './ui-kit/theme.css';
 import './style.css';
 import './ui-kit/workspace.css';
 import './ui-kit/controls.css';
 import './ui-kit/kit.css';
+import 'dockview-react/dist/styles/dockview.css';
+import './ui-kit/finance-workbench.css';
 import { Workspace } from './product/Workspace';
 import { Drafts } from './features/workflow/Drafts';
 import { AccountingReview } from './features/workflow/AccountingReview';
@@ -142,4 +146,4 @@ function App() {
 }
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing app root');
-createRoot(root).render(<StrictMode>{sandbox ? <App /> : <Workspace />}</StrictMode>);
+createRoot(root).render(<StrictMode><ConfigProvider locale={namVietLocale} size="small">{sandbox ? <App /> : <Workspace />}</ConfigProvider></StrictMode>);

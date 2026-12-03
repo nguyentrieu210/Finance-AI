@@ -1,3 +1,4 @@
+import {Tabs as BaseTabs} from '@base-ui/react/tabs';
 import {useEffect,useId,useRef,useState,type ReactNode,type HTMLAttributes,type KeyboardEvent} from 'react';
 import {Button,Toolbar,EmptyState,Loading,Alert,cx} from './primitives';
 import {Icon,NavigationIcon} from './icons';
@@ -14,9 +15,16 @@ export function Header({left,center,right,open,onMenu}:{left:ReactNode;center:Re
 }
 export function FormLayout({columns=2,className,...props}:HTMLAttributes<HTMLDivElement>&{columns?:1|2|3}){return <div {...props} className={cx('nv-fields','nv-kit-form-'+columns,className)}/>;}
 export function Tabs<T extends string>({items,value,onChange,label}:{items:readonly {id:T;label:string;disabled?:boolean}[];value:T;onChange:(id:T)=>void;label:string}){
- const refs=useRef<Record<string,HTMLButtonElement|null>>({});
- function key(e:KeyboardEvent<HTMLButtonElement>,i:number){const enabled=items.filter(t=>!t.disabled);if(!enabled.length)return;const current=enabled.findIndex(t=>t.id===items[i].id);let next:number;if(e.key==='ArrowRight')next=(current+1)%enabled.length;else if(e.key==='ArrowLeft')next=(current+enabled.length-1)%enabled.length;else if(e.key==='Home')next=0;else if(e.key==='End')next=enabled.length-1;else return;e.preventDefault();onChange(enabled[next].id);refs.current[enabled[next].id]?.focus()}
- return <div className="nv-kit-tabs nv-org-tabs" role="tablist" aria-label={label}>{items.map((t,i)=><Button key={t.id} ref={el=>{refs.current[t.id]=el}} variant="tab" role="tab" aria-selected={value===t.id} tabIndex={value===t.id?0:-1} disabled={t.disabled} onKeyDown={e=>key(e,i)} onClick={()=>onChange(t.id)}>{t.label}</Button>)}</div>;
+ // Base UI leaves aria-disabled tabs focusable by default. Finance has always
+ // skipped unavailable workflow actions during arrow-key navigation.
+ function skipDisabled(e:KeyboardEvent<HTMLDivElement>){
+  if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+  const buttons=Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')).filter(t=>t.getAttribute('aria-disabled')!=='true');
+  const current=buttons.indexOf(e.target as HTMLButtonElement);if(current<0||!buttons.length)return;
+  const next=e.key==='Home'?0:e.key==='End'?buttons.length-1:(current+(e.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length;
+  e.preventDefault();e.stopPropagation();buttons[next].focus();
+ }
+ return <BaseTabs.Root value={value} onValueChange={next=>{const item=items.find(t=>t.id===next);if(item&&!item.disabled)onChange(item.id)}}><BaseTabs.List activateOnFocus onKeyDownCapture={skipDisabled} className="nv-kit-tabs nv-org-tabs" aria-label={label}>{items.map(t=><BaseTabs.Tab key={t.id} value={t.id} disabled={t.disabled} className="nv-control nv-btn-tab">{t.label}</BaseTabs.Tab>)}</BaseTabs.List></BaseTabs.Root>;
 }
 export type MenuEntry={id:string;label:string;action:()=>void;disabled?:boolean};
 export function Menu({label,items}:{label:string;items:MenuEntry[]}){

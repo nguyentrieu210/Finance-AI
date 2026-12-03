@@ -105,7 +105,9 @@ try{
  };
  const transitionSnapshot=()=>page.evaluate(()=>{
   const columns=document.querySelector('.nv-dossier-columns'),probe=window.__financeWizardProbe;
-  return {documentId:probe.documentId,scrollX:scrollX,scrollY:scrollY,maxY:Math.max(0,document.documentElement.scrollHeight-innerHeight),mainTop:columns.getBoundingClientRect().top+scrollY,historyLength:history.length,historyKey:history.state?.financeWizardKey};
+  const pane=columns.closest('.nv-dock-route');
+  const y=pane?.scrollTop??scrollY,x=pane?.scrollLeft??scrollX;
+  return {documentId:probe.documentId,scrollX:x,scrollY:y,maxY:Math.max(0,pane?pane.scrollHeight-pane.clientHeight:document.documentElement.scrollHeight-innerHeight),mainTop:columns.getBoundingClientRect().top+y,historyLength:history.length,historyKey:history.state?.financeWizardKey};
  });
  const inPlace=async(control,nextStep,{expectMotion=false,reduced=false}={})=>{
   // Include Playwright's click positioning in setup, before measuring app motion.
@@ -275,6 +277,14 @@ try{
  assert(await dirtyNode.evaluate(node=>node.isConnected&&node.value==='Nội dung chưa lưu cần được giữ'),'cancelling must preserve the dirty input node and value');
  await inPlace(stage(1).getByRole('button',{name:'Tiếp tục hồ sơ này',exact:true}),2);
  await expect(page.getByLabel('Nội dung / lý do')).toHaveValue('Nội dung chưa lưu cần được giữ');
+ // Workbench navigation and tab closure must use the same dirty guard.
+ const guardedUrl=page.url(),guardedTab=page.locator('.dv-tab.dv-active-tab');
+ for(const control of [page.locator('.nv-dock-title').filter({hasText:/^Tổng quan$/}),guardedTab.locator('.nv-dock-close')]){
+  let prompted=false;page.once('dialog',async dialog=>{prompted=true;await dialog.dismiss()});
+  await control.click();assert(prompted,'leaving a dirty dock must prompt');
+  assert.equal(page.url(),guardedUrl);
+  await expect(page.getByLabel('Nội dung / lý do')).toHaveValue('Nội dung chưa lưu cần được giữ');
+ }
 
  await page.emulateMedia({reducedMotion:'reduce'});
  await inPlace(page.getByRole('button',{name:'Chọn lại',exact:true}),1,{reduced:true});

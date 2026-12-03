@@ -45,3 +45,11 @@ Detailed wireframes deferred; route and acceptance are implementation contract. 
 
 ## Cổng xác thực bắt buộc
 - Mọi trang nghiệp vụ và tài nguyên frontend phải qua kiểm tra phiên ở máy chủ trước khi trả nội dung. Không có guest/demo/preview bypass bằng URL, localStorage, sessionStorage hay cờ frontend. Chỉ endpoint xác thực, tài nguyên giao diện đăng nhập và health được công khai. API tài chính chỉ mở khi có xác thực và phân quyền nghiệp vụ thực tế.
+
+## Frontend stack alignment — OpenVietGIS / Nam Việt
+
+Finance uses the shared OpenVietGIS frontend technology baseline (React/React DOM 19.3.1, Vite 8.3.8, TypeScript 6.0.3, Tailwind 4.3.5, Arco Design 2.66.18, Base UI 1.9.0, Dockview 8.10.0, TanStack React Table 8.21.3 and React Virtual 3.14.28). The reference is the OpenVietGIS `apps/frontend` and `packages/ui-react` manifests inspected at base HEAD `3705b439` on 2026-12-04; no GIS-specific runtime or map dependency is needed in Finance. Arco provides the localized configuration and workbench controls, Base UI supplies the common accessible tab strip, and TanStack supplies the shared grid row model and windowing for exceptionally long pages. Native finance form controls and all their event/validation contracts remain intact.
+
+Nam Viet owns visual tokens in `src/ui-kit/theme.css`; the Arco adapter maps primary shades to Nam Viet red (`#CF1322` in light mode), preserves the dark variant and existing identity, and never imports the GIS brand. UI changes cannot modify server authorization, financial values, form versioning or draft safeguards. Rows stay in the existing scoped API page and virtualization affects presentation only.
+
+Finance retains its existing Node 22/npm release tooling and generated OpenAPI contract. `typescript6` is the explicitly invoked compiler; the isolated npm alias allows `openapi-typescript@7.8.0` to retain its supported TypeScript 5.8.3 dependency. This avoids overriding its peer range and keeps generated contracts unchanged. This is a frontend technology alignment, not a migration of Finance deployment to the GIS pnpm/Node 26 environment.
