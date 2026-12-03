@@ -9,6 +9,11 @@ on:
       - 'apps/tools/src/bin/finance-paddle-probe.rs'
       - 'apps/tools/src/ocr_models.rs'
   workflow_dispatch:
+    inputs:
+      publish_candidate:
+        description: Publish the tested candidate to GHCR (not release approval)
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -16,6 +21,9 @@ concurrency:
   cancel-in-progress: true
 jobs:
   real-native-candidate:
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -73,6 +81,39 @@ jobs:
           export FINANCE_PADDLE_MODEL_MANIFEST="$RUNNER_TEMP/paddle-reviewed/manifest.json"
           export FINANCE_PADDLE_MODEL_ARCHIVES="$RUNNER_TEMP/paddle-reviewed/archives"
           bash scripts/build_native_paddle_candidate.sh 2>&1 | tee "$RUNNER_TEMP/native-paddle-qualification.log"
+      - name: Publish reviewed-input candidate and verify registry digest
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_candidate == true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          local_image="finance-paddle-native-candidate:$GITHUB_RUN_ID"
+          local_id="$(docker image inspect "$local_image" --format '{{.Id}}')"
+          [[ "$local_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+          repository="ghcr.io/${GITHUB_REPOSITORY,,}-paddle-native"
+          tag="$repository:candidate-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          printf "%s" "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          docker tag "$local_image" "$tag"
+          docker push "$tag"
+          pinned="$(docker image inspect "$tag" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep -F "$repository@sha256:" | sort -u)"
+          [[ "$pinned" == "$repository@"* && "${pinned#*@}" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker pull "$pinned"
+          test "$(docker image inspect "$pinned" --format '{{.Id}}')" = "$local_id"
+          for model in latin_PP-OCRv5_mobile_rec latin_PP-OCRv3_mobile_rec; do
+            FINANCE_NATIVE_PADDLE_IMAGE="$pinned" FINANCE_PADDLE_RECOGNIZER="$model" bash scripts/test_paddle_probe.sh
+          done
+          jq -n --arg commit "$GITHUB_SHA" --arg image "$pinned" --arg image_id "$local_id" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --arg base "$FINANCE_PADDLE_BASE_IMAGE" --arg sdk "$FINANCE_PADDLE_SDK_SHA256" --arg models "$FINANCE_PADDLE_MODEL_MANIFEST_SHA256" '{schema:"finance.ocr.native-candidate.v1",commit:$commit,image:$image,image_id:$image_id,run:$run,attempt:$attempt,base:$base,sdk_sha256:$sdk,model_manifest_sha256:$models,inference_models:["latin_PP-OCRv5_mobile_rec","latin_PP-OCRv3_mobile_rec"],release_approved:false}' > "$RUNNER_TEMP/native-paddle-registry-receipt.json"
+          echo "Registry candidate: $pinned (independent image review still required)"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_candidate == true && success()
+        with:
+          name: native-paddle-registry-receipt
+          path: ${{ runner.temp }}/native-paddle-registry-receipt.json
+          if-no-files-found: error
+          retention-days: 30
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: ${{ always() }}
         with:
